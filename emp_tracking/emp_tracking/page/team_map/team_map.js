@@ -22,6 +22,12 @@
 const TM_METHOD = "emp_tracking.emp_tracking.page.team_map.team_map.get_team_map";
 const TM_OTHER = "#9ca3af"; // links / complaints of a vendor or no team
 
+// 2026-11-30: the hover helpers live in public/js/evision.js; if that file is not loaded (or is an
+// older copy) the map still shows its hover boxes as they were before (main site: "nothing on hover")
+window.evision = window.evision || {};
+evision.map_hover = evision.map_hover || function (cfg, point, values, fallback) { return fallback ? fallback() : ""; };
+evision.bind_hover = evision.bind_hover || function (layer, html, options) { if (html) layer.bindTooltip(html, options); return layer; };
+
 frappe.pages["team-map"].on_page_load = function (wrapper) {
 	const page = frappe.ui.make_app_page({ parent: wrapper, title: __("Team Map"), single_column: true });
 	wrapper.tm = new TeamMap(page);

@@ -10,6 +10,8 @@
 #   2026-11-27  Created (user's request: "give option to add colors, they all look grey").
 #   2026-11-28  set_defaults adds only the missing default rows; "Load default colours" button
 #               (load_defaults) and patch complaint_list_colour_defaults (main site table was empty).
+#   2026-11-30  get_colours() falls back to DEFAULT_COLOURS for values not in the table (main site:
+#               colours not visible).
 # ---------------------------------------------------------------------------------------------
 
 import frappe
@@ -55,10 +57,14 @@ class ComplaintListColours(Document):
 # Date: 2026-11-27
 @frappe.whitelist()
 def get_colours():
-	"""{column: {value: badge theme}} for the Complaint list, e.g. {"Link Status": {"RESTORED": "green"}}."""
+	"""{column: {value: badge theme}} for the Complaint list, e.g. {"Link Status": {"RESTORED": "green"}}.
+	2026-11-30: starts from DEFAULT_COLOURS with the table's rows on top, so the list is coloured
+	even where the table is empty or misses a value (main site: "colours are not visible"); an
+	empty cached result is not trusted."""
 	out = frappe.cache.get_value(CACHE_KEY)
-	if out is None:
-		out = {}
+	if not out:
+		out = {column: {value: colour.lower().replace(" ", "-") for value, colour in values.items()}
+			for column, values in DEFAULT_COLOURS.items()}
 		for r in frappe.get_all("Complaint List Colour", filters={"parent": "Complaint List Colours"},
 				fields=["column_name", "value", "colour"], order_by="idx asc"):
 			out.setdefault(r.column_name, {})[r.value] = (r.colour or "Gray").lower().replace(" ", "-")

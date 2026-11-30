@@ -71,3 +71,5 @@ emp_tracking.patches.complaint_list_colour_defaults
 emp_tracking.patches.evision_map_hover
 # 2026-11-28: no confetti after saving a complaint (Client Script "confetti" disabled)
 emp_tracking.patches.disable_complaint_confetti
+# 2026-11-30: NOC Head can work everything in NOC Helpdesk (GIS Node / Field Staff full, KMZ maps, attendance, pings)
+emp_tracking.patches.noc_head_permissions

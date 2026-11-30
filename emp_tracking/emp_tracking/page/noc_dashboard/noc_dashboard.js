@@ -48,6 +48,12 @@
 //   2026-11-28  Hover boxes of complaints, routes, buildings and enclosers from EVision Settings >
 //               Maps > Map hover (hover(); user: "settings for what is visible on hover").
 
+// 2026-11-30: the hover helpers live in public/js/evision.js; if that file is not loaded (or is an
+// older copy) the map still shows its hover boxes as they were before (main site: "nothing on hover")
+window.evision = window.evision || {};
+evision.map_hover = evision.map_hover || function (cfg, point, values, fallback) { return fallback ? fallback() : ""; };
+evision.bind_hover = evision.bind_hover || function (layer, html, options) { if (html) layer.bindTooltip(html, options); return layer; };
+
 frappe.pages['noc-dashboard'].on_page_load = function (wrapper) {
 	var page = frappe.ui.make_app_page({
 		parent: wrapper,

@@ -44,14 +44,23 @@ const NS_CHARTS = [
 const NS_COLUMNS = [
 	["team", __("Team"), 1], ["rank", __("Rank"), 1], ["period", __("Busiest day / period"), 1], ["new", __("New"), 1],
 	["opening", __("Opening"), 1], ["total", __("Total"), 1], ["closed", __("Closed"), 1], ["pending", __("Pending"), 1],
-	["in_sla", __("In SLA"), 1], ["out_sla", __("Out of SLA"), 1], ["closed_by", __("Closed by"), 1],
+	// 2026-11-30 (look): "sla" = In / Out of SLA as one bar; In SLA and Out of SLA alone are optional
+	["sla", __("In / Out of SLA"), 1], ["in_sla", __("In SLA"), 0], ["out_sla", __("Out of SLA"), 0], ["closed_by", __("Closed by"), 1],
 	["splicers", __("Splicers on new SRs"), 1], ["splicers2", __("2nd splicers"), 1], ["working", __("Working"), 1],
 	["present", __("Team present"), 1], ["sla_pct", __("SLA %"), 0], ["mttr", __("MTTR (h)"), 0],
 	["members", __("Members"), 0], ["present_names", __("Who was present"), 0], ["idle_names", __("Present, no complaint"), 0],
 ];
+// header groups above the column names (2026-11-30); "unit" = Unique cuts / SRs
+const NS_GROUPS = {
+	new: "unit", opening: "unit", total: "unit", closed: "unit", pending: "unit",
+	sla: "SLA", in_sla: "SLA", out_sla: "SLA", sla_pct: "SLA", mttr: "SLA",
+	closed_by: "People", splicers: "People", splicers2: "People", working: "People", present: "People",
+	members: "People", present_names: "People", idle_names: "People",
+};
+const NS_PEOPLE_COLS = new Set(["closed_by", "splicers", "splicers2", "present_names", "idle_names"]);
 const NS_REPORTS = ["NOC Major Outage Closure", "NOC Pending Summary", "NOC Cut Team Summary", "NOC Unique Cut Summary",
 	"NOC Unique Cut Master", "NOC SLA TAT Summary", "NOC Performance", "NOC Team Availability", "Field Staff Location Hours"];
-const NS_TEXT_COLS = new Set(["period", "team", "closed_by", "splicers", "splicers2", "present_names", "idle_names"]);
+const NS_TEXT_COLS = new Set(["period", "team", "sla", "closed_by", "splicers", "splicers2", "present_names", "idle_names"]);
 
 const NS_STYLE = `<style>
 	.nsb { --nsb-r: 12px; }
@@ -74,18 +83,49 @@ const NS_STYLE = `<style>
 	.nsb .charts { display:grid; grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); gap:10px; margin-bottom:12px; }
 	.nsb .card { border:1px solid var(--border-color); border-radius:var(--nsb-r); background:var(--card-bg, var(--fg-color)); padding:10px 12px; min-width:0; }
 	.nsb .card h6 { margin:0 0 6px; font-size:13px; font-weight:600; }
-	.nsb .tbl-wrap { overflow:auto; max-height:70vh; }
-	.nsb table.sum { width:100%; border-collapse:separate; border-spacing:0; font-size:12.5px; }
-	.nsb table.sum th { position:sticky; top:0; background:var(--card-bg, var(--fg-color)); z-index:1; text-align:left; font-weight:600;
-		padding:7px 8px; border-bottom:1px solid var(--border-color); white-space:nowrap; cursor:pointer; user-select:none; }
+	/* 2026-11-30: summary table look (user: "this is not looking good") */
+	.nsb .tbl-wrap { overflow:auto; max-height:72vh; margin:0 -12px -10px; }
+	.nsb table.sum { width:100%; border-collapse:separate; border-spacing:0; font-size:13px; font-variant-numeric:tabular-nums; }
+	.nsb table.sum thead th { position:sticky; background:var(--card-bg, var(--fg-color)); z-index:2; text-align:left; white-space:nowrap; user-select:none; }
+	.nsb table.sum thead tr.grp th { top:0; height:26px; padding:6px 10px 0; font-size:10.5px; font-weight:600; letter-spacing:.06em;
+		text-transform:uppercase; color:var(--text-muted); cursor:default; }
+	.nsb table.sum thead tr.grp th.g span { display:block; border-bottom:2px solid var(--border-color); padding-bottom:4px; }
+	.nsb table.sum thead tr.grp th.g-unit span { border-color:#fb923c; } .nsb table.sum thead tr.grp th.g-SLA span { border-color:#4ade80; }
+	.nsb table.sum thead tr.grp th.g-People span { border-color:#818cf8; }
+	.nsb table.sum thead tr.cols th { top:26px; padding:6px 10px 8px; font-size:12px; font-weight:600; color:var(--text-color);
+		border-bottom:1px solid var(--border-color); cursor:pointer; }
+	.nsb table.sum thead tr.cols th:hover { color:var(--blue-600, #2563eb); }
 	.nsb table.sum th.num, .nsb table.sum td.num { text-align:right; }
-	.nsb table.sum td { padding:6px 8px; border-bottom:1px solid var(--border-color); vertical-align:top; }
-	.nsb table.sum td.txt { min-width:150px; max-width:320px; }
+	.nsb table.sum td { padding:10px 10px; border-bottom:1px solid var(--border-color); vertical-align:middle; }
+	.nsb table.sum td.txt { min-width:120px; }
 	.nsb table.sum tr.ns-row { cursor:pointer; } .nsb table.sum tr.ns-row:hover td { background:var(--subtle-fg); }
-	.nsb table.sum tr.open td { background:var(--subtle-fg); }
-	.nsb table.sum tr.ns-month td { font-weight:600; cursor:pointer; background:var(--subtle-fg); padding:7px 8px; }
-	.nsb table.sum tr.ns-row td:first-child { padding-left:22px; }
-	.nsb table.sum tfoot td { font-weight:600; position:sticky; bottom:0; background:var(--card-bg, var(--fg-color)); }
+	.nsb table.sum tr.open td { background:var(--subtle-fg); border-bottom-color:transparent; }
+	.nsb table.sum tr.ns-month td { cursor:pointer; padding:14px 12px 8px; border-bottom:1px solid var(--border-color); }
+	.nsb table.sum tr.ns-month .mn { font-size:14px; font-weight:700; margin-right:10px; }
+	.nsb table.sum tr.ns-month .arr { display:inline-block; width:14px; color:var(--text-muted); }
+	.nsb .pill { display:inline-block; border-radius:999px; padding:1px 9px; font-size:11.5px; margin-right:6px; background:var(--subtle-fg); color:var(--text-muted); }
+	.nsb .pill b { color:var(--text-color); font-weight:600; }
+	.nsb table.sum tr.ns-row td:first-child { padding-left:28px; }
+	.nsb table.sum tfoot td { font-weight:600; position:sticky; bottom:0; background:var(--card-bg, var(--fg-color)); border-top:2px solid var(--border-color); border-bottom:0; }
+	.nsb .tm { display:inline-flex; align-items:center; gap:8px; font-weight:600; white-space:nowrap; }
+	.nsb .tm i { width:10px; height:10px; border-radius:3px; flex:none; }
+	.nsb .dt { white-space:nowrap; } .nsb .dt small { color:var(--text-muted); margin-right:4px; display:inline-block; width:28px; }
+	.nsb .z { color:var(--gray-400, #c4c4c4); } .nsb .hot { color:var(--red-600, #dc2626); font-weight:600; } .nsb .strong { font-weight:600; }
+	.nsb .rk { display:inline-flex; align-items:center; justify-content:center; min-width:26px; height:22px; border-radius:6px; font-size:11.5px; font-weight:700;
+		background:var(--subtle-fg); color:var(--text-muted); }
+	.nsb .rk.r1 { background:#fee2e2; color:#b91c1c; } .nsb .rk.r2 { background:#ffedd5; color:#c2410c; }
+	.nsb .slab { display:flex; width:110px; height:7px; border-radius:4px; overflow:hidden; background:var(--subtle-fg); }
+	.nsb .slab i { display:block; height:100%; } .nsb .slab .g { background:#22c55e; } .nsb .slab .r { background:#ef4444; }
+	.nsb .sll { font-size:11.5px; color:var(--text-muted); margin-top:4px; white-space:nowrap; }
+	.nsb .sll b.g { color:#15803d; } .nsb .sll b.r { color:#b91c1c; }
+	.nsb .ppl { display:flex; flex-wrap:wrap; gap:4px; min-width:220px; max-width:300px; }
+	.nsb .pc { display:inline-flex; align-items:center; gap:5px; border:1px solid var(--border-color); border-radius:999px; padding:1px 3px 1px 9px;
+		font-size:12px; white-space:nowrap; background:var(--card-bg, var(--fg-color)); }
+	.nsb .pc .n { min-width:18px; height:18px; border-radius:999px; background:var(--subtle-fg); font-size:11px; font-weight:600;
+		display:inline-flex; align-items:center; justify-content:center; padding:0 4px; }
+	.nsb .pc.nr { border-style:dashed; color:var(--text-muted); font-style:italic; }
+	.nsb .pc.more { padding:1px 9px; color:var(--text-muted); }
+	.nsb .prs b { font-weight:600; } .nsb .prs span { color:var(--text-muted); }
 	.nsb .chip { display:inline-block; border-radius:999px; padding:0 7px; font-size:11px; font-weight:600; }
 	.nsb .chip.top { background:var(--red-100, #fee2e2); color:var(--red-700, #b91c1c); }
 	.nsb .chip.in { background:var(--green-100, #dcfce7); color:var(--green-700, #15803d); }
@@ -303,23 +343,74 @@ class NocSummaryBoard {
 		return NS_COLUMNS.filter(([k]) => this.view.columns.includes(k)).filter(([k]) => k !== "team" || this.f.by_team.get_value());
 	}
 
+	// "NAME (3), OTHER NAME (1)" or "NAME, OTHER NAME" -> [[Name, 3], [Other Name, 1]]
+	people(text) {
+		const out = [];
+		String(text || "").replace(/([^,(]+?)\s*(?:\((\d+)\))?\s*(?:,|$)/g, (m, name, n) => {
+			name = name.trim();
+			if (name) out.push([frappe.utils.to_title_case(name.toLowerCase()), n ? +n : null]);
+			return "";
+		});
+		return out;
+	}
+
+	// 2026-11-30 (look): people as chips "Rohan T. (7)" - first name and initial, full name on hover;
+	// the first 3, then "+N" with the rest on hover
+	chips(text, empty) {
+		const esc = frappe.utils.escape_html;
+		const list = this.people(text);
+		if (!list.length) return empty || `<span class="z">–</span>`;
+		const short = (name) => { const p = name.split(/\s+/); return p.length > 1 ? `${p[0]} ${p[p.length - 1][0]}.` : name; };
+		const chip = ([name, n]) => name.toLowerCase() === "not recorded"
+			? `<span class="pc nr" title="${__("Closed with no splicer recorded")}">${__("Not recorded")}${n ? `<span class="n">${n}</span>` : ""}</span>`
+			: `<span class="pc" title="${esc(name)}${n ? ` · ${n}` : ""}">${esc(short(name))}${n ? `<span class="n">${n}</span>` : ""}</span>`;
+		const rest = list.slice(3);
+		return `<div class="ppl">${list.slice(0, 3).map(chip).join("")}${rest.length
+			? `<span class="pc more" title="${esc(rest.map(([nm, n]) => (n ? `${nm} (${n})` : nm)).join(", "))}">+${rest.length}</span>` : ""}</div>`;
+	}
+
 	cell(r, k) {
 		const esc = frappe.utils.escape_html;
-		const title = (s) => esc(frappe.utils.to_title_case(String(s || "").toLowerCase()));
+		const zero = (v, cls) => (!v ? `<span class="z">–</span>` : cls ? `<span class="${cls}">${v}</span>` : String(v));
+		if (k === "team") {
+			const colour = (this.data.team_colours || {})[r.team] || "var(--gray-400, #9ca3af)";
+			return `<span class="tm"><i style="background:${esc(colour)}"></i>${esc(frappe.utils.to_title_case(String(r.team || "").toLowerCase()))}</span>`;
+		}
 		if (k === "period") {
 			const p = this.data.period;
-			if (p === "Day") return esc(frappe.datetime.str_to_user(r.first));
-			if (p === "Month") return esc(moment(r.period).format("MMM YYYY"));
-			return esc(`${frappe.datetime.str_to_user(r.first)} – ${frappe.datetime.str_to_user(r.last)}`);
+			if (p === "Day") return `<span class="dt"><small>${esc(moment(r.first).format("ddd"))}</small>${esc(moment(r.first).format("DD MMM YYYY"))}</span>`;
+			if (p === "Month") return `<span class="dt">${esc(moment(r.period).format("MMM YYYY"))}</span>`;
+			return `<span class="dt">${esc(moment(r.first).format("DD MMM"))} – ${esc(moment(r.last).format("DD MMM YYYY"))}</span>`;
 		}
-		if (k === "rank") return r.rank ? `<span class="chip ${r.busiest ? "top" : ""}">#${r.rank}</span>` : "";
-		if (k === "sla_pct") return r.sla_pct == null ? "–" : `<span class="chip ${r.sla_pct >= 80 ? "in" : "out"}">${r.sla_pct}%</span>`;
-		if (k === "mttr") return r.mttr == null ? "–" : r.mttr;
-		if (k === "present") return r.members ? `${r.present} / ${r.members}` + (r.present_splicers ? ` <small class="text-muted">(${r.present_splicers} ${__("spl.")})</small>` : "") : "–";
-		// closed but no splicer on it = "Not recorded"
-		if (k === "closed_by") return r.closed_by ? title(r.closed_by) : `<span class="text-muted">${r.closed ? __("Not recorded") : __("Nothing closed")}</span>`;
-		if (["splicers", "splicers2", "present_names", "idle_names", "team"].includes(k)) return title(r[k]);
+		if (k === "rank") return r.rank ? `<span class="rk ${r.busiest && r.rank <= 2 ? "r" + r.rank : ""}">#${r.rank}</span>` : `<span class="z">–</span>`;
+		if (k === "new" || k === "total") return zero(r[k], "strong");
+		if (k === "pending") return zero(r[k], "hot");
+		if (k === "sla") {
+			const done = (r.in_sla || 0) + (r.out_sla || 0);
+			if (!done) return `<span class="z">${__("nothing closed")}</span>`;
+			return `<div class="slab"><i class="g" style="width:${(r.in_sla / done) * 100}%"></i><i class="r" style="width:${(r.out_sla / done) * 100}%"></i></div>
+				<div class="sll"><b class="g">${r.in_sla}</b> ${__("in")} · <b class="r">${r.out_sla}</b> ${__("out")} · ${r.sla_pct}%</div>`;
+		}
+		if (k === "sla_pct") return r.sla_pct == null ? `<span class="z">–</span>` : `<span class="chip ${r.sla_pct >= 80 ? "in" : "out"}">${r.sla_pct}%</span>`;
+		if (k === "mttr") return r.mttr == null ? `<span class="z">–</span>` : `${r.mttr} h`;
+		if (k === "present") {
+			if (!r.members) return `<span class="z">–</span>`;
+			return `<span class="prs"><b class="${r.present ? "" : "z"}">${r.present}</b><span> / ${r.members}</span></span>` +
+				(r.present_splicers ? `<div class="sll">${r.present_splicers} ${__("splicers")}</div>` : "");
+		}
+		if (k === "closed_by") return this.chips(r.closed_by, `<span class="z">${__("nothing closed")}</span>`);
+		if (NS_PEOPLE_COLS.has(k)) return this.chips(r[k]);
+		if (typeof r[k] === "number") return zero(r[k]);
 		return r[k] == null ? "" : esc(String(r[k]));
+	}
+
+	// the cell as plain text, for the CSV download
+	plain(r, k) {
+		if (k === "sla") return `${r.in_sla || 0} in / ${r.out_sla || 0} out`;
+		if (k === "present") return r.members ? `${r.present} / ${r.members}` : "";
+		if (k === "team" || NS_PEOPLE_COLS.has(k)) return frappe.utils.to_title_case(String(r[k] || "").toLowerCase());
+		if (k === "period") return this.data.period === "Day" ? r.first : `${r.first} - ${r.last}`;
+		return r[k] == null ? "" : String(r[k]);
 	}
 
 	render_table() {
@@ -333,7 +424,8 @@ class NocSummaryBoard {
 		const cols = this.columns();
 		let rows = d.rows.slice();
 		if (this.sort) {
-			const [k, dir] = this.sort;
+			const [col, dir] = this.sort;
+			const k = col === "sla" ? "sla_pct" : col; // the SLA bar sorts by its %
 			rows.sort((a, b) => {
 				const x = a[k], y = b[k];
 				const c = typeof x === "number" || typeof y === "number" ? (x ?? -1) - (y ?? -1) : String(x || "").localeCompare(String(y || ""));
@@ -357,19 +449,34 @@ class NocSummaryBoard {
 			mttr: d.tiles.mttr == null ? "–" : d.tiles.mttr };
 		const num = (k) => !NS_TEXT_COLS.has(k);
 		const arrow = (k) => (this.sort && this.sort[0] === k ? (this.sort[1] > 0 ? " ▲" : " ▼") : "");
-		this.$(".tbl-wrap").html(`<table class="sum"><thead><tr>${cols.map(([k, l]) => `<th data-k="${k}" class="${num(k) ? "num" : ""}">${esc(l)}${arrow(k)}</th>`).join("")}</tr></thead>
+		// 2026-11-30 (look): group labels above the column names (Cuts / SLA / People)
+		const groups = [];
+		cols.forEach(([k]) => {
+			const g = NS_GROUPS[k] || "";
+			if (groups.length && groups[groups.length - 1][0] === g) groups[groups.length - 1][1]++;
+			else groups.push([g, 1]);
+		});
+		const glabel = (g) => (g === "unit" ? (d.unit === "SRs" ? __("SRs") : __("Unique cuts")) : g ? __(g) : "");
+		const pill = (n, l) => `<span class="pill"><b>${n}</b> ${l}</span>`;
+		// footer: totals, the SLA bar of all rows
+		const tot = Object.assign({}, d.tiles, { new: foot.new, closed: foot.closed, in_sla: foot.in_sla, out_sla: foot.out_sla, sla_pct: d.tiles.sla_pct });
+		const footCell = (k) => (["sla", "new", "closed", "opening", "pending", "in_sla", "out_sla"].includes(k) ? this.cell(tot, k)
+			: k === "sla_pct" || k === "mttr" ? (foot[k] ?? "") : "");
+		this.$(".tbl-wrap").html(`<table class="sum"><thead>
+			<tr class="grp">${groups.map(([g, n]) => `<th colspan="${n}" class="${g ? "g g-" + g : ""}"><span>${esc(glabel(g))}</span></th>`).join("")}</tr>
+			<tr class="cols">${cols.map(([k, l]) => `<th data-k="${k}" class="${num(k) ? "num" : ""}">${esc(l)}${arrow(k)}</th>`).join("")}</tr></thead>
 			<tbody>${rows.map((r, i) => {
 				let head = "";
 				if (grouped && (i === 0 || month(rows[i - 1]) !== month(r))) {
 					const mine = rows.filter((x) => month(x) === month(r));
-					head = `<tr class="ns-month" data-m="${month(r)}"><td colspan="${cols.length}"><span class="arr">▾</span> ${esc(moment(r.first).format("MMMM YYYY"))}
-						<span class="text-muted" style="font-weight:400"> · ${__("{0} rows · {1} new · {2} closed", [mine.length,
-						mine.reduce((s, x) => s + x.new, 0), mine.reduce((s, x) => s + x.closed, 0)])}</span></td></tr>`;
+					const sum2 = (k) => mine.reduce((s, x) => s + (x[k] || 0), 0);
+					head = `<tr class="ns-month" data-m="${month(r)}"><td colspan="${cols.length}"><span class="arr">▾</span><span class="mn">${esc(moment(r.first).format("MMMM YYYY"))}</span>
+						${pill(mine.length, __("rows"))}${pill(sum2("new"), __("new"))}${pill(sum2("closed"), __("closed"))}</td></tr>`;
 				}
 				return head + `<tr class="ns-row" data-i="${i}" data-m="${month(r)}">${cols.map(([k]) => `<td class="${num(k) ? "num" : "txt"}">${this.cell(r, k)}</td>`).join("")}</tr>`;
 			}).join("")}</tbody>
-			<tfoot><tr>${cols.map(([k], i) => `<td class="${num(k) ? "num" : ""}">${i === 0 ? __("Total") : (foot[k] ?? "")}</td>`).join("")}</tr></tfoot></table>`);
-		this.$("table.sum th").on("click", (e) => {
+			<tfoot><tr>${cols.map(([k], i) => `<td class="${num(k) ? "num" : "txt"}">${i === 0 ? __("Total") : footCell(k)}</td>`).join("")}</tr></tfoot></table>`);
+		this.$("table.sum thead tr.cols th").on("click", (e) => {
 			const k = $(e.currentTarget).attr("data-k");
 			this.sort = this.sort && this.sort[0] === k ? (this.sort[1] > 0 ? [k, -1] : null) : [k, 1];
 			this.render_table();
@@ -459,8 +566,7 @@ class NocSummaryBoard {
 	download() {
 		if (!this.shown) return;
 		const cols = this.columns();
-		const plain = (html) => $("<div>").html(html).text();
-		const rows = [cols.map(([, l]) => l)].concat(this.shown.map((r) => cols.map(([k]) => plain(this.cell(r, k)))));
+		const rows = [cols.map(([, l]) => l)].concat(this.shown.map((r) => cols.map(([k]) => this.plain(r, k))));
 		frappe.tools.downloadify(rows, null, "NOC Summary");
 	}
 }

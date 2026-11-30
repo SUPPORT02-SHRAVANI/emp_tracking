@@ -815,6 +815,9 @@ def summary_board(filters=None, unit="Unique cuts", period="Day", by_team=1, bus
 	return {
 		"from_date": str(f.from_date), "to_date": str(f.to_date), "unit": unit, "period": period, "top_days": top,
 		"rows": out,
+		# 2026-11-30: each team's colour (Maintenance Team > Team Colour) for the table's team dots
+		"team_colours": {t.name: t.team_colour for t in frappe.get_all("Maintenance Team", fields=["name", "team_colour"])
+			if t.team_colour},
 		"tiles": {
 			"opening": sum(t.opening for t in table if t.date == f.from_date),
 			"new": sum(t.new for t in shown), "closed": sum(t.closed for t in shown),

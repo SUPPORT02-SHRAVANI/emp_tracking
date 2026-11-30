@@ -78,6 +78,12 @@ const KM_ICONS = {
 };
 const KM_TREE_PAGE = 300; // rows shown per open folder before "Show more"
 
+// 2026-11-30: the hover helpers live in public/js/evision.js; if that file is not loaded (or is an
+// older copy) the map still shows its hover boxes as they were before (main site: "nothing on hover")
+window.evision = window.evision || {};
+evision.map_hover = evision.map_hover || function (cfg, point, values, fallback) { return fallback ? fallback() : ""; };
+evision.bind_hover = evision.bind_hover || function (layer, html, options) { if (html) layer.bindTooltip(html, options); return layer; };
+
 frappe.pages["kmz-map"].on_page_load = function (wrapper) {
 	const page = frappe.ui.make_app_page({ parent: wrapper, title: __("KMZ Map"), single_column: true });
 	wrapper.km = new KMZMap(page);

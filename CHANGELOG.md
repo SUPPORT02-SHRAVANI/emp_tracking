@@ -2,6 +2,56 @@
 
 Created 2026-10-21. Earlier changes are recorded in git history and in the change logs inside each file.
 
+## 2026-11-30: NOC Summary table look, "not importable" fix, NOC Head permissions
+
+- **Summary:**
+  - **NOC Summary table redesign** (user: "this is not looking good"):
+    - Header groups above the columns: Unique cuts / SLA / People.
+    - Team colour dot (Maintenance Team > Team Colour; `summary_board` returns `team_colours`).
+    - Day shown as "Fri 12 Sep 2025". Rank badge: #1 red, #2 orange.
+    - Zeros as a faint "–", pending in red, new and total bold.
+    - In / Out of SLA as one bar with "2 in · 8 out · 20%". In SLA and Out of SLA alone are still in Customize.
+    - People as name chips ("Rohan T." with the count; full name on hover; first 3, then "+N"). "Not recorded" is dashed.
+    - Month band with row / new / closed pills. Footer row with totals and the overall SLA bar.
+    - CSV download uses plain values.
+  - **"Cannot set import as DocType (KMZ Point) is not importable"** (main site, newer Frappe):
+    - 11 FTTH doctypes gave roles the Import right without the doctype allowing import: KMZ Point / Route / Polygon, GIS Node, Field Staff, Fiber Team, FTTH Import, FTTH Link, FTTH Work Order, IBD Team, Node Site.
+    - They now have Allow Import ticked, so saving their permissions (e.g. in Role Permissions Manager) works.
+  - **NOC Head can work everything in NOC Helpdesk:** new patch `noc_head_permissions` (Custom DocPerm, nothing removed):
+    - GIS Node and Field Staff: full rights (they were read only).
+    - KMZ Point / Route / Polygon: read (the NOC map routes, buildings and enclosers, and the Team Map nodes, were empty for NOC Head).
+    - Attendance and Location Ping: read (Team Availability, Team present, Field Staff Location Hours).
+    - The rights already there (Complaints, Areas, Sites, Network Links, Teams, Vendors, settings, all NOC reports and pages) are confirmed.
+  - **Main site: "colours not visible in complaints, nothing on hover"** (2026-11-30):
+    - What was checked, without a login:
+      - The main site serves the latest `evision.js` (with `map_hover`).
+      - Its Frappe still has the colour variables, the indicator pill classes, list formatters and the Leaflet tooltip styles.
+      - So the cause could not be confirmed from outside.
+    - Made safe anyway:
+      - `get_colours()` starts from DEFAULT_COLOURS with the table on top, so the list is coloured even with an empty or partial Complaint List Colours table. An empty cached result is no longer kept.
+      - NOC Map, Team Map and KMZ Map define a fallback for `evision.map_hover` / `bind_hover`, so their hover boxes show (as before) even if `evision.js` is missing.
+    - Tested on newsite:
+      - With the colour table emptied (rolled back), all 48 default colours still come back.
+      - The NOC map and Team Map hover boxes are unchanged.
+- **Reason:** User's requests: the table look; the error message from the main site; "give enough permission to NOC Head so he can operate everything in NOC Helpdesk" (main site rkbg-iptech.mymagicerp.com).
+- **Files or modules affected:**
+  - `page/noc_summary/noc_summary.js`
+  - `noc_reports.py` (`team_colours`)
+  - 11 `ftth/doctype/*/*.json` (`allow_import`)
+  - `patches/noc_head_permissions.py`, `patches.txt`
+- **Testing (newsite.local):**
+  - migrate ran the patch: all 14 doctype rules present.
+  - All 11 FTTH doctypes pass DocType validation.
+  - A temporary user with only NOC Head (rolled back) could:
+    - create / edit complaints, GIS Nodes, Field Staff, Areas, Network Links and Sites;
+    - edit Teams and both settings pages;
+    - read KMZ routes (5 rows), Attendance and Location Ping, and load the NOC Summary (174 rows).
+  - Headless Chromium screenshot of the new table.
+  - `node --check` / `py_compile` passed.
+- **Pending items:**
+  - Not checked on rkbg-iptech.mymagicerp.com: no access from here. It applies on deploy (migrate).
+  - Users on the main site must have the NOC Head role.
+
 ## 2026-11-30: NOC Summary is one interactive dashboard + summary
 
 - **Summary:** The NOC Summary page (tabs showing each report's tiles) is rebuilt as one interactive board. The main summary follows the Major Outage Closure layout.
