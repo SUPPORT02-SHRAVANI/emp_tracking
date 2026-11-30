@@ -45,6 +45,8 @@
 //               same (user's request). Page opens on Map; no overview refresh timer any more.
 //   2026-11-28  Map key from EVision Settings > Maps: corner or hidden, open / folded, rows shown /
 //               hidden with their own labels; a changed colour is drawn on the map too (idx()).
+//   2026-11-28  Hover boxes of complaints, routes, buildings and enclosers from EVision Settings >
+//               Maps > Map hover (hover(); user: "settings for what is visible on hover").
 
 frappe.pages['noc-dashboard'].on_page_load = function (wrapper) {
 	var page = frappe.ui.make_app_page({
@@ -466,6 +468,12 @@ class NocDashboard {
 			.catch(() => { this.nocIndex = { position: 'Bottom left', start: 'Open', rows: {} }; });
 	}
 
+	// Date: 2026-11-28
+	// a point's hover box from EVision Settings > Maps > Map hover; fallback = the box as before
+	hover(point, values, fallback) {
+		return evision.map_hover((this.nocIndex || {}).hover, point, values, fallback);
+	}
+
 	// the row's colour from EVision Settings when it was changed there, else the map's own colour
 	idx(key, fallback) {
 		var row = ((this.nocIndex || {}).rows || {})[key];
@@ -573,10 +581,13 @@ class NocDashboard {
 				});
 				d.routes.forEach((x) => {
 					var style = { color: x.own_site ? accent : violet, weight: x.own_site ? 5 : 2.5, opacity: x.own_site ? 0.95 : 0.55 };
-					var lineEl = L.polyline(x.coords, style)
-						.bindTooltip(noc_esc(x.title || x.name) + (x.length_m ? ' · ' + Math.round(x.length_m) + ' m' : '') +
-							(x.site ? '<br>' + __('Building: {0}', [noc_esc(x.site_name || x.site)]) : ''), { sticky: true })
-						.addTo(this.routeLayer);
+					var lineEl = L.polyline(x.coords, style).addTo(this.routeLayer);
+					// 2026-11-28: details from EVision Settings > Map hover
+					evision.bind_hover(lineEl, this.hover('route', {
+						title: x.title || x.name, name: x.name, length: x.length_m ? Math.round(x.length_m) + ' m' : '',
+						building: x.site_name || x.site,
+					}, () => noc_esc(x.title || x.name) + (x.length_m ? ' · ' + Math.round(x.length_m) + ' m' : '') +
+						(x.site ? '<br>' + __('Building: {0}', [noc_esc(x.site_name || x.site)]) : '')), { sticky: true });
 					lineEl.nocStyle = style;
 					var key = x.site || x.name;
 					(byBuilding[key] = byBuilding[key] || []).push(lineEl);
@@ -600,19 +611,22 @@ class NocDashboard {
 								(this.idx('building') ? 'background:' + this.idx('building') + ';' : '') +
 								(b.own_site && this.idx('own_building') ? 'border-color:' + this.idx('own_building') : '') + '"></div>',
 						}),
-					}).bindTooltip('<b>' + noc_esc(b.site_name || b.site) + '</b>' + (b.site_name ? ' · ' + noc_esc(b.site) : '') +
-						'<br>' + (b.own_site ? __('This complaint\'s building') + ' · ' : '') + __('{0} fibre routes', [b.routes]))
-						.addTo(this.routeLayer);
+					}).addTo(this.routeLayer);
+					evision.bind_hover(pin, this.hover('building', {
+						site_name: b.site_name || b.site, site: b.site, own: !!b.own_site, routes: b.routes,
+					}, () => '<b>' + noc_esc(b.site_name || b.site) + '</b>' + (b.site_name ? ' · ' + noc_esc(b.site) : '') +
+						'<br>' + (b.own_site ? __('This complaint\'s building') + ' · ' : '') + __('{0} fibre routes', [b.routes])));
 					pin.on('mouseover', () => light(b.site, true));
 					pin.on('mouseout', () => light(b.site, false));
 				});
 				// 2026-11-27: the node's Encloser / JC pins as yellow diamonds (user's request)
 				(d.enclosures || []).forEach((e) => {
-					L.marker([e.lat, e.lng], {
+					var encl = L.marker([e.lat, e.lng], {
 						pane: 'nocBuildings',
 						icon: L.divIcon({ className: '', iconSize: [12, 12], iconAnchor: [6, 6], html: '<div class="noc-encl"' + (this.idx('encloser') ? ' style="background:' + this.idx('encloser') + '"' : '') + '></div>' }),
-					}).bindTooltip('<b>' + noc_esc(e.title || __('Encloser')) + '</b><br>' + __('Encloser / JC'))
-						.addTo(this.routeLayer);
+					}).addTo(this.routeLayer);
+					evision.bind_hover(encl, this.hover('encloser', { title: e.title || __('Encloser'), kind: __('Encloser / JC'), name: e.name },
+						() => '<b>' + noc_esc(e.title || __('Encloser')) + '</b><br>' + __('Encloser / JC')));
 				});
 				if (focus.length > 1) this.map.fitBounds(focus, { padding: [50, 50], maxZoom: 17 });
 				else this.map.setView([p.lat, p.lng], Math.max(this.map.getZoom(), 15));
@@ -682,7 +696,11 @@ class NocDashboard {
 				});
 			}
 			m.addTo(this.markers);
-			m.bindTooltip(noc_esc(p.name + (p.site ? ' · ' + p.site : '')));
+			// 2026-11-28: details from EVision Settings > Map hover (default: ID and building, as before)
+			var when = (s) => (s ? frappe.datetime.str_to_user(s) : '');
+			evision.bind_hover(m, this.hover('complaint', Object.assign({}, p, {
+				age: p.open && p.age ? this.shortAge(p.age) : '', received: when(p.received), closed: when(p.closed), mttr: p.mttr ? Math.floor(p.mttr / 3600) + 'h ' + Math.round((p.mttr % 3600) / 60) + 'm' : '', // 2026-11-30: MTTR (seconds) as "5h 20m"
+			}), () => noc_esc(p.name + (p.site ? ' · ' + p.site : ''))));
 			m.on('click', () => this.showComplaint(p));
 			this.pinOf[p.name] = m;
 			bounds.push([p.lat, p.lng]);

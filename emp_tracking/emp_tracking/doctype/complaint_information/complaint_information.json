@@ -592,7 +592,7 @@
    "read_only": 1
   },
   {
-   "description": "Complaints on the same fibre cut share this number (UNIQUE CUT in the NOC sheet). Left blank, it is the Complaint Code.",
+   "description": "Same fibre cut as another complaint? Pick its cut from the list (same node first). Leave blank: this complaint is its own cut.",
    "fieldname": "unique_cut",
    "fieldtype": "Data",
    "in_standard_filter": 1,
@@ -753,7 +753,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-11-28 23:00:00.000000",
+ "modified": "2026-11-28 21:00:00.000000",
  "modified_by": "Administrator",
  "module": "Emp Tracking",
  "name": "Complaint Information",

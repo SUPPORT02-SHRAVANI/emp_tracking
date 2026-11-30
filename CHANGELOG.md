@@ -2,6 +2,120 @@
 
 Created 2026-10-21. Earlier changes are recorded in git history and in the change logs inside each file.
 
+## 2026-11-30: NOC Summary is one interactive dashboard + summary
+
+- **Summary:** The NOC Summary page (tabs showing each report's tiles) is rebuilt as one interactive board. The main summary follows the Major Outage Closure layout.
+  - **Filters:**
+    - Quick ranges: Today / Yesterday / This week / This month / Last month / Last 90 days, plus From / To.
+    - Team, Team Area, Operator, Complaint type (both choices read from the Complaint form) and Calls (Day / Night).
+    - **Count in:** Unique cuts or SRs.
+    - **Show per:** Day / Week / Month / Whole range, with one row per team or all teams together.
+    - **Busiest days only:** the Major Outage view, each team's N busiest days of the month, N from EVision Settings.
+    - Own fibre faults only, Own teams only.
+  - **Tiles:** New, Opening, Closed, Pending, In SLA %, Avg MTTR, Out of SLA, SRs received, Busiest day, Team present (last day), Top closer.
+  - **Charts:** daily trend (new / closed / pending); per team, new vs closed (click a team to filter to it); SLA split.
+  - **Summary table columns:** period, team, busiest rank, new, opening, total, closed, pending, In / Out SLA, SLA %, MTTR, **Closed by** (with counts; "Not recorded" when closed with no splicer), splicers on new SRs, working, members, **Team present** (members present in Attendance, splicers), who was present, present but no complaint.
+    - It works the same in unique cuts and in SRs.
+    - Click a header to sort. Click a row to see its cuts / SRs (received, closed, SLA, closed by, complaints), with "Open in list".
+    - There is a Total row.
+  - **Major Outage layout (user's screenshot of the report: "these rows should show"):**
+    - The page opens with Busiest days only, per day, per team.
+    - Columns in the report's order: Team, Rank, Busiest day, New, Opening, Total, Closed, Pending, In SLA, Out of SLA, Closed by, Splicers on new SRs, **2nd splicers**, Working, Team present.
+    - Rows sit under a month row that can be folded, sorted by team then rank.
+    - Cuts closed with no splicer show as "Not recorded (n)", so Closed by adds up to Closed (the report calls these "Other").
+    - Checked against `major_outage()` for Sep 2025 on newsite: same days, figures, 2nd splicers and Working.
+  - **Customize** (per user, saved on the server as a user default): which tiles, charts and columns show, and the filters the page opens with. "Reset to default" undoes it.
+  - Menu: the separate NOC reports (with the same filters) and "Download summary (CSV)".
+- **Reason:** User asked for one interactive dashboard plus summary instead of separate reports, with Major Outage Closure as the main summary, team available and who closed in both the cut and the unique cut summary, filters such as day-wise, and the user choosing what the dashboard and summary show.
+- **Files or modules affected:**
+  - `noc_reports.py`:
+    - New `summary_board`, `get_board_view`, `save_board_view` and `team_presence` (taken out of `team_availability`, which now uses it).
+    - `load()` takes operator / team_area / complaint_type / shift filters and returns a few more fields.
+  - `page/noc_summary/noc_summary.js` (rebuilt) and `.py` (note).
+- **Testing (newsite.local):**
+  - `summary_board` on Sep 2025:
+    - Day / team: 174 rows. Month: 6 rows, 616 new, 618 closed, 42.9 % in SLA, about 1 s.
+    - SRs + busiest days by month: rank 1 rows.
+    - Night + Airtel, all teams: 71 / 71.
+  - Customize save / read / reset checked.
+  - `team_availability` still returns rows (30 for 1-5 Sep 2025).
+  - Headless Chromium: page loads with 9 tiles, 3 charts and the table. Clicking a row shows its 20 cuts. Busiest-days month view gives 12 rows. The Customize dialog opens.
+  - `node --check` / `py_compile` passed.
+- **Pending items:**
+  - Team present is 0 on newsite: there is no Attendance for any Maintenance Team member there.
+  - Not deployed on the main site.
+  - The separate summary reports are still in the sidebar. They can be taken out if the board replaces them.
+
+## 2026-11-30: Unique Cut dropdown, no confetti after saving, one status bar after saving
+
+(Code written on 2026-11-28 and 2026-11-30; the in-file notes are dated 2026-11-28.)
+
+- **Summary:**
+  - **Unique Cut dropdown** on the complaint form. An operator (Airtel) can send several new complaints that are one fibre cut for EVision, so NOC now picks the cut they belong to:
+    - The list shows every cut that still has an open complaint, plus closed cuts received in the last N days. N is the new setting **EVision Settings > Complaints & SLA > "Unique Cut dropdown: days back"** (default 3).
+    - Each row shows the cut, how many complaints it has and how many are open, node, building, team area, operator(s) and the latest received time.
+    - Cuts on the same node come first (marked "same node"), then the same team area, then open cuts, newest first. The list reloads when the Node ID changes.
+    - Picking a cut shows "Added to cut X: N complaint(s) already in it".
+    - Typing a new value or leaving it blank still works. Blank = the complaint is its own cut, as before.
+    - **Search:** typing searches every existing cut, of any date, by cut, node, building, INC number or complaint ID (`get_unique_cuts(txt)`). The typed cut itself comes first. The old NOC sheet cuts are numbers (e.g. 24042873, 4 complaints).
+    - **View of a cut:** a box under the field lists the cut's other complaints (INC, operator, status, building, received time), each opening its form. "Open in list" opens the Complaint list filtered by that cut (`get_cut_complaints`, `show_cut_complaints`).
+  - **Confetti removed:** it came from a Client Script named "confetti" made in the desk on 2026-10-03, not from the app's code. The patch `disable_complaint_confetti` turns it off (kept, not deleted). The other Complaint Information client script ("Complaint Type") stays on.
+  - **Two status bars after saving a new complaint:** Frappe's first refresh after the insert does not clear custom dashboard sections, so the stage tracker was drawn twice. `evision.stepper()` now removes its earlier copy before drawing.
+  - **Map hover fix:** the NOC map complaint hover box showed MTTR as raw seconds; it now shows "5h 21m". Checked the user's own ticks: Building, Status, Open for, Closed on, SLA, MTTR. An open pin showed Building, Status and Open for. A test closed pin showed all of Status, Closed on, SLA and MTTR. On newsite no closed complaint has a map position, so no closed pins appear there.
+- **Reason:** User's requests: "give a dropdown in Unique Cut", "remove the confetti after adding a complaint", "two status bars show at the top after saving".
+- **Files or modules affected:**
+  - `complaint_information.py`: `get_unique_cuts`, `CUT_CLOSED_STATES`.
+  - `complaint_information.js`: `setup_unique_cut`.
+  - `complaint_information.json`: Unique Cut description.
+  - `evision_settings.json` / `.py`: `unique_cut_days`.
+  - `public/js/evision.js`: `stepper`.
+  - `hooks.py`: EV_ASSET_VERSION 20261128i.
+  - New patch `disable_complaint_confetti`.
+- **Testing (newsite.local):**
+  - migrate ran the patch: "confetti" is disabled, "Complaint Type" is still enabled.
+  - `get_unique_cuts(node="GGG")` returned 13 cuts, with GGG's first.
+  - Headless Chromium:
+    - Saving a copy of a complaint added no confetti canvas and showed 1 stage tracker. Before the fix it was a full-screen canvas and 2 trackers.
+    - The Unique Cut dropdown opens on focus with the cut rows.
+  - The 4 test complaints made by these save tests were deleted afterwards.
+  - `node --check` passed.
+- **Pending items:**
+  - Not on the main site. The confetti patch disables the script there too, if it exists.
+  - The Unique Cut reports count cuts as before. No change was needed.
+
+## 2026-11-28: Map hover settings (what a map point shows when the mouse is on it)
+
+- **Summary:**
+  - New table **EVision Settings > Maps > Map hover**: one row per detail of each map point. For each row you can tick Show, change the label, and drag the row to change the order. The first ticked detail is the bold heading and the rest show as "Label: value". Empty values are skipped, and a point with nothing ticked shows no hover box.
+  - **NOC Map:**
+    - Complaint pin: 24 details (ID, building, status, open for, operator, LINKID, team, splicer, rider, received / closed, SLA, MTTR …).
+    - Fibre route, Building pin and Encloser / JC pin.
+  - **Team Map:** Team area, Network Link dot, GIS Node and Open complaint. The red "Area is TEAM N's" warning is always added.
+  - **KMZ Map:** Pin, Route line (nothing ticked by default) and Shape. The node pins' fixed GIS label and the red / orange down / affected warning stay.
+  - The defaults give the same hover boxes as before.
+  - Shared helpers: `evision.map_hover()` and `evision.bind_hover()`.
+- **Reason:** User asked: "make settings for what is visible when hovering on any point on the map".
+- **Files or modules affected:**
+  - New child doctype `EVision Map Hover Row`.
+  - `evision_settings.json` / `.py`: `MAP_HOVER`, `map_hover()`, `sync_hover_rows()`. `get_map_index` also returns `hover`.
+  - `page/noc_dashboard/noc_dashboard.js`.
+  - `page/team_map/team_map.js` / `.py`.
+  - `page/kmz_map/kmz_map.js`.
+  - `public/js/evision.js`.
+  - `hooks.py` (EV_ASSET_VERSION 20261128h).
+  - New patch `evision_map_hover`.
+- **Testing (newsite.local):**
+  - migrate ran the patch: 63 hover rows were created.
+  - `map_hover()` returns the defaults. With Building unticked and Status ticked it returned `[ID, Status]`; that save was rolled back.
+  - `node --check` passed on the 4 JS files.
+  - In headless Chromium the hover boxes were read from the map layers:
+    - NOC map, complaint: default, a custom list and "nothing ticked".
+    - NOC map: route, building and encloser.
+    - Team Map: area, link, the other-area link warning and complaint.
+    - KMZ Map: pins.
+  - The settings Maps tab shows the table.
+- **Pending items:** Not deployed on the main site. The table has 63 rows, so Frappe shows it in pages of 50.
+
 ## 2026-11-28: Everything held back committed: OverHead code, master data loaders, NOC data fixes, Series No
 
 - **Summary:**

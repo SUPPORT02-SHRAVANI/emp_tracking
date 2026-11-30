@@ -15,6 +15,9 @@
 #                 assigned to a team whose area is not the link's area is a "mismatch";
 #     complaints  open complaints with a position (own, else their LINKID's): team, area team.
 #   Reads go through frappe.get_list / permissions of the page's roles.
+#
+# Change log
+#   2026-11-28  Also returns "hover": what each point's hover box shows (EVision Settings > Maps > Map hover).
 # ---------------------------------------------------------------------------------------------
 
 import json
@@ -100,4 +103,7 @@ def get_team_map():
 			ring = []
 		if len(ring) >= 3:
 			boundaries[name] = ring
-	return {"teams": teams, "boundaries": boundaries, "nodes": nodes, "links": links, "complaints": complaints}
+	from emp_tracking.emp_tracking.doctype.evision_settings.evision_settings import map_hover
+
+	return {"teams": teams, "boundaries": boundaries, "nodes": nodes, "links": links, "complaints": complaints,
+		"hover": map_hover("Team Map")}

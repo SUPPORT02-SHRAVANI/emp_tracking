@@ -32,6 +32,8 @@
 //               (noc_apply_table), user's request.
 //   2026-11-28  NOC report dashboard look: tiles as equal cards in one row, chart in a card, table
 //               footers hidden with the table (user: "fix summary ka dashboard").
+//   2026-11-28  map_hover() / bind_hover(): map hover boxes from EVision Settings > Maps > Map hover.
+//   2026-11-28  stepper(): removes its earlier copy first (two status bars after saving a new complaint).
 //   2026-11-26  noc_report_onload() / noc_report_after_render(): "Full screen" button and a
 //               full-height table on the NOC reports.
 //   2026-11-26  noc_fluid_table() (stretched "fluid" report tables) removed again: it squeezed
@@ -119,6 +121,9 @@ evision.stepper = function (frm, opts) {
 		</div>
 		${opts.after || ""}
 	</div>`;
+	// 2026-11-28: drop the tracker drawn by an earlier refresh. After a new record's first save
+	// Frappe refreshes the form without clearing its custom sections, so two status bars showed.
+	if (frm.dashboard.parent) frm.dashboard.parent.find(".ev-stepper-section").remove();
 	const $body = frm.dashboard.add_section(html);
 	// The section is a collapsible card; the tracker draws its own frame, so drop the extra padding.
 	if ($body && $body.closest) $body.closest(".form-dashboard-section").addClass("ev-stepper-section");
@@ -370,6 +375,32 @@ evision.add_team_areas = function (frm, area, area_field, html_field) {
 		},
 	});
 	d.show();
+};
+
+// Date: 2026-11-28
+// A map point's hover box from EVision Settings > Maps > Map hover (user: "settings for what is
+// visible on hover"). cfg = {point: [[field key, label], ...]} (map_hover() in evision_settings.py),
+// values = {field key: text}. The first ticked detail with a value is the bold heading, the others
+// "Label: value" lines; empty values are skipped. No settings for the point (not loaded / old
+// server) = fallback(); every detail unticked = "" (the caller binds no tooltip then).
+evision.map_hover = function (cfg, point, values, fallback) {
+	const rows = cfg && cfg[point];
+	if (!Array.isArray(rows)) return fallback ? fallback() : "";
+	const esc = frappe.utils.escape_html;
+	const parts = [];
+	rows.forEach(([key, label]) => {
+		const v = values[key];
+		if (v === undefined || v === null || v === "" || v === false) return;
+		const text = v === true ? __("Yes") : String(v);
+		parts.push(parts.length ? `${esc(label)}: ${esc(text)}` : `<b>${esc(text)}</b>`);
+	});
+	return parts.join("<br>");
+};
+
+// binds the hover box to a Leaflet layer only when it has something to show
+evision.bind_hover = function (layer, html, options) {
+	if (html) layer.bindTooltip(html, options);
+	return layer;
 };
 
 evision.noc_table_shown = {};

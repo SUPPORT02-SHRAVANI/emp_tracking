@@ -52,6 +52,9 @@
 //               rider / splicer is filled in (load_team_people).
 //   2026-11-28  No team and no vendor: the EVisions team of the node's team area is filled in.
 //   2026-11-28  "No Network Link has Node ID" is a note shown once per node (was two message boxes).
+//   2026-11-28  Unique Cut dropdown (setup_unique_cut): pick the cut an operator's new complaint belongs to.
+//   2026-11-30  Typing in Unique Cut searches every existing cut; the cut's other complaints are listed
+//               under the field (show_cut_complaints) with "Open in list".
 // ---------------------------------------------------------------------------------------------
 
 // Workflow states after which a complaint no longer counts as open (for the duplicate check).
@@ -179,6 +182,8 @@ frappe.ui.form.on("Complaint Information", {
 		set_paste_hint(frm);
 		set_type_options(frm);
 		load_team_people(frm, false);   // 2026-11-27: Rider / Splicer choices from the team
+		setup_unique_cut(frm);          // 2026-11-28: Unique Cut dropdown
+		show_cut_complaints(frm);       // 2026-11-30: the other complaints of this cut
 		if (frm.is_new() && frm.doc.message_attachment) {
 			frm.add_custom_button(__("Read Screenshot Again"), () => read_screenshot_text(frm));
 		}
@@ -253,12 +258,19 @@ frappe.ui.form.on("Complaint Information", {
 
 	// Date: 2026-09-30
 	// Node ID changed: upper-case it, drop a Site or LINKID from another node, pick the node's link.
+	// Date: 2026-11-30
+	// Unique Cut changed: show the complaints already in that cut under the field.
+	unique_cut(frm) {
+		show_cut_complaints(frm);
+	},
+
 	node_id(frm) {
 		const node = (frm.doc.node_id || "").trim().toUpperCase();
 		if (node !== frm.doc.node_id) {
 			frm.set_value("node_id", node);
 			return;
 		}
+		setup_unique_cut(frm); // 2026-11-28: the same node's cuts first in the Unique Cut dropdown
 		if (!node) return;
 		fill_team_area_manager(frm, node); // 2026-11-27
 		// 2026-10-07: clear the Site when the Node ID changes to a different node.
@@ -489,6 +501,94 @@ async function pick_link_by_node(frm, node) {
 // Date: 2026-11-27
 // The chosen Maintenance Team's active members by role, for the Rider / Splicer pickers. With
 // fill set (team just chosen), an empty Rider / Splicer gets the team's only rider / splicer.
+// Date: 2026-11-28
+// Unique Cut dropdown (user: several operator complaints can be one cut for EVision, so NOC picks
+// the cut they belong to). Lists every cut with an open complaint and recent closed ones
+// (get_unique_cuts; days back in EVision Settings), the same node's first. Typing a new value
+// or leaving it blank still works: blank = this complaint is its own cut (set_unique_cut on save).
+function setup_unique_cut(frm) {
+	const field = frm.get_field("unique_cut");
+	if (!field || !field.$input || !window.Awesomplete) return;
+	const input = field.$input.get(0);
+	if (!input.__ev_cut) {
+		input.__ev_cut = new Awesomplete(input, { minChars: 0, maxItems: 30, autoFirst: false, sort: false,
+			filter: () => true, // the server searches (get_unique_cuts txt), 2026-11-30
+			item: (text) => $(`<li>${text.label}</li>`).get(0),
+			replace: (text) => { input.value = text.value; } });
+		field.$input.on("focus click", () => { input.__ev_cut.evaluate(); input.__ev_cut.open(); });
+		// 2026-11-30: typing searches every existing cut (any date) on the server
+		let timer;
+		field.$input.on("input", () => {
+			clearTimeout(timer);
+			timer = setTimeout(() => load_unique_cuts(frm, input, input.value), 300);
+		});
+		field.$input.on("awesomplete-selectcomplete", (e) => {
+			const value = e.originalEvent ? e.originalEvent.text.value : input.value;
+			frm.set_value("unique_cut", value);
+			const c = (frm.__cuts || []).find((x) => x.cut === value);
+			if (c) frappe.show_alert({ message: __("Added to cut {0}: {1} complaint(s) already in it", [value, c.count]), indicator: "blue" });
+		});
+	}
+	load_unique_cuts(frm, input, "");
+}
+
+// Date: 2026-11-30
+// Fills the Unique Cut list: txt empty = open / recent cuts, else every cut matching txt.
+// A reply that arrives after a newer search is dropped.
+function load_unique_cuts(frm, input, txt) {
+	const esc = frappe.utils.escape_html;
+	const ask = (input.__ev_cut_ask = (input.__ev_cut_ask || 0) + 1);
+	frappe.xcall("emp_tracking.emp_tracking.doctype.complaint_information.complaint_information.get_unique_cuts", {
+		node: frm.doc.node_id || null, team_area: frm.doc.team_area || null, exclude: frm.is_new() ? null : frm.doc.name,
+		txt: (txt || "").trim() || null,
+	}).then((cuts) => {
+		if (ask !== input.__ev_cut_ask) return;
+		frm.__cuts = cuts || [];
+		input.__ev_cut.list = frm.__cuts.map((c) => ({
+			value: c.cut,
+			label: `<b>${esc(c.cut)}</b>${c.same_node ? ` <span style="color:var(--blue-600)">· ${__("same node")}</span>` : ""}` +
+				`<br><small style="opacity:.75">${__("{0} complaint(s), {1} open", [c.count, c.open])}` +
+				[c.node, c.building, c.team_area, c.operators].filter(Boolean).map((v) => " · " + esc(v)).join("") +
+				(c.last ? " · " + esc(frappe.datetime.str_to_user(c.last)) : "") + `</small>`,
+		}));
+		if (txt && document.activeElement === input) { input.__ev_cut.evaluate(); input.__ev_cut.open(); }
+	}).catch(() => {});
+}
+
+// Date: 2026-11-30
+// The box under Unique Cut (user: "how will the cut be viewed"): every other complaint of this
+// cut with INC, operator, status, building and time, each opening its form, and "Open in list",
+// the Complaint list filtered by this cut. Nothing is shown for a cut with no other complaint.
+function show_cut_complaints(frm) {
+	const field = frm.get_field("unique_cut");
+	if (!field || !field.$wrapper) return;
+	field.$wrapper.find(".ev-cut-box").remove();
+	const cut = (frm.doc.unique_cut || "").trim();
+	if (!cut) return;
+	const esc = frappe.utils.escape_html;
+	frappe.xcall("emp_tracking.emp_tracking.doctype.complaint_information.complaint_information.get_cut_complaints", {
+		cut, exclude: frm.is_new() ? null : frm.doc.name,
+	}).then((rows) => {
+		field.$wrapper.find(".ev-cut-box").remove();
+		if (!rows || !rows.length || (frm.doc.unique_cut || "").trim() !== cut) return;
+		const when = (s) => (s ? frappe.datetime.str_to_user(s) : "");
+		// one two-line row per complaint (the form column is narrow): INC · operator · status, then building · time
+		const items = rows.map((r) => `<div data-name="${esc(r.name)}" style="cursor:pointer;padding:5px 0;border-top:1px solid var(--border-color)">
+			<div><a style="font-weight:600">${esc(r.incident_number || r.complaint_code || r.name)}</a>
+				<span style="opacity:.75"> · ${esc(r.operatorcustomer || "")} · ${esc(__(r.workflow_state || ""))}</span></div>
+			<div style="font-size:12px;opacity:.75">${[r.society_name || r.site || r.node_id, when(r.complaint_date_and_time)].filter(Boolean).map(esc).join(" · ")}</div>
+		</div>`).join("");
+		const $box = $(`<div class="ev-cut-box" style="margin-top:8px;border:1px solid var(--border-color);border-radius:8px;padding:8px 10px;background:var(--subtle-fg)">
+			<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px">
+				<b>${__("{0} other complaint(s) in cut {1}", [rows.length, esc(cut)])}</b>
+				<button class="btn btn-xs btn-default" data-list>${__("Open in list")}</button></div>
+			<div style="max-height:260px;overflow:auto;font-size:13px">${items}</div></div>`);
+		$box.find("[data-name]").on("click", (e) => frappe.set_route("Form", "Complaint Information", $(e.currentTarget).data("name")));
+		$box.find("[data-list]").on("click", () => frappe.set_route("List", "Complaint Information", { unique_cut: cut }));
+		field.$wrapper.append($box);
+	}).catch(() => {});
+}
+
 async function load_team_people(frm, fill) {
 	frm.__team_people = null;
 	if (!frm.doc.maintenance_team) return;

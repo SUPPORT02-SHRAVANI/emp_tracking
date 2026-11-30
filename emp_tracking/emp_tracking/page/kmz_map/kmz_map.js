@@ -53,6 +53,8 @@
 //               shown / hidden with their own labels; a changed colour is used on the map too.
 //   2026-11-28  route_options {area}: opens on a team area (Maintenance Team "View team on map"),
 //               with that area's boundary in the team's colour (kmz_map.py).
+//   2026-11-28  Hover boxes of pins, route lines and shapes from EVision Settings > Maps > Map hover
+//               (km_index.hover); the node pins' own GIS label and the down / affected warning stay.
 // ---------------------------------------------------------------------------------------------
 
 const KM_METHOD = "emp_tracking.emp_tracking.page.kmz_map.kmz_map.";
@@ -752,6 +754,8 @@ class KMZMap {
 		const state = (site) => (site && down.has(site) ? "down" : site && affected.has(site) ? "affected" : null);
 		const tip = { down: __("Down: open complaint on this site"), affected: __("Affected: fed through a site that is down") };
 		const node_pins = {};
+		// 2026-11-28: a point's hover box from EVision Settings > Map hover; fallback = the box as before
+		const hover = (point, values, fallback) => evision.map_hover((this.km_index || {}).hover, point, values, fallback);
 		this.items = []; // 2026-11-27: every line / pin with its KMZ folder, for the "Map contents" tree
 		// 2026-11-27: shapes in their Google Earth colours; the fill is kept see-through (at most 0.35)
 		// so the streets and routes under it still show. [name, gis, title, ring, line, fill, opacity, pi]
@@ -761,7 +765,8 @@ class KMZMap {
 				color: colour, weight: 2, opacity: 0.9,
 				fillColor: fill || colour, fillOpacity: Math.min(opacity == null ? 0.15 : opacity, 0.35),
 			});
-			shape.bindTooltip(km_esc(title || __("(no name)")), { sticky: true });
+			evision.bind_hover(shape, hover("shape", { title: title || __("(no name)"), gis },
+				() => km_esc(title || __("(no name)"))), { sticky: true });
 			this.register(shape, this.polygons_layer, "KMZ Polygon", name, title, pi, colour);
 			// 2026-11-28: a team area's boundary (Area filter) is not a KMZ Polygon row: tooltip only
 			if (!String(name).startsWith("area-boundary-")) this.bind_popup(shape, "KMZ Polygon", name, title);
@@ -776,7 +781,9 @@ class KMZMap {
 				// 2026-10-27: a route with no GIS Node is dashed, so it never looks like a node's colour
 				: { color: colour, weight: 3, opacity: 0.85, dashArray: gis ? null : "7 5" });
 			this.register(line, st ? this.faults_layer : this.routes_layer, "KMZ Route", name, title, pi, colour);
-			if (st) line.bindTooltip(tip[st], { sticky: true });
+			// 2026-11-28: the chosen details (none by default), then the down / affected warning
+			const box = hover("route", { title, gis, site }, () => "");
+			evision.bind_hover(line, [box, st ? tip[st] : ""].filter(Boolean).join("<br>"), { sticky: true });
 			this.bind_popup(line, "KMZ Route", name, title);
 		}
 		for (const [name, gis, title, lat, lon, site, pi] of data.points) {
@@ -806,7 +813,9 @@ class KMZMap {
 			} else {
 				// 2026-10-28: hover shows the pin's own name (e.g. the building), not its type; type if unnamed
 				const label = km_esc((title || "").trim() || type.label);
-				pin.bindTooltip(st ? `${label}: ${tip[st]}` : label);
+				// 2026-11-28: the chosen details (default: the pin's name), then the down / affected warning
+				const box = hover("pin", { title: (title || "").trim() || type.label, type: type.label, gis, site }, () => label);
+				evision.bind_hover(pin, [box, st ? tip[st] : ""].filter(Boolean).join("<br>"));
 			}
 			this.bind_popup(pin, "KMZ Point", name, title);
 		}

@@ -15,6 +15,8 @@
 #               listed beside each (user: "give option to change formula and suggest field names").
 #   2026-11-28  Map Index settings (MAP_INDEX, get_map_index): position, open / folded, and per row
 #               show / label / colour for the KMZ Map and the NOC map (user: "add option to set index on map").
+#   2026-11-28  Map hover settings (MAP_HOVER, map_hover, sync_hover_rows): per map point which
+#               details its hover box shows, their labels and order (NOC Map, Team Map, KMZ Map).
 # ---------------------------------------------------------------------------------------------
 
 import frappe
@@ -37,6 +39,7 @@ DEFAULTS = {
 	"kmz_polygon_limit": 1500,
 	"noc_map_limit": 5000,
 	"noc_route_limit": 400,
+	"unique_cut_days": 3,
 }
 ZERO_ALLOWED = {"office_grace_minutes"}  # 0 = no grace; for the rest 0 = empty = default
 HOUR_FIELDS = {"day_start_hour", "night_start_hour"}  # saved as "8:00 AM" (IST), read as hour 0-23
@@ -220,7 +223,69 @@ def get_map_index(map_name):
 		own = r.colour if r and r.colour and (r.colour or "").lower() != (colour or "").lower() else None
 		rows[key] = {"label": _((r.label if r and r.label else label)), "colour": own, "show": cint(r.show) if r else 1}
 	return {"position": doc.get(f"{prefix}_index_position") or ("Bottom right" if prefix == "kmz" else "Bottom left"),
-		"start": doc.get(f"{prefix}_index_start") or "Open", "rows": rows}
+		"start": doc.get(f"{prefix}_index_start") or "Open", "rows": rows, "hover": map_hover(map_name)}
+
+
+# ---- map hover boxes (2026-11-28, user: "settings for what is visible on hover on any map point") ----
+# (map, point key, point name, field key, field name, shown by default). The field keys are the
+# names the map pages give each point's values (see the hover() calls in noc_dashboard.js,
+# team_map.js and kmz_map.js); the defaults give the same hover boxes as before.
+_HOVER_POINTS = {
+	("NOC Map", "complaint", "Complaint pin"): [
+		("name", "Complaint ID", 1), ("site", "Building / Society", 1), ("state", "Status", 0),
+		("age", "Open for", 0), ("operator", "Operator", 0), ("linkid", "LINKID", 0),
+		("link", "Link as reported", 0), ("type", "Complaint type", 0), ("priority", "Priority", 0),
+		("area", "Area", 0), ("team", "Team", 0), ("vendor", "Vendor", 0), ("splicer", "Splicer", 0),
+		("rider", "Rider", 0), ("received", "Received on", 0), ("closed", "Closed on", 0),
+		("sla", "SLA", 0), ("mttr", "MTTR", 0), ("link_status", "Link status", 0),
+		("code", "Complaint code", 0), ("cut", "Unique cut", 0), ("inc", "Incident number", 0),
+		("place", "Location", 0), ("source", "Position taken from", 0)],
+	("NOC Map", "route", "Fibre route"): [
+		("title", "Route name", 1), ("length", "Length", 1), ("building", "Building", 1), ("name", "Route ID", 0)],
+	("NOC Map", "building", "Building pin"): [
+		("site_name", "Building", 1), ("site", "Site ID", 1), ("own", "This complaint's building", 1),
+		("routes", "Fibre routes", 1)],
+	("NOC Map", "encloser", "Encloser / JC pin"): [
+		("title", "Pin name", 1), ("kind", "Type", 1), ("name", "Pin ID", 0)],
+	("Team Map", "area", "Team area"): [
+		("area", "Area", 1), ("team", "Team", 1), ("manager", "Area Manager", 1), ("manager_no", "Manager phone", 0),
+		("splicers", "Splicers", 0), ("riders", "Riders", 0), ("places", "Localities", 0), ("links", "Links", 0),
+		("open", "Open complaints", 0)],
+	("Team Map", "link", "Network Link dot"): [
+		("linkid", "LINKID", 1), ("team", "Team", 1), ("area_team", "Area's team", 0)],
+	("Team Map", "node", "GIS Node"): [("code", "GIS Node", 1), ("team", "Team", 1)],
+	("Team Map", "complaint", "Open complaint"): [
+		("title", "Complaint", 1), ("name", "Complaint ID", 1), ("state", "Status", 1), ("team", "Team", 1),
+		("area_team", "Area's team", 0)],
+	("KMZ Map", "pin", "Pin"): [
+		("title", "Pin name", 1), ("type", "Pin type", 0), ("gis", "GIS Node", 0), ("site", "Site", 0)],
+	("KMZ Map", "route", "Route line"): [
+		("title", "Route name", 0), ("gis", "GIS Node", 0), ("site", "Site", 0)],
+	("KMZ Map", "shape", "Shape"): [("title", "Shape name", 1), ("gis", "GIS Node", 0)],
+}
+MAP_HOVER = [(m, pk, pn, fk, fn, show) for (m, pk, pn), fields in _HOVER_POINTS.items() for fk, fn, show in fields]
+
+
+# Date: 2026-11-28
+def map_hover(map_name):
+	"""{point key: [[field key, label], ...]} of one map: the ticked hover details in the order of the
+	settings table; a point missing from the saved table uses its defaults."""
+	try:
+		doc = frappe.get_cached_doc("EVision Settings")
+	except Exception:
+		doc = frappe._dict()
+	known = {(pk, fk) for m, pk, _pn, fk, _fn, _s in MAP_HOVER if m == map_name}
+	saved = [r for r in doc.get("map_hover_rows") or [] if r.map_name == map_name and (r.point_key, r.field_key) in known]
+	have = {(r.point_key, r.field_key) for r in saved}
+	out = {}
+	for r in saved:
+		out.setdefault(r.point_key, [])
+		if cint(r.show):
+			out[r.point_key].append([r.field_key, _(r.label)])
+	for m, pk, _pn, fk, fn, show in MAP_HOVER:
+		if m == map_name and (pk, fk) not in have and show:
+			out.setdefault(pk, []).append([fk, _(fn)])
+	return out
 
 
 class EVisionSettings(Document):
@@ -244,6 +309,26 @@ class EVisionSettings(Document):
 				"default_label", "default_colour")})
 
 	# Date: 2026-11-28
+	def sync_hover_rows(self):
+		"""One hover row per map point detail (MAP_HOVER). Saved rows keep the user's order, Show and
+		label; missing ones are added after the last row of their point; an empty label goes back
+		to the default."""
+		info = {(m, pk, fk): (pn, fn, show) for m, pk, pn, fk, fn, show in MAP_HOVER}
+		rows = [r for r in self.get("map_hover_rows") or [] if (r.map_name, r.point_key, r.field_key) in info]
+		have = {(r.map_name, r.point_key, r.field_key) for r in rows}
+		for m, pk, pn, fk, fn, show in MAP_HOVER:
+			if (m, pk, fk) in have:
+				continue
+			new = frappe._dict(map_name=m, point_key=pk, field_key=fk, show=show, label=fn)
+			last = max((i for i, r in enumerate(rows) if (r.map_name, r.point_key) == (m, pk)), default=len(rows) - 1)
+			rows.insert(last + 1, new)
+		self.set("map_hover_rows", [])
+		for r in rows:
+			pn, fn, _show = info[(r.map_name, r.point_key, r.field_key)]
+			self.append("map_hover_rows", {"map_name": r.map_name, "point_key": r.point_key, "field_key": r.field_key,
+				"point": pn, "default_label": fn, "show": cint(r.show), "label": (r.label or "").strip() or fn})
+
+	# Date: 2026-11-28
 	def sync_formulas(self):
 		"""One row per formula (added when missing), with its allowed names and default; an empty
 		formula goes back to the default; each formula is checked on sample values."""
@@ -260,6 +345,7 @@ class EVisionSettings(Document):
 	def validate(self):
 		self.sync_formulas()
 		self.sync_index_rows()
+		self.sync_hover_rows()
 		# 2026-11-28: the two call times are 12-hour IST labels; an old plain hour becomes its label
 		for f in HOUR_FIELDS:
 			if self.get(f) not in (None, ""):

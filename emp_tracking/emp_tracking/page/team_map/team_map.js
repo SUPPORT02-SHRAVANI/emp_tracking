@@ -16,6 +16,7 @@
 //   others; "All teams" shows everything again. "Open team" opens the Maintenance Team form.
 //   route_options {team}: opens zoomed to that team (Maintenance Team "View team on map").
 //   2026-11-28: cards show the Area Manager only (no Team Leader, user's decision).
+//   2026-11-28: hover boxes from EVision Settings > Maps > Map hover (data.hover, hover()).
 // ---------------------------------------------------------------------------------------------
 
 const TM_METHOD = "emp_tracking.emp_tracking.page.team_map.team_map.get_team_map";
@@ -163,16 +164,19 @@ class TeamMap {
 		const focus = this.focus;
 		const dim = (team) => focus && team !== focus.name;
 		const esc = frappe.utils.escape_html;
+		// 2026-11-28: a point's hover box from EVision Settings > Map hover; fallback = the box as before
+		const hover = (point, values, fallback) => evision.map_hover(d.hover, point, values, fallback);
 
 		d.teams.forEach((t) => {
 			const ring = d.boundaries[t.area];
 			if (!ring) return;
 			const on = !focus || focus.name === t.name;
-			L.polygon(ring, { color: t.colour, weight: on ? 3 : 1.5, opacity: on ? 0.95 : 0.35, fillColor: t.colour,
+			const shape = L.polygon(ring, { color: t.colour, weight: on ? 3 : 1.5, opacity: on ? 0.95 : 0.35, fillColor: t.colour,
 				fillOpacity: on ? 0.12 : 0.03 })
-				.bindTooltip(`<b>${esc(t.area)} · ${esc(t.name)}</b><br>${__("Area Manager")}: ${esc(t.manager || "-")}`, { sticky: true })
 				.on("click", () => this.pick(t))
 				.addTo(this.areas_layer);
+			evision.bind_hover(shape, hover("area", Object.assign({}, t, { team: t.name }),
+				() => `<b>${esc(t.area)} · ${esc(t.name)}</b><br>${__("Area Manager")}: ${esc(t.manager || "-")}`), { sticky: true });
 		});
 
 		let shown = 0, other = 0;
@@ -183,35 +187,40 @@ class TeamMap {
 				if (this.links_mode === "other" && !mismatch) continue;
 				if (focus && team !== focus.name && area_team !== focus.name) continue;
 				shown++;
-				L.circleMarker([lat, lon], {
+				const dot = L.circleMarker([lat, lon], {
 					radius: mismatch ? 5 : 3.5, weight: mismatch ? 2 : 0.5,
 					color: mismatch ? "#dc2626" : "#ffffff", fillColor: this.team_colour(team),
 					fillOpacity: dim(team) ? 0.25 : 0.9,
-				}).bindTooltip(`${esc(linkid)} · ${esc(team || __("no team"))}` +
-					(mismatch ? `<br><b style="color:#dc2626">${__("Area is {0}'s", [esc(area_team)])}</b>` : ""))
-					.on("click", () => frappe.set_route("Form", "Network Link", linkid))
+				}).on("click", () => frappe.set_route("Form", "Network Link", linkid))
 					.addTo(this.links_layer);
+				// the red "other area" warning is always added under the chosen details
+				const box = hover("link", { linkid, team: team || __("no team"), area_team },
+					() => `${esc(linkid)} · ${esc(team || __("no team"))}`);
+				const warn = mismatch ? `<b style="color:#dc2626">${__("Area is {0}'s", [esc(area_team)])}</b>` : "";
+				evision.bind_hover(dot, [box, warn].filter(Boolean).join("<br>"));
 			}
 		}
 		if (this.show_nodes) {
 			for (const [lat, lon, code, team] of d.nodes) {
 				if (focus && team !== focus.name) continue;
-				L.circleMarker([lat, lon], { radius: 7, weight: 2, color: "#111827", fillColor: this.team_colour(team), fillOpacity: 1 })
-					.bindTooltip(`<b>${esc(code)}</b> · ${esc(team || __("no team area"))}`)
+				const pin = L.circleMarker([lat, lon], { radius: 7, weight: 2, color: "#111827", fillColor: this.team_colour(team), fillOpacity: 1 })
 					.on("click", () => frappe.set_route("Form", "GIS Node", code))
 					.addTo(this.nodes_layer);
+				evision.bind_hover(pin, hover("node", { code, team: team || __("no team area") },
+					() => `<b>${esc(code)}</b> · ${esc(team || __("no team area"))}`));
 			}
 		}
 		if (this.show_complaints) {
 			for (const [lat, lon, team, area_team, name, title, state] of d.complaints) {
 				if (focus && team !== focus.name && area_team !== focus.name) continue;
-				L.marker([lat, lon], {
+				const bang = L.marker([lat, lon], {
 					icon: L.divIcon({ className: "", iconSize: [20, 20], iconAnchor: [10, 10],
 						html: `<div class="tm-bang" style="background:${this.team_colour(team)}">!</div>` }),
 					zIndexOffset: 1000,
-				}).bindTooltip(`<b>${esc(title || name)}</b><br>${esc(name)} · ${esc(state)}<br>${__("Team")}: ${esc(team || "-")}`)
-					.on("click", () => frappe.set_route("Form", "Complaint Information", name))
+				}).on("click", () => frappe.set_route("Form", "Complaint Information", name))
 					.addTo(this.complaints_layer);
+				evision.bind_hover(bang, hover("complaint", { title: title || name, name, state, team: team || "-", area_team },
+					() => `<b>${esc(title || name)}</b><br>${esc(name)} · ${esc(state)}<br>${__("Team")}: ${esc(team || "-")}`));
 			}
 		}
 		this.$(".tm-note").text(__("{0} links shown · {1} assigned to a team of another area", [shown, other]));

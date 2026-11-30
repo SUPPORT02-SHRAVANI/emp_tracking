@@ -44,6 +44,10 @@
 #   2026-11-27  SLA hours from EVision Settings (was fixed at 4).
 #   2026-11-28  NOC flow check: no team and no vendor -> the EVisions team of the team area
 #               (set_default_team); an empty Link Status takes its workflow step's one.
+#   2026-11-28  get_unique_cuts(): the Unique Cut dropdown (several operator complaints that are one
+#               EVision cut share one Unique Cut; user's request).
+#   2026-11-30  get_unique_cuts(txt): typing searches every existing cut; get_cut_complaints(): the
+#               complaints of one cut, shown under the field.
 # ---------------------------------------------------------------------------------------------
 
 import frappe
@@ -322,6 +326,92 @@ def update_open_aging():
 			"Complaint Information", row.name, "aging", seconds_between(row.complaint_date_and_time, now) or 0,
 			update_modified=False,
 		)
+
+
+# Date: 2026-11-28
+# States in which the cut is no longer being worked on (same list as the NOC dashboard)
+CUT_CLOSED_STATES = ("Fiber Restored", "Awaiting Operator Confirmation", "Resolved", "Closed")
+
+
+@frappe.whitelist()
+def get_unique_cuts(node=None, team_area=None, exclude=None, txt=None):
+	"""Choices for the Unique Cut dropdown (user: an operator may send several new complaints that
+	are one cut for EVision). Every cut with an open complaint, plus closed cuts received in the last
+	EVision Settings "unique_cut_days" days. One row per cut: how many complaints, how many open,
+	node, building, team area and the latest received time. Cuts on the same node come first, then
+	the same team area, then open ones, newest first. Read through get_list (user permissions).
+	2026-11-30: with txt (typed in the field) every existing cut of any date is searched, by cut,
+	node, building, INC number or complaint ID, and the found cuts are counted with all their
+	complaints (user: "the dropdown should show the cuts that already exist")."""
+	from frappe.utils import add_days, cint
+
+	from emp_tracking.emp_tracking.doctype.evision_settings.evision_settings import setting
+
+	since = add_days(now_datetime(), -cint(setting("unique_cut_days") or 3))
+	fields = ["name", "unique_cut", "workflow_state", "node_id", "society_name", "site", "team_area",
+		"complaint_date_and_time", "operatorcustomer"]
+	base = [["docstatus", "<", 2], ["unique_cut", "is", "set"]]
+	if exclude:
+		base.append(["name", "!=", exclude])
+	txt = (txt or "").strip()
+	if txt:
+		like = f"%{txt}%"
+		found = {r.unique_cut for r in frappe.get_list("Complaint Information", fields=["unique_cut"], filters=base,
+			or_filters=[[f, "like", like] for f in ("unique_cut", "node_id", "society_name", "incident_number", "name")],
+			limit_page_length=500, order_by="complaint_date_and_time desc")}
+		rows = {r.name: r for r in frappe.get_list("Complaint Information", fields=fields, limit_page_length=5000,
+			filters=base + [["unique_cut", "in", list(found) or [""]]])}
+		out = _group_cuts(rows, node, team_area)
+		# the typed cut itself first, then cuts starting with it, then the rest (order kept)
+		low = txt.lower()
+		out.sort(key=lambda c: (c["cut"].lower() != low, not c["cut"].lower().startswith(low)))
+		return out
+	# two reads: open complaints of any date, and recent ones of any state
+	rows = {r.name: r for r in frappe.get_list("Complaint Information", fields=fields, limit_page_length=3000,
+		filters=base + [["workflow_state", "not in", CUT_CLOSED_STATES]])}
+	rows.update({r.name: r for r in frappe.get_list("Complaint Information", fields=fields, limit_page_length=3000,
+		filters=base + [["complaint_date_and_time", ">=", since]])})
+	return _group_cuts(rows, node, team_area)
+
+
+def _group_cuts(rows, node, team_area):
+	"""One dropdown row per Unique Cut from complaint rows (get_unique_cuts), best match first."""
+	cuts = {}
+	for r in rows.values():
+		c = cuts.setdefault(r.unique_cut, {"cut": r.unique_cut, "count": 0, "open": 0, "node": None, "building": None,
+			"team_area": None, "operators": set(), "last": None})
+		c["count"] += 1
+		c["open"] += r.workflow_state not in CUT_CLOSED_STATES
+		c["operators"].add(r.operatorcustomer or "")
+		received = get_datetime(r.complaint_date_and_time) if r.complaint_date_and_time else None
+		if received and (not c["last"] or received > c["last"]):
+			c["last"] = received
+		for key, value in (("node", r.node_id), ("building", r.society_name or r.site), ("team_area", r.team_area)):
+			c[key] = c[key] or value
+
+	out = sorted(cuts.values(), key=lambda c: (
+		not (node and c["node"] == node), not (team_area and c["team_area"] == team_area), not c["open"],
+		-(c["last"].timestamp() if c["last"] else 0)))
+	for c in out:
+		c["operators"] = ", ".join(sorted(o for o in c["operators"] if o))
+		c["last"] = str(c["last"] or "")
+		c["same_node"] = bool(node and c["node"] == node)
+	return out[:200]
+
+
+# Date: 2026-11-30
+@frappe.whitelist()
+def get_cut_complaints(cut, exclude=None):
+	"""Every complaint in one Unique Cut, oldest first, for the box under the Unique Cut field
+	(user: "how will a cut be viewed"). Read through get_list (user permissions)."""
+	if not (cut or "").strip():
+		return []
+	filters = [["docstatus", "<", 2], ["unique_cut", "=", cut.strip()]]
+	if exclude:
+		filters.append(["name", "!=", exclude])
+	return frappe.get_list("Complaint Information", filters=filters, limit_page_length=200,
+		fields=["name", "incident_number", "operatorcustomer", "workflow_state", "society_name", "site", "node_id",
+			"complaint_date_and_time", "complaint_code"], order_by="complaint_date_and_time asc")
 
 
 # Date: 2026-09-30

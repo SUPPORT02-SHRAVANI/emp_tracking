@@ -8,6 +8,7 @@
   "help",
   "sb_rules",
   "sla_hours",
+  "unique_cut_days",
   "own_fiber_rfo",
   "outage_days_per_month",
   "cb_complaints",
@@ -36,6 +37,8 @@
   "noc_index_start",
   "sb_index_rows",
   "map_index_rows",
+  "sb_hover",
+  "map_hover_rows",
   "tab_formulas",
   "formula_table",
   "formulas",
@@ -64,6 +67,13 @@
    "label": "SLA (hours)",
    "default": "4",
    "description": "A complaint restored within this many hours is SLA In, later is Out; open complaints older than this are overdue. Default 4."
+  },
+  {
+   "fieldname": "unique_cut_days",
+   "fieldtype": "Int",
+   "label": "Unique Cut dropdown: days back",
+   "default": "3",
+   "description": "The Unique Cut dropdown on a complaint lists every cut that still has an open complaint, plus closed cuts received in this many days. Default 3."
   },
   {
    "fieldname": "own_fiber_rfo",
@@ -238,6 +248,20 @@
    "description": "Untick Show to leave a row out of the Index; change its label or colour (the colour is also used on the map). Empty label = default."
   },
   {
+   "fieldname": "sb_hover",
+   "fieldtype": "Section Break",
+   "label": "Map hover (what a point shows when the mouse is on it)",
+   "description": "Tick Show for each detail a point’s hover box should show; the first ticked row is the bold heading, the rest are shown as “Label: value”. Drag rows to change their order. Empty details are skipped; with nothing ticked the point has no hover box."
+  },
+  {
+   "fieldname": "map_hover_rows",
+   "fieldtype": "Table",
+   "label": "Hover details",
+   "options": "EVision Map Hover Row",
+   "cannot_add_rows": 1,
+   "cannot_delete_rows": 1
+  },
+  {
    "fieldname": "tab_formulas",
    "fieldtype": "Tab Break",
    "label": "Formulas"
@@ -269,7 +293,7 @@
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-11-28 16:00:00.000000",
+ "modified": "2026-11-28 21:00:00.000000",
  "modified_by": "Administrator",
  "module": "Emp Tracking",
  "name": "EVision Settings",

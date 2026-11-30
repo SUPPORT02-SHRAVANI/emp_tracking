@@ -115,13 +115,18 @@ def load(f, received_from=None):
 		filters.append(["maintenance_team", "is", "set"])
 	if f.team:
 		filters.append(["maintenance_team", "=", f.team])
+	# 2026-11-30: NOC Summary dashboard filters (only applied when given)
+	for key, field in (("operator", "operatorcustomer"), ("team_area", "team_area"), ("complaint_type", "complaint_type")):
+		if f.get(key):
+			filters.append([field, "=", f.get(key)])
 	rows = frappe.get_list(
 		"Complaint Information",
 		filters=filters,
 		or_filters=or_filters,
 		fields=["name", "complaint_code", "unique_cut", "complaint_date_and_time", "evision_closed_on",
 			"company_closed_on", "workflow_state", "evision_sla", "maintenance_team", "mapped_vendor", "splicer",
-			"second_splicer", "rider", "second_rider", "rfo"],
+			"second_splicer", "rider", "second_rider", "rfo", "operatorcustomer", "team_area", "complaint_type",
+			"incident_number", "society_name", "node_id"],
 		limit_page_length=0,
 	)
 	# A finished complaint with no Team SR closed time (46 imported 2025 complaints on newsite.local)
@@ -153,6 +158,9 @@ def load(f, received_from=None):
 		# 2026-11-26: day / night call by received time, and everyone sent on it (team availability)
 		r.shift = shift_of(r.received)
 		r.people = [(k, r.get(k), names.get(r.get(k)) or r.get(k)) for k in ("splicer", "second_splicer", "rider", "second_rider") if r.get(k)]
+	# 2026-11-30: Day / Night calls only (NOC Summary dashboard "Calls" filter)
+	if f.get("shift") in (DAY, NIGHT):
+		rows = [r for r in rows if r.shift == f.shift]
 	return rows
 
 
@@ -425,25 +433,33 @@ def figures(prefix, members):
 PRESENT = ("Present", "Half Day", "Work From Home")
 
 
+# Date: 2026-11-30 (moved out of team_availability so the NOC Summary dashboard uses the same rule)
+def team_presence(f):
+	"""({team: [members]}, {day: {employees present}}): Maintenance Team > Members and who of them
+	has a submitted Attendance of Present / Half Day / Work From Home on each day of the range."""
+	team_filter = {"parent": f.team} if f.get("team") else {}
+	members = frappe.get_all("Maintenance Team Member", filters={"parenttype": "Maintenance Team", **team_filter},
+		fields=["parent", "employee", "employee_name", "role"], limit_page_length=0)
+	by_team = defaultdict(list)
+	for m in members:
+		by_team[m.parent].append(m)
+	present = defaultdict(set)
+	if members:
+		for a in frappe.get_all("Attendance", filters={"docstatus": 1, "status": ["in", PRESENT],
+				"attendance_date": ["between", [f.from_date, f.to_date]], "employee": ["in", list({m.employee for m in members})]},
+				fields=["employee", "attendance_date"], limit_page_length=0):
+			present[getdate(a.attendance_date)].add(a.employee)
+	return by_team, present
+
+
 # Date: 2026-11-26
 def team_availability(filters):
 	"""Per day and team: the team's members (Maintenance Team > Members), who of them was Present
 	in Attendance (submitted), who was sent on that day's complaints (splicer / rider / 2nd), and
 	present members who got no complaint. Teams without a member list still show who was sent."""
 	f = normalise(filters)
-	team_filter = {"parent": f.team} if f.team else {}
-	members = frappe.get_all("Maintenance Team Member", filters={"parenttype": "Maintenance Team", **team_filter},
-		fields=["parent", "employee", "employee_name", "role"], limit_page_length=0)
-	by_team = defaultdict(list)
-	for m in members:
-		by_team[m.parent].append(m)
-
-	present = defaultdict(set)  # day -> employees present
-	if members:
-		for a in frappe.get_all("Attendance", filters={"docstatus": 1, "status": ["in", PRESENT],
-				"attendance_date": ["between", [f.from_date, f.to_date]], "employee": ["in", list({m.employee for m in members})]},
-				fields=["employee", "attendance_date"], limit_page_length=0):
-			present[getdate(a.attendance_date)].add(a.employee)
+	by_team, present = team_presence(f)
+	members = [m for team in by_team.values() for m in team]
 
 	sent = defaultdict(Counter)  # (team, day) -> {name: complaints}
 	sent_ids = defaultdict(set)
@@ -610,3 +626,227 @@ def get_performance(from_date=None, to_date=None, team=None, own_fiber_only=1, o
 		"tat": [{"bucket": b, "count": sum(1 for r in received if r.tat == b)} for b in TAT_BUCKETS + (OPEN,)],
 		"outages": [dict(o, month=str(o.month), date=str(o.date)) for o in major_outage(f)],
 	}
+
+
+# ---- NOC Summary dashboard: one interactive board (2026-11-30) -------------------------------
+# User: "make one nice interactive dashboard plus summary; NOC Major Outage Closure is the main
+# summary, with team available and, if closed, who closed it, in both cut and unique cut summary;
+# filters like day-wise or anything the user selects". summary_board() gives the page everything:
+# one row per period (day / week / month / whole range) and team, in unique cuts or SRs, with the
+# Major Outage figures (new, opening, total, closed, pending, In / Out SLA, MTTR), who closed,
+# splicers on the new SRs, team availability (members present from Attendance, idle ones) and the
+# busiest-day rank; plus tiles, a daily trend and per-team totals. Same rules as the reports above.
+
+BOARD_PERIODS = ("Day", "Week", "Month", "Whole range")
+NOT_RECORDED = "NOT RECORDED"  # closer of an item closed with no splicer on it
+
+
+# Date: 2026-11-30
+def _period(day, period, f):
+	"""The first day of the period a day falls in (Week starts on Monday)."""
+	if period == "Week":
+		return add_days(day, -day.weekday())
+	if period == "Month":
+		return get_first_day(day)
+	if period == "Whole range":
+		return f.from_date
+	return day
+
+
+# Date: 2026-11-30
+@frappe.whitelist()
+def summary_board(filters=None, unit="Unique cuts", period="Day", by_team=1, busiest_only=0):
+	"""The NOC Summary dashboard's data. filters: from_date, to_date, team, team_area, operator,
+	complaint_type, shift (Day / Night), own_fiber_only, own_teams_only. unit: "Unique cuts" or
+	"SRs". period: Day / Week / Month / Whole range. by_team: one row per team (else all teams
+	together). busiest_only: only each team's busiest days of the month (Major Outage view)."""
+	frappe.has_permission("Complaint Information", "read", throw=True)
+	if isinstance(filters, str):
+		filters = frappe.parse_json(filters)
+	f = normalise(filters)
+	by_team, busiest_only = cint(by_team), cint(busiest_only)
+	period = period if period in BOARD_PERIODS else "Day"
+	cuts_mode = unit != "SRs"
+
+	rows = load(f)
+	# the unit counted: unique cuts (the workbook's CUT LOGIC) or single SRs
+	if cuts_mode:
+		items = build_cuts(rows)
+		for c in items:
+			c.start, c.end, c.received = c.first_day, c.closed_day, c.first_received
+	else:
+		items = rows
+		for r in items:
+			r.start, r.end, r.closer, r.sr_count = r.received_day, r.closed_day, r.splicer_name, 1
+	table = carry_forward(f, items, True, start=lambda i: i.start, end=lambda i: i.end, sla=lambda i: i.sla)
+
+	# per team and day: who closed, MTTR, splicers on the new SRs, the items themselves (drill-down)
+	closers, mttr, splicers = defaultdict(Counter), defaultdict(list), defaultdict(Counter)
+	opened, shut = defaultdict(list), defaultdict(list)
+	for i in items:
+		if f.from_date <= i.start <= f.to_date:
+			opened[(i.team, i.start)].append(i)
+		if i.end and f.from_date <= i.end <= f.to_date:
+			shut[(i.team, i.end)].append(i)
+			# closed with no splicer on it: "NOT RECORDED", so the counts add up to Closed
+			# (the Major Outage report shows these as "OTHER")
+			closers[(i.team, i.end)][i.closer if i.closer and i.closer != OTHER else NOT_RECORDED] += 1
+			mttr[(i.team, i.end)].append((i.closed - i.received).total_seconds())
+	# splicer and 2nd splicer of the SRs received that day, apart (as in Major Outage Closure)
+	splicers2 = defaultdict(Counter)
+	for r in rows:
+		if f.from_date <= r.received_day <= f.to_date:
+			if r.splicer_name and r.splicer_name != OTHER:
+				splicers[(r.team, r.received_day)][r.splicer_name] += 1
+			if r.splicer2_name:
+				splicers2[(r.team, r.received_day)][r.splicer2_name] += 1
+
+	# busiest days: per month and team, the days ranked by new items (the Major Outage rank)
+	rank = {}
+	by_month = defaultdict(list)
+	for t in table:
+		if t.new:
+			by_month[(get_first_day(t.date), t.team)].append(t)
+	for days in by_month.values():
+		for n, t in enumerate(sorted(days, key=lambda t: (-t.new, -t.available, t.date)), 1):
+			rank[(t.team, t.date)] = n
+	top = cint(setting("outage_days_per_month")) or OUTAGE_DAYS_PER_MONTH
+
+	def kept(t):
+		return not busiest_only or bool(rank.get((t.team, t.date)) and rank[(t.team, t.date)] <= top)
+
+	# team available: members present (Attendance) and present members who got no complaint
+	teams_by, present = team_presence(f)
+	sent = defaultdict(set)
+	for r in rows:
+		for _field, emp, _name in r.people:
+			sent[(r.team, r.received_day)].add(emp)
+
+	groups = {}
+	for t in table:
+		if not kept(t):
+			continue
+		k = (t.team, t.date)
+		gk = (_period(t.date, period, f), t.team if by_team else _("All teams"))
+		g = groups.get(gk)
+		if not g:
+			g = groups[gk] = frappe._dict(period=gk[0], team=gk[1], first=t.date, last=t.date, opening=Counter(),
+				closing=Counter(), new=0, closed=0, in_sla=0, out_sla=0, mttr=[], closers=Counter(), splicers=Counter(),
+				splicers2=Counter(), present=Counter(), present_splicers=0, idle=Counter(), members={}, days=set(), ranks=[], opened=[], shut=[])
+		g.first, g.last = min(g.first, t.date), max(g.last, t.date)
+		g.opening[k] = t.opening
+		g.closing[k] = t.closing
+		g.new += t.new
+		g.closed += t.closed
+		g.in_sla += t.in_sla
+		g.out_sla += t.out_sla
+		g.mttr += mttr[k]
+		g.closers.update(closers[k])
+		g.splicers.update(splicers[k])
+		g.splicers2.update(splicers2[k])
+		g.opened += opened[k]
+		g.shut += shut[k]
+		g.days.add(t.date)
+		if rank.get(k):
+			g.ranks.append(rank[k])
+		for m in teams_by.get(t.team, []):
+			g.members[m.employee] = m
+			if m.employee in present[t.date]:
+				name = (m.employee_name or m.employee).upper()
+				g.present[name] += 1
+				g.present_splicers += m.role == "Splicer"
+				if m.employee not in sent[k]:
+					g.idle[name] += 1
+
+	def item_row(i):
+		return {"id": i.cut if cuts_mode else i.name, "team": i.team, "received": str(i.received),
+			"closed": str(i.closed or ""), "sla": i.sla or OPEN, "closer": i.closer or "", "count": i.sr_count,
+			"complaints": i.complaints if cuts_mode else [i.name]}
+
+	out = []
+	for gk in sorted(groups, key=lambda k: (k[0], str(k[1]))):
+		g = groups[gk]
+		days = len(g.days) or 1
+		opening = sum(v for (_team, day), v in g.opening.items() if day == g.first)
+		closing = sum(v for (_team, day), v in g.closing.items() if day == g.last)
+		if not (g.new or g.closed or opening or closing):
+			continue  # nothing received, closed or pending in this row
+		# one entry per item, even when it was received and closed in the same row
+		listed = sorted({id(i): i for i in g.opened + g.shut}.values(), key=lambda i: i.received)
+		out.append({
+			"period": str(g.period), "first": str(g.first), "last": str(g.last), "team": g.team,
+			"new": g.new, "opening": opening, "total": opening + g.new, "closed": g.closed, "pending": closing,
+			"in_sla": g.in_sla, "out_sla": g.out_sla,
+			"sla_pct": sla_pct(g.in_sla, g.out_sla) if (g.in_sla + g.out_sla) else None,
+			"mttr": round(sum(g.mttr) / len(g.mttr) / 3600, 1) if g.mttr else None,
+			"closed_by": with_counts(g.closers), "splicers": with_counts(g.splicers), "splicers2": with_counts(g.splicers2),
+			# different people who worked: splicers, 2nd splicers and closers (Major Outage "Working")
+			"working": len(set(g.splicers) | set(g.splicers2) | (set(g.closers) - {NOT_RECORDED})),
+			"members": len(g.members), "present": round(sum(g.present.values()) / days, 1),
+			"present_splicers": round(g.present_splicers / days, 1),
+			# over several days each name carries the number of days present / idle
+			"present_names": with_counts(g.present) if days > 1 else ", ".join(sorted(g.present)),
+			"idle_names": with_counts(g.idle) if days > 1 else ", ".join(sorted(g.idle)),
+			"rank": min(g.ranks) if g.ranks else None, "busiest": bool(g.ranks and min(g.ranks) <= top),
+			"items": [item_row(i) for i in listed[:300]], "more_items": max(0, len(listed) - 300),
+		})
+
+	# tiles, daily trend and per-team totals (every team, before grouping)
+	daily = defaultdict(lambda: [0, 0, 0])
+	per_team = defaultdict(lambda: [0, 0, 0, 0])
+	shown = [t for t in table if kept(t)]
+	for t in shown:
+		d = daily[t.date]
+		d[0] += t.new
+		d[1] += t.closed
+		d[2] += t.closing
+		p = per_team[t.team]
+		p[0] += t.new
+		p[1] += t.closed
+		p[2] += t.in_sla
+		p[3] += t.out_sla
+	in_sla, out_sla = sum(t.in_sla for t in shown), sum(t.out_sla for t in shown)
+	all_mttr = [s for (team, day), v in mttr.items() for s in v if kept(frappe._dict(team=team, date=day))]
+	busiest = max(table, key=lambda t: (t.new, t.available), default=None)
+	all_closers = Counter()
+	for (team, day), c in closers.items():
+		if kept(frappe._dict(team=team, date=day)):
+			all_closers.update(c)
+	return {
+		"from_date": str(f.from_date), "to_date": str(f.to_date), "unit": unit, "period": period, "top_days": top,
+		"rows": out,
+		"tiles": {
+			"opening": sum(t.opening for t in table if t.date == f.from_date),
+			"new": sum(t.new for t in shown), "closed": sum(t.closed for t in shown),
+			"pending": sum(t.closing for t in table if t.date == f.to_date),
+			"in_sla": in_sla, "out_sla": out_sla, "sla_pct": sla_pct(in_sla, out_sla) if (in_sla + out_sla) else None,
+			"mttr": round(sum(all_mttr) / len(all_mttr) / 3600, 1) if all_mttr else None,
+			"srs": sum(1 for r in rows if f.from_date <= r.received_day <= f.to_date),
+			"busiest": {"date": str(busiest.date), "team": busiest.team, "new": busiest.new} if busiest and busiest.new else None,
+			"members": sum(len(v) for v in teams_by.values()),
+			"present_last_day": sum(1 for team in teams_by.values() for m in team if m.employee in present[f.to_date]),
+			"top_closer": next(((n, c) for n, c in all_closers.most_common() if n != NOT_RECORDED), None),
+			"sla_hours": setting("sla_hours"),
+		},
+		"daily": [{"date": str(day), "new": daily[day][0], "closed": daily[day][1], "pending": daily[day][2]}
+			for day in days_between(f) if day in daily],
+		"teams": [{"team": t, "new": v[0], "closed": v[1], "in_sla": v[2], "out_sla": v[3]} for t, v in sorted(per_team.items())],
+	}
+
+
+# Date: 2026-11-30
+# Each user's own choice of tiles, charts, columns and filters on the NOC Summary dashboard
+# ("Customize"), kept as a user default so it follows the user to any browser.
+BOARD_VIEW_KEY = "noc_summary_board_view"
+
+
+@frappe.whitelist()
+def get_board_view():
+	value = frappe.defaults.get_user_default(BOARD_VIEW_KEY)
+	return frappe.parse_json(value) if value else None
+
+
+@frappe.whitelist(methods=["POST"])
+def save_board_view(view=None):
+	frappe.defaults.set_user_default(BOARD_VIEW_KEY, frappe.as_json(frappe.parse_json(view) if view else {}))
+	return True

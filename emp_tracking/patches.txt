@@ -67,3 +67,7 @@ emp_tracking.patches.team_areas_v2
 emp_tracking.patches.master_series_numbers
 # 2026-11-28: default complaint list colours (only the missing rows are added)
 emp_tracking.patches.complaint_list_colour_defaults
+# 2026-11-28: Map hover settings (what each map point shows on hover) in EVision Settings > Maps
+emp_tracking.patches.evision_map_hover
+# 2026-11-28: no confetti after saving a complaint (Client Script "confetti" disabled)
+emp_tracking.patches.disable_complaint_confetti
