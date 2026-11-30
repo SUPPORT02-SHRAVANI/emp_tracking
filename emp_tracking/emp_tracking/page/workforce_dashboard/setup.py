@@ -682,8 +682,11 @@ def oh_menu():
 	#   {tile: {section: [items]}}. The tile order here is the order on the desk.
 	# 2026-11-28 (user: "data common to OverHead and NOC: name it Master Data, in NOC's sidebar
 	#   too"): one "Master Data" section, the same in both sidebars.
+	# 2026-11-30: Areas is a DocType link again (was a URL): Frappe keeps the open sidebar only for
+	# links to that doctype, so the URL link switched the menu to "Emp Tracking" (main site). The
+	# route_options "{}" makes Frappe open the list, not the tree view (Area is a tree doctype).
 	master_data = [
-		url("Areas", "/app/area/view/list", "Area"),  # the list (+ Add); "Team view" opens the tree
+		dict(doctype("Areas", "Area"), route_options="{}"),  # the list (+ Add); "Team view" opens the tree
 		doctype("GIS Nodes", "GIS Node"),
 		doctype("Sites", "Site"),
 		doctype("Network Links", "Network Link"),  # LINKIDs (Complaint LINKID)

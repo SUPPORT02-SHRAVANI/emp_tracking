@@ -73,3 +73,5 @@ emp_tracking.patches.evision_map_hover
 emp_tracking.patches.disable_complaint_confetti
 # 2026-11-30: NOC Head can work everything in NOC Helpdesk (GIS Node / Field Staff full, KMZ maps, attendance, pings)
 emp_tracking.patches.noc_head_permissions #2026-11-30 + List View Settings, NOC roles read master data
+# 2026-11-30: Field Staff linked to their Employee (exact name matches only)
+emp_tracking.patches.link_field_staff_employees

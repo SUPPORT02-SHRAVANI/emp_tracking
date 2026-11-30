@@ -2,6 +2,37 @@
 
 Created 2026-10-21. Earlier changes are recorded in git history and in the change logs inside each file.
 
+## 2026-11-30: Areas stays in NOC Helpdesk, Field Staff from the Employee list, NOC flow test
+
+- **Summary:**
+  - **Areas opened under "Emp Tracking"** (main site, user's screenshot):
+    - The Master Data item "Areas" was a URL link. Frappe 16.35 keeps the open sidebar only when that sidebar has a link to the opened doctype, so it fell back to the Area module's sidebar ("Emp Tracking").
+    - Areas is now a DocType link with `route_options` "{}", so it still opens the list (not the tree), in every sidebar (`page/workforce_dashboard/setup.py`, rebuilt on migrate).
+    - The other Master Data items were already DocType links.
+  - **Field Staff from the Employee list** (user: "field staff take from employee list"):
+    - New Employee link at the top of Field Staff (active employees). Picking one fills Name and Contact No, also on the server before naming (`field_staff.py`, new `field_staff.js`).
+    - One Field Staff per Employee. Employee stays optional for people who are not employees.
+    - Quick entry turned off, so "+ Add" opens the full form with the Employee field.
+    - New patch `link_field_staff_employees`: links existing Field Staff whose Name matches exactly one Employee. On newsite that is 15 of 179; the rest are spelling variants or building names from an old import, and are left unchanged.
+  - **NOC flow test** (user: "test the flow for NOC Head / NOC Executive"; there is no separate NOC Executive role: NOC executives use NOC Head, which owns 7 workflow steps).
+- **Testing (newsite.local):**
+  - Areas: all 6 sidebars have Areas as a DocType link with route_options; clicking it opens List/Area/List.
+  - Whole complaint workflow with role-only users (rolled back): NOC Head registers → Start Verification → Assign to Area Manager → Area Manager: Assign Maintenance Team → Maintenance Agent: Accept → Start Work → Fiber Restored → NOC Head: Inform Operator → Confirm Restored → RFO → Close. Every step passed, and Link Status / SLA / MTTR / Unique Cut were set.
+  - A NOC-Head-only user (rolled back):
+    - all 9 NOC reports ran;
+    - he could create / edit every master data doctype, EVision Settings and Complaint List Colours;
+    - he could read KMZ / Attendance / Location Ping;
+    - all 4 pages are allowed.
+  - Field Staff:
+    - New from an Employee: Name filled, Series STF-00180.
+    - A second one for the same Employee is refused with a message.
+    - Without an Employee it still works.
+    - In the browser, picking an Employee on the new form filled Name.
+  - `py_compile` / `node --check` passed.
+- **Pending items:**
+  - Not committed, not on the main site.
+  - On the main site, Field Staff that match no Employee name need linking by hand (or tidying, since some are not people).
+
 ## 2026-11-30: Map settings on the map, List Settings for NOC Head, Pending Summary per week / month / year
 
 - **Summary:**

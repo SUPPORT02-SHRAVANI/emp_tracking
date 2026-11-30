@@ -8,6 +8,7 @@
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
+  "employee",
   "staff_name",
   "series_no",
   "staff_type",
@@ -18,13 +19,24 @@
  ],
  "fields": [
   {
+   "fieldname": "employee",
+   "fieldtype": "Link",
+   "label": "Employee",
+   "options": "Employee",
+   "ignore_user_permissions": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "description": "Pick the person from the Employee list: Name and Contact No are filled from it. Leave empty only for people who are not employees (e.g. an Airtel engineer)."
+  },
+  {
    "bold": 1,
    "fieldname": "staff_name",
    "fieldtype": "Data",
    "in_list_view": 1,
    "label": "Name",
    "reqd": 1,
-   "unique": 1
+   "unique": 1,
+   "description": "Filled from the Employee when one is picked."
   },
   {
    "fieldname": "series_no",
@@ -91,7 +103,7 @@
    "link_fieldname": "supervisor"
   }
  ],
- "modified": "2026-11-30 12:00:00.000000",
+ "modified": "2026-11-30 15:10:00.000000",
  "modified_by": "Administrator",
  "module": "FTTH",
  "name": "Field Staff",
@@ -134,7 +146,7 @@
    "share": 1
   }
  ],
- "quick_entry": 1,
+ "quick_entry": 0,
  "sort_field": "staff_name",
  "sort_order": "ASC",
  "states": [],
