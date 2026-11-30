@@ -21,7 +21,8 @@ def run():
 	app_path = frappe.get_app_path("emp_tracking")
 	for parts in (
 		("emp_tracking", "page", "noc_dashboard", "noc_dashboard.json"),
-		("workspace_sidebar", "helpdesk_noc.json"),
+		# 2026-11-30: ("workspace_sidebar", "helpdesk_noc.json") removed with that file; the NOC menu
+		# is built by workforce_dashboard/setup.make_navigation ("NOC Operations").
 	):
 		import_file_by_path(os.path.join(app_path, *parts), force=True)
 	icon_note = show_workforce_icon()

@@ -2,6 +2,33 @@
 
 Created 2026-10-21. Earlier changes are recorded in git history and in the change logs inside each file.
 
+## 2026-11-30: No "Helpdesk" on the site, Field Staff off the sidebar, menu rebuild no longer stops on archived Workspace Sidebars
+
+- **Summary:**
+  - **No "Helpdesk" word** (user's request):
+    - The NOC tile and menu are now "NOC Operations" (was "NOC Helpdesk"). It is not plain "NOC" because `/desk/noc` is the NOC DocType's URL.
+    - The old "NOC Helpdesk" and hidden "Helpdesk NOC" tiles / sidebars are deleted on migrate (OLD_SIDEBARS); "Helpdesk NOC" is no longer mirrored.
+    - Removed the "Helpdesk NOC" fixtures (`fixtures/desktop_icon.json`, `fixtures/workspace_sidebar.json`, their hooks entries) and `workspace_sidebar/helpdesk_noc.json`, which re-created it on every migrate.
+    - Tile picture renamed to `noc_operations.svg`; `workforce_dashboard.js` OH_SIDEBARS follows.
+    - The Frappe Helpdesk app's own "Helpdesk" tile / workspace / portal are not changed (another app; its tile is already hidden).
+  - "Field Staff" removed from the shared Master Data menu (NOC Helpdesk and OverHead Project), user's request. The doctype stays: Area / GIS Node managers link to it, and it opens from the search bar.
+  - Newer Frappe 16 (newsite) keeps the old Workspace Sidebars as a read-only archive. Saving one raised "is an archive of the previous navigation", which stopped `make_navigation()` after the first tile, so the NOC Helpdesk menu was never rebuilt on migrate. New `set_old_sidebar_items()` skips only that archive error; any other error still fails and is logged.
+  - Main-site data work (done through the API, not code; user's requests):
+    - The 6 Maintenance Teams got newsite's member lists.
+    - The SWSPL employees that are real staff were merged into their RKBG IPTECH records (rename / merge, links follow).
+    - The SWSPL demo employees HR-EMP-00001..00012 and their own test records were deleted.
+- **Files or modules affected:** `emp_tracking/emp_tracking/page/workforce_dashboard/setup.py`, `workforce_dashboard.js`, `hooks.py`, `setup_noc_dashboard.py`, `public/icons/desktop_icons/{solid,subtle}/noc_operations.svg` (was `noc_helpdesk.svg`); removed `fixtures/desktop_icon.json`, `fixtures/workspace_sidebar.json`, `workspace_sidebar/helpdesk_noc.json`.
+- **Testing (newsite.local):**
+  - `make_navigation()` ran without error (with `in_migrate`, as on a deploy).
+  - "NOC Operations" desk tile (visible) and Sidebar (26 items) exist; no Desktop Icon / Workspace Sidebar / Sidebar / Workspace named or titled "NOC Helpdesk" or "Helpdesk NOC" is left. Only the Helpdesk app's own "Helpdesk" remains (tile hidden).
+  - `py_compile` of `hooks.py`, `setup.py`, `setup_noc_dashboard.py` and `node --check` of `workforce_dashboard.js` passed.
+  - Not checked in a browser.
+  - The NOC Helpdesk and OverHead Project `Sidebar` records have no Field Staff item; NOC Master Data = Areas, GIS Nodes, Sites, Network Links, EVisions Teams, Vendors.
+  - Syntax check of `setup.py` passed.
+- **Pending items:**
+  - Not committed, not deployed: the main site keeps Field Staff in its menu until the next deploy and migrate.
+  - The "FTTH Tracker (Custom)" sidebar on newsite still lists Field Staff; it is not built by this app.
+
 ## 2026-11-30: Areas stays in NOC Helpdesk, Field Staff from the Employee list, NOC flow test
 
 - **Summary:**

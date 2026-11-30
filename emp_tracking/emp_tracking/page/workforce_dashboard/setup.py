@@ -119,6 +119,9 @@ Change log:
 	            Staff read); OverHead keeps Network (Link Register, KMZ Map, Upload KMZ, Team Map)
 	            and Teams (Fiber Teams).
 	2026-11-28  "Areas" opens the list again (user: tree on click); the tree is the list's "Team view" button.
+	2026-11-30  "Field Staff" removed from the Master Data menu (OverHead and NOC sidebars).
+	2026-11-30  No "Helpdesk" on the site (user's request): the NOC tile is "NOC Operations"; the old
+	            "NOC Helpdesk" and hidden "Helpdesk NOC" tiles / sidebars are deleted on migrate.
 """
 
 import os
@@ -148,13 +151,17 @@ NOC_TILE_ROLES = ["NOC Head", "Maintenance Agent", "Management", "System Manager
 # 2026-10-29: "EVision" added; "OverHead Project" removed (it is a module tile again).
 # 2026-11-17: "EVision" taken out again: it is a tile once more (EVISION_TILE).
 # 2026-11-26: + "NOC" (renamed to NOC_TILE); its tile, archived sidebar and Sidebar are deleted.
-OLD_SIDEBARS = ("Workforce", "Dashboard", "NOC")
+# 2026-11-30: + "NOC Helpdesk" (renamed to NOC_TILE "NOC Operations") and "Helpdesk NOC" (the old
+# hidden complaints tile and sidebar; no longer a fixture), user: no "Helpdesk" word on the site.
+OLD_SIDEBARS = ("Workforce", "Dashboard", "NOC", "NOC Helpdesk", "Helpdesk NOC")
 # 2026-11-17: the "EVision" tile, shown next to the module tiles. Its sidebar is all module menus
 # together, in this order (section names in oh_menu() are unique across modules, so no clash).
 EVISION_TILE = "EVision"
 # 2026-11-26: the NOC tile is "NOC Helpdesk" (was "NOC"). Frappe 16.54 makes a tile's Sidebar name
 # its URL segment, and "noc" is already the NOC DocType's URL, so /desk/noc/... would open NOC records.
-NOC_TILE = "NOC Helpdesk"
+# 2026-11-30: "NOC Operations" (was "NOC Helpdesk"; user: remove the word Helpdesk everywhere). Still
+# not plain "NOC", for the URL reason above.
+NOC_TILE = "NOC Operations"
 EVISION_MODULES = ("Emp Tracking", "OverHead Project", NOC_TILE)
 # 2026-10-24: tiles folded into EVision. They are made by Frappe for other workspaces/apps, so they
 # are only hidden (hidden=1), never deleted, and re-hidden after every migrate.
@@ -639,7 +646,9 @@ NOC_SIDEBAR = "Helpdesk NOC"
 # 2026-10-24: sidebars that carry the EVision menu besides EVision itself. Frappe may open the
 # FTTH Tracker sidebar for an FTTH screen, so it gets the same menu and nothing changes on screen.
 # 2026-10-29: sidebar -> the module tile whose menu it copies.
-MIRROR_SIDEBARS = {NOC_SIDEBAR: NOC_TILE, "FTTH Tracker": "OverHead Project"}
+# 2026-11-30: NOC_SIDEBAR ("Helpdesk NOC") no longer mirrored: it is deleted (OLD_SIDEBARS), so
+# complaints open in the NOC_TILE sidebar.
+MIRROR_SIDEBARS = {"FTTH Tracker": "OverHead Project"}
 
 
 # Date: 2026-10-09
@@ -692,7 +701,8 @@ def oh_menu():
 		doctype("Network Links", "Network Link"),  # LINKIDs (Complaint LINKID)
 		doctype("EVisions Teams", "Maintenance Team"),
 		doctype("Vendors", "Maintenance Vendor"),
-		doctype("Field Staff", "Field Staff"),
+		# 2026-11-30: "Field Staff" taken off the menu (user: not needed in the sidebar); the doctype
+		# stays (Area / GIS Node managers link to it) and opens from the search bar.
 	]
 	return {
 		"OverHead Project": {
@@ -824,7 +834,12 @@ def make_navigation():
 		if frappe.db.exists("Desktop Icon", old):
 			frappe.delete_doc("Desktop Icon", old, force=True, ignore_permissions=True)
 		if frappe.db.exists("Workspace Sidebar", old):
-			frappe.delete_doc("Workspace Sidebar", old, force=True, ignore_permissions=True)
+			# 2026-11-30: newer Frappe may refuse to touch an archived Workspace Sidebar; that must not
+			# stop the menu rebuild (the archive is not shown anyway).
+			try:
+				frappe.delete_doc("Workspace Sidebar", old, force=True, ignore_permissions=True)
+			except frappe.ValidationError:
+				frappe.clear_messages()
 		# 2026-11-26: Frappe 16.54 Sidebar of the same name (e.g. the old "NOC" shell)
 		if frappe.db.exists("DocType", "Sidebar") and frappe.db.exists("Sidebar", old):
 			frappe.delete_doc("Sidebar", old, force=True, ignore_permissions=True)
@@ -844,7 +859,7 @@ def make_navigation():
 	for name, tile in MIRROR_SIDEBARS.items():
 		if frappe.db.exists("Workspace Sidebar", name):
 			# copies: set_sidebar_items adds layout keys to each row
-			set_sidebar_items(frappe.get_doc("Workspace Sidebar", name), [dict(i) for i in menus[tile]])
+			set_old_sidebar_items(frappe.get_doc("Workspace Sidebar", name), [dict(i) for i in menus[tile]])
 	hide_replaced_icons()
 	keep_only_desk_icons()
 
@@ -1013,6 +1028,20 @@ def set_sidebar_items(sidebar, items):
 	sidebar.save(ignore_permissions=True)
 
 
+# Date: 2026-11-30
+# Newer Frappe 16 keeps the old Workspace Sidebars only as a read-only archive ("is an archive of the
+# previous navigation and can no longer be edited"); the desk reads the `Sidebar` shells written by
+# make_shell(). Saving an archived one raised and stopped make_navigation() after the first tile,
+# so the NOC Helpdesk menu was never rebuilt. An archived sidebar is now skipped.
+def set_old_sidebar_items(sidebar, items):
+	try:
+		set_sidebar_items(sidebar, items)
+	except frappe.ValidationError as e:
+		if "archive" not in str(e):
+			raise  # any other validation problem still fails (and is logged by after_migrate)
+		frappe.clear_messages()  # drop the archive message so it is not shown to the user
+
+
 # Date: 2026-10-09
 # Creates/updates one Workspace Sidebar with the given items and the desktop tile that opens it,
 # visible to TILE_ROLES.
@@ -1020,7 +1049,7 @@ def set_sidebar_items(sidebar, items):
 def make_tile(name, items, icon, color, roles=None, idx=None):
 	sidebar = frappe.get_doc("Workspace Sidebar", name) if frappe.db.exists("Workspace Sidebar", name) else frappe.new_doc("Workspace Sidebar")
 	sidebar.update({"title": name, "header_icon": icon, "module": "Emp Tracking", "app": "emp_tracking", "standard": 0})
-	set_sidebar_items(sidebar, items)
+	set_old_sidebar_items(sidebar, items)
 
 	tile = frappe.get_doc("Desktop Icon", name) if frappe.db.exists("Desktop Icon", name) else frappe.new_doc("Desktop Icon")
 	tile.update({

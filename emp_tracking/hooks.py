@@ -378,8 +378,8 @@ fixtures = [
         # 2026-10-09: restoration and closure steps.
         "Start Work", "Fiber Restored", "Inform Operator", "Confirm Restored", "Not Restored", "Close"]]]},
     {"dt": "Workflow", "filters": [["name", "=", "OHP Maintenance Workflow"]]},
-    {"dt": "Workspace Sidebar", "filters": [["name", "=", "Helpdesk NOC"]]},
-    {"dt": "Desktop Icon", "filters": [["name", "=", "Helpdesk NOC"]]},
+    # 2026-11-30: "Helpdesk NOC" Workspace Sidebar / Desktop Icon fixtures removed (user: no "Helpdesk"
+    # on the site); setup.make_navigation deletes them, and the NOC menu is the "NOC Operations" tile.
     # 2026-11-20: Employee form laid out in the 13 sections of the employee master sheet, made with
     # Customize Form (Custom Fields + Property Setters, module "Emp Tracking"). After changing the
     # Employee form in Customize Form, set Module = Emp Tracking on new rows and re-export fixtures.

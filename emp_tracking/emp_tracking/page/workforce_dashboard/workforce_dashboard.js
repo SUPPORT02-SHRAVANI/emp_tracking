@@ -802,7 +802,8 @@ var EV_SIDEBAR = 'Emp Tracking';
 // 2026-10-29: the three module menus plus their mirrors.
 // 2026-11-17: + 'EVision' (the tile with every module menu), so it stays open on this page.
 // 2026-11-26: 'NOC' -> 'NOC Helpdesk' (NOC_TILE in setup.py).
-var OH_SIDEBARS = ['Emp Tracking', 'OverHead Project', 'NOC Helpdesk', 'EVision', 'Helpdesk NOC', 'FTTH Tracker'];
+// 2026-11-30: 'NOC Helpdesk' -> 'NOC Operations'; 'Helpdesk NOC' deleted (no "Helpdesk" on the site).
+var OH_SIDEBARS = ['Emp Tracking', 'OverHead Project', 'NOC Operations', 'EVision', 'FTTH Tracker'];
 
 // Menu link -> the doctype it opens. Team links are for leads, HR, finance and management only:
 // employees reach their own Employee record and leave allocation through the dashboard instead.
