@@ -121,6 +121,8 @@ class TeamMap {
 		const street = L.tileLayer(d.tiles.default_tile.url, deep(d.tiles.default_tile.options)).addTo(this.map);
 		const satellite = L.tileLayer(d.tiles.satellite_tile.url, deep(d.tiles.satellite_tile.options));
 		L.control.layers({ [__("Street")]: street, [__("Satellite")]: satellite }).addTo(this.map);
+		// 2026-11-30: ⚙ map settings (hover details) on the map, top right; the data is loaded again after a save
+		if (evision.map_settings_button) evision.map_settings_button(this.map, "Team Map", () => this.load());
 		this.areas_layer = L.featureGroup().addTo(this.map);
 		this.links_layer = L.featureGroup().addTo(this.map);
 		this.nodes_layer = L.featureGroup().addTo(this.map);

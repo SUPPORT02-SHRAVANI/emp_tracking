@@ -638,6 +638,7 @@ def get_performance(from_date=None, to_date=None, team=None, own_fiber_only=1, o
 # busiest-day rank; plus tiles, a daily trend and per-team totals. Same rules as the reports above.
 
 BOARD_PERIODS = ("Day", "Week", "Month", "Whole range")
+REPORT_PERIODS = ("Day", "Week", "Month", "Year", "Whole range")  # 2026-11-30: Pending Summary "Show per"
 NOT_RECORDED = "NOT RECORDED"  # closer of an item closed with no splicer on it
 
 
@@ -648,9 +649,62 @@ def _period(day, period, f):
 		return add_days(day, -day.weekday())
 	if period == "Month":
 		return get_first_day(day)
+	if period == "Year":
+		return day.replace(month=1, day=1)
 	if period == "Whole range":
 		return f.from_date
 	return day
+
+
+# Date: 2026-11-30
+def period_label(start, end, period):
+	"""Row label of a period: "Mon 02 Nov 2026", "Week of 02 Nov 2026", "November 2026", "2026",
+	or "01 Nov 2026 – 30 Nov 2026" for the whole range."""
+	if period == "Week":
+		return _("Week of {0}").format(start.strftime("%d %b %Y"))
+	if period == "Month":
+		return start.strftime("%B %Y")
+	if period == "Year":
+		return str(start.year)
+	if period == "Whole range":
+		return f"{start.strftime('%d %b %Y')} – {end.strftime('%d %b %Y')}"
+	return start.strftime("%a %d %b %Y")
+
+
+# Date: 2026-11-30
+def group_by_period(rows, period, f):
+	"""Daily carry-forward rows (carry_forward) added up per period (Week / Month / Year / Whole
+	range) and team, by the workbook's rules: opening = the period's first day's opening, pending =
+	its last day's closing, received / closed / In / Out of SLA summed, available = opening + new,
+	who closed merged with counts (user: "filter month, year, day, week and all" on the Pending
+	Summary). Day keeps the rows as they are, with a label added."""
+	groups = {}
+	for r in rows:
+		start = _period(r.date, period, f)
+		g = groups.get((start, r.team))
+		if not g:
+			g = groups[(start, r.team)] = frappe._dict(date=start, team=r.team, first=r.date, last=r.date, opening=r.opening,
+				closing=r.closing, new=0, closed=0, in_sla=0, out_sla=0, closers=Counter())
+		if r.date < g.first:
+			g.first, g.opening = r.date, r.opening
+		if r.date >= g.last:
+			g.last, g.closing = r.date, r.closing
+		for k in ("new", "closed", "in_sla", "out_sla"):
+			g[k] += r[k]
+		# "NAME (3), OTHER (1)" -> counts
+		for part in (r.get("who_closed") or "").split("), "):
+			name, _sep, n = part.rstrip(")").rpartition(" (")
+			if name:
+				g.closers[name] += cint(n)
+	out = []
+	for key in sorted(groups, key=lambda k: (k[0], str(k[1] or ""))):
+		g = groups[key]
+		g.available = g.opening + g.new
+		g.who_closed = with_counts(g.closers)
+		g.label = period_label(g.date, g.last, period)
+		del g["closers"]
+		out.append(g)
+	return out
 
 
 # Date: 2026-11-30

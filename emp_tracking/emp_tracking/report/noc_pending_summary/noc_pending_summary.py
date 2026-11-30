@@ -21,32 +21,56 @@
 #               every other month (user's request).
 #   2026-11-26  A period with no complaints shows a message (empty_message) instead of an empty
 #               chart and rows of dashes; "Closed within 4 h" shows "–" when nothing was closed.
+#   2026-11-30  "Show per" Day / Week / Month / Year / Whole range and a "Range" quick pick (user:
+#               "filters month, year, day, week and all; better view").
 # ---------------------------------------------------------------------------------------------
 
 from frappe import _
 
-from emp_tracking.noc_reports import empty_message, nothing_happened, pending_summary
+from emp_tracking.noc_reports import (
+	REPORT_PERIODS,
+	empty_message,
+	group_by_period,
+	normalise,
+	nothing_happened,
+	pending_summary,
+	period_label,
+)
 
 FIGURES = ("new", "opening", "available", "closed", "closing", "in_sla", "out_sla")
+# first column's name per "Show per" (2026-11-30)
+PERIOD_COLUMN = {"Day": _("Day"), "Week": _("Week"), "Month": _("Month"), "Year": _("Year"), "Whole range": _("Period")}
 
 
 # Date: 2026-11-26
+# 2026-11-30: "Show per" (period): rows added up per Week / Month / Year / Whole range (group_by_period)
 def execute(filters=None):
 	filters = filters or {}
 	by_team = bool(int(filters.get("team_wise") or 0))
+	period = filters.get("period") if filters.get("period") in REPORT_PERIODS else "Day"
 	rows = pending_summary(filters, by_team=by_team)
 	if nothing_happened(rows):
-		return columns(by_team, _("SRs")), [], empty_message(filters)
-	return columns(by_team, _("SRs")), as_tree(rows) if by_team else rows, None, chart(rows), summary(rows)
+		return columns(by_team, _("SRs"), period=period), [], empty_message(filters)
+	if period != "Day":
+		rows = group_by_period(rows, period, normalise(filters))
+	else:
+		for r in rows:
+			r.label = period_label(r.date, r.date, "Day")
+	data = as_tree(rows) if by_team else rows
+	return columns(by_team, _("SRs"), period=period), data, None, chart(rows, period), summary(rows)
 
 
 # Date: 2026-11-26
 # Also used by NOC Unique Cut Summary with unit "Cuts". Team wise: the first column holds the
 # day on group rows and the team on the rows under it.
 # 2026-11-26: who_closed adds "Closed by" (splicer with count), used by the cut team summaries.
-def columns(by_team, unit, who_closed=False):
+# 2026-11-30: period (Pending Summary "Show per"): the first column is the period's label
+def columns(by_team, unit, who_closed=False, period=None):
+	name = PERIOD_COLUMN.get(period or "Day")
 	if by_team:
-		cols = [{"fieldname": "label", "label": _("Day / team"), "fieldtype": "Data", "width": 200}]
+		cols = [{"fieldname": "label", "label": _("{0} / team").format(name), "fieldtype": "Data", "width": 220}]
+	elif period:
+		cols = [{"fieldname": "label", "label": name, "fieldtype": "Data", "width": 220}]
 	else:
 		cols = [{"fieldname": "date", "label": _("Day"), "fieldtype": "Date", "width": 200}]
 	for fieldname, label, width in (
@@ -71,7 +95,8 @@ def as_tree(rows):
 	for r in rows:
 		if r.date != day:
 			day = r.date
-			group = {"label": day.strftime("%a %d %b %Y"), "date": day, "indent": 0, "is_group": 1}
+			# 2026-11-30: the period's label (day, week, month, year) when the rows have one
+			group = {"label": r.get("label") or day.strftime("%a %d %b %Y"), "date": day, "indent": 0, "is_group": 1}
 			group.update({k: 0 for k in FIGURES})
 			out.append(group)
 		for k in FIGURES:
@@ -93,15 +118,21 @@ def daily_totals(rows):
 
 
 # Date: 2026-11-26
-def chart(rows):
+def chart(rows, period="Day"):
 	days = daily_totals(rows)
+	# 2026-11-30: per Week / Month / Year: one bar group per period, labelled with it
+	labels = {}
+	for r in rows:
+		labels.setdefault(r.date, r.get("label"))
+	short = {"Week": lambda d: d.strftime("%d %b"), "Month": lambda d: d.strftime("%b %Y"), "Year": lambda d: str(d.year),
+		"Whole range": lambda d: labels.get(d) or ""}
 	return {
 		# ISO dates of the labels: the .js shades every other month behind them (evision.month_bands)
-		"dates": [str(d) for d in days],
+		"dates": [str(d) for d in days] if period == "Day" else [],
 		"data": {
 			# day numbers (the chart shows every n-th one, see axisOptions); the month is named on
 			# its background band
-			"labels": [d.strftime("%d") for d in days],
+			"labels": [d.strftime("%d") for d in days] if period == "Day" else [short[period](d) for d in days],
 			"datasets": [
 				{"name": _("Received"), "values": [v["new"] for v in days.values()], "chartType": "bar"},
 				{"name": _("Closed"), "values": [v["closed"] for v in days.values()], "chartType": "bar"},

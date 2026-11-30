@@ -445,6 +445,16 @@ class KMZMap {
 		L.control.layers({ [__("Street")]: street, [__("Satellite")]: satellite },
 			{ [__("Shapes")]: this.polygons_layer, [__("Routes")]: this.routes_layer, [__("Pins")]: this.points_layer,
 				[__("Open Complaints")]: this.faults_layer }).addTo(this.map);
+		// 2026-11-30: ⚙ map settings (hover details, index) on the map, top right. A new index corner
+		// needs the page built again; anything else is redrawn in place.
+		if (evision.map_settings_button) {
+			evision.map_settings_button(this.map, "KMZ Map", async (r) => {
+				if (r && r.position !== r.old_position) return window.location.reload();
+				this.km_index = await frappe.xcall("emp_tracking.emp_tracking.doctype.evision_settings.evision_settings.get_map_index",
+					{ map_name: "KMZ Map" }).catch(() => this.km_index);
+				if (this.data) this.draw_map(this.data, false);
+			});
+		}
 		// 2026-10-27: Index (map legend) in the bottom-right corner, filled by draw_index; clicks and
 		// scrolling inside it must not move or zoom the map
 		// 2026-11-28: corner from EVision Settings; "Hidden" keeps the box off the map

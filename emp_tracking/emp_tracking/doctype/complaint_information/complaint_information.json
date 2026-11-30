@@ -349,14 +349,16 @@
    "fieldtype": "Link",
    "label": "2nd Rider",
    "options": "Employee",
-   "depends_on": "eval:!doc.mapped_vendor"
+   "depends_on": "eval:!doc.mapped_vendor",
+   "ignore_user_permissions": 1
   },
   {
    "fieldname": "second_splicer",
    "fieldtype": "Link",
    "label": "2nd Splicer",
    "options": "Employee",
-   "depends_on": "eval:!doc.mapped_vendor"
+   "depends_on": "eval:!doc.mapped_vendor",
+   "ignore_user_permissions": 1
   },
   {
    "fieldname": "assignment_remarks",
@@ -753,7 +755,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-11-28 21:00:00.000000",
+ "modified": "2026-11-30 14:00:00.000000",
  "modified_by": "Administrator",
  "module": "Emp Tracking",
  "name": "Complaint Information",

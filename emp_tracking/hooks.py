@@ -38,8 +38,8 @@ app_license = "mit"
 # "20261126c" light-mode tokens; "20261126d" month bands on charts;
 # "20261126e" NOC reports full screen; "20261126f"/"g" report chart axis options; "20261126h" fluid report tables;
 # "20261126i" SLA % colours on any _pct column; "20261126j" whole-number chart axis;
-# "20261126k" fluid tables removed; "20261128h" map hover settings (map_hover); "20261128i" one stepper after save
-EV_ASSET_VERSION = "20261128i"
+# "20261126k" fluid tables removed; "20261128h" map hover settings (map_hover); "20261128i" one stepper after save; "20261130a" map settings button; "20261130b" List Settings for NOC Head
+EV_ASSET_VERSION = "20261130b"
 app_include_css = f"/assets/emp_tracking/css/evision.css?v={EV_ASSET_VERSION}"
 app_include_js = f"/assets/emp_tracking/js/evision.js?v={EV_ASSET_VERSION}"
 
@@ -277,6 +277,12 @@ extend_doctype_class = {
 # override_whitelisted_methods = {
 # 	"frappe.desk.doctype.event.event.get_events": "emp_tracking.event.get_events"
 # }
+# 2026-11-30: NOC Head may save List Settings (columns) of the NOC Helpdesk lists; every other
+# user / doctype goes on to Frappe's own function (emp_tracking/overrides/list_view_settings.py)
+override_whitelisted_methods = {
+	"frappe.desk.doctype.list_view_settings.list_view_settings.save_listview_settings":
+		"emp_tracking.overrides.list_view_settings.save_listview_settings",
+}
 #
 # each overriding function accepts a `data` argument;
 # generated from the base implementation of the doctype dashboard,

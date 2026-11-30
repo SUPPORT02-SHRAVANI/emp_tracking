@@ -17,6 +17,7 @@
 #               show / label / colour for the KMZ Map and the NOC map (user: "add option to set index on map").
 #   2026-11-28  Map hover settings (MAP_HOVER, map_hover, sync_hover_rows): per map point which
 #               details its hover box shows, their labels and order (NOC Map, Team Map, KMZ Map).
+#   2026-11-30  get_map_settings / save_map_settings: the same settings from a button on each map.
 # ---------------------------------------------------------------------------------------------
 
 import frappe
@@ -286,6 +287,80 @@ def map_hover(map_name):
 		if m == map_name and (pk, fk) not in have and show:
 			out.setdefault(pk, []).append([fk, _(fn)])
 	return out
+
+
+# ---- the map's own settings button (2026-11-30, user: "give the map settings on the map too,
+# top right") ---------------------------------------------------------------------------------
+MAP_NAMES = ("NOC Map", "Team Map", "KMZ Map")
+
+
+# Date: 2026-11-30
+@frappe.whitelist()
+def get_map_settings(map_name):
+	"""One map's hover rows (in their order) and, for the NOC / KMZ map, its Index rows, corner and
+	open / folded start, for the settings dialog on the map. Missing rows are filled in first."""
+	if map_name not in MAP_NAMES:
+		frappe.throw(_("Unknown map {0}").format(map_name))
+	frappe.has_permission("EVision Settings", "read", throw=True)
+	doc = frappe.get_single("EVision Settings")
+	doc.sync_hover_rows()
+	doc.sync_index_rows()
+	prefix = "kmz" if map_name == "KMZ Map" else "noc"
+	has_index = map_name != "Team Map"
+	return {
+		"can_edit": bool(frappe.has_permission("EVision Settings", "write")),
+		"hover": [{"point_key": r.point_key, "point": _(r.point), "field_key": r.field_key, "label": r.label,
+			"default_label": _(r.default_label), "show": cint(r.show)} for r in doc.map_hover_rows if r.map_name == map_name],
+		"has_index": has_index,
+		"index": [{"row_key": r.row_key, "label": r.label, "default_label": _(r.default_label), "colour": r.colour or "",
+			"default_colour": r.default_colour or "", "show": cint(r.show)} for r in doc.map_index_rows if r.map_name == map_name]
+			if has_index else [],
+		"position": doc.get(f"{prefix}_index_position") or ("Bottom right" if prefix == "kmz" else "Bottom left"),
+		"start": doc.get(f"{prefix}_index_start") or "Open",
+	}
+
+
+# Date: 2026-11-30
+@frappe.whitelist(methods=["POST"])
+def save_map_settings(map_name, hover=None, index=None, position=None, start=None):
+	"""Saves the dialog: hover rows of this map in the given order (Show, label), Index rows (Show,
+	label, colour) and the Index corner / start. Other maps' rows are left as they are."""
+	if map_name not in MAP_NAMES:
+		frappe.throw(_("Unknown map {0}").format(map_name))
+	frappe.has_permission("EVision Settings", "write", throw=True)
+	hover, index = frappe.parse_json(hover or "[]"), frappe.parse_json(index or "[]")
+	doc = frappe.get_single("EVision Settings")
+	doc.sync_hover_rows()
+	doc.sync_index_rows()
+
+	mine = {(r.point_key, r.field_key): r for r in doc.map_hover_rows if r.map_name == map_name}
+	ordered = []
+	for h in hover:
+		r = mine.pop((h.get("point_key"), h.get("field_key")), None)
+		if r:
+			r.show, r.label = cint(h.get("show")), (h.get("label") or "").strip() or r.default_label
+			ordered.append(r)
+	ordered += list(mine.values())  # rows the dialog did not send keep their place at the end
+	rows = [r for r in doc.map_hover_rows if r.map_name != map_name] + ordered
+	doc.set("map_hover_rows", [])
+	for r in rows:
+		doc.append("map_hover_rows", {k: r.get(k) for k in ("map_name", "point_key", "field_key", "point", "default_label",
+			"show", "label")})
+
+	if map_name != "Team Map":
+		given = {i.get("row_key"): i for i in index}
+		for r in doc.map_index_rows:
+			i = given.get(r.row_key) if r.map_name == map_name else None
+			if i:
+				r.show, r.label = cint(i.get("show")), (i.get("label") or "").strip() or r.default_label
+				r.colour = (i.get("colour") or "").strip() or None
+		prefix = "kmz" if map_name == "KMZ Map" else "noc"
+		if position in ("Bottom right", "Bottom left", "Top right", "Top left", "Hidden"):
+			doc.set(f"{prefix}_index_position", position)
+		if start in ("Open", "Folded"):
+			doc.set(f"{prefix}_index_start", start)
+	doc.save()
+	return True
 
 
 class EVisionSettings(Document):

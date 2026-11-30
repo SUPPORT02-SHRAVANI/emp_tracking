@@ -480,6 +480,15 @@ class NocDashboard {
 		return evision.map_hover((this.nocIndex || {}).hover, point, values, fallback);
 	}
 
+	// Date: 2026-11-30
+	// after the map's ⚙ settings were saved: new index and hover settings, map key drawn again
+	applyMapSettings() {
+		this.nocIndex = null;
+		if (this.keyControl && this.keyControl !== true) this.map.removeControl(this.keyControl);
+		this.keyControl = null;
+		this.loadIndex().then(() => { if (this.lastMap) this.renderMap(this.lastMap); });
+	}
+
 	// the row's colour from EVision Settings when it was changed there, else the map's own colour
 	idx(key, fallback) {
 		var row = ((this.nocIndex || {}).rows || {})[key];
@@ -497,6 +506,8 @@ class NocDashboard {
 		var street = L.tileLayer(d.tiles.default_tile.url, deep(d.tiles.default_tile.options)).addTo(this.map);
 		var satellite = L.tileLayer(d.tiles.satellite_tile.url, deep(d.tiles.satellite_tile.options));
 		L.control.layers({ [__('Street')]: street, [__('Satellite')]: satellite }).addTo(this.map);
+		// 2026-11-30: ⚙ map settings (hover details, index) on the map, top right; redraws after a save
+		if (evision.map_settings_button) evision.map_settings_button(this.map, 'NOC Map', () => this.applyMapSettings());
 		// 2026-11-27: own panes so the order is fixed: routes (overlay pane, 400) < building points
 		// (450) < closed complaint dots (500, own canvas) < open complaint pins (marker pane, 600)
 		this.map.createPane('nocBuildings').style.zIndex = 450;
@@ -674,6 +685,7 @@ class NocDashboard {
 	}
 
 	renderMap(d) {
+		this.lastMap = d; // 2026-11-30: redrawn after the map's settings change
 		this.makeMap();
 		this.markers.clearLayers();
 		this.mapPoints = d.points;

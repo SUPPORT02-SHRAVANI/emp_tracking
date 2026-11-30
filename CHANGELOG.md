@@ -2,6 +2,56 @@
 
 Created 2026-10-21. Earlier changes are recorded in git history and in the change logs inside each file.
 
+## 2026-11-30: Map settings on the map, List Settings for NOC Head, Pending Summary per week / month / year
+
+- **Summary:**
+  - **⚙ on each map (top right):** NOC Map, Team Map and KMZ Map (user: "give the map settings on the map too, top right").
+    - The button opens the map's settings: per kind of point, the hover details (tick, label, ↑ ↓ order). On the NOC / KMZ map also the Index: corner, open / folded, and each row's tick, label and colour.
+    - Saved to EVision Settings (`get_map_settings` / `save_map_settings`); the map redraws at once. The KMZ Map reloads only when the Index corner changes.
+    - Shown to System Manager and users who may edit EVision Settings.
+  - **List Settings for NOC Head** (user: "NOC Head should filter and add / remove / rearrange list fields"):
+    - On the 8 NOC Helpdesk lists (Complaints, Areas, GIS Nodes, Sites, Network Links, Teams, Vendors, Field Staff) the list menu shows Frappe's own "List Settings" for NOC Head (`evision.add_list_settings`).
+    - Its save goes through `overrides/list_view_settings.py` (hooks `override_whitelisted_methods`). For NOC Head and only those lists, it runs Frappe's save as Administrator, because Frappe also writes Property Setters. Everyone else is unchanged.
+    - NOC Head gets read on List View Settings (patch `noc_head_permissions`, re-run).
+    - Filters, Customize Quick Filters and saved filters are Frappe's own and already open to NOC Head.
+  - **"You do not have permission to access Maintenance Team: TEAM 1"** (main site):
+    - Patch `noc_head_permissions` (re-run) also gives **read** on the NOC master data (Maintenance Team / Vendor, Area, Site, Network Link, GIS Node, Field Staff) to Area Manager, Maintenance Agent and Management.
+    - On newsite, Management had no access to Maintenance Team at all. On a site with its own Role Permission rules for a doctype, a role missing there loses access.
+    - Tested: a Management-only user (rolled back) can read TEAM 1.
+    - **Cause found on the main site** (read-only checks with the admin API key the user gave):
+      - NOC Head already reads Maintenance Team there, and patch `noc_head_permissions` has run.
+      - But the NOC Head user has User Permissions Employee = his own record and Company, applied to all doctypes.
+      - TEAM 1's member (Maintenance Team Member.employee) is another employee, and that link did not ignore user permissions, so TEAM 1 was hidden from him. The same would hit complaints with a 2nd Rider / 2nd Splicer.
+    - **Fix:** "Ignore User Permissions" on Maintenance Team Member.employee and Complaint Information.second_rider / second_splicer (Rider, Splicer and Team Leader already had it). Location Ping.employee is left as it is, so employees still see only their own pings. His HR restrictions are unchanged.
+    - Tested on newsite: a NOC Head with an own-Employee User Permission (rolled back) can read every team and a complaint with a 2nd splicer.
+    - Main site, with the user's go-ahead: 3 Property Setters (ignore_user_permissions = 1) added through the API.
+      - The site's doctype meta now shows all five complaint / team Employee links ignoring user permissions.
+      - Not tested as Rushikesh himself: the API cannot act as another user.
+  - **NOC Pending Summary** (user: "filters month, year, day, week and all; better view"):
+    - New "Range" filter: Today / Yesterday / This week / This month / Last month / Last 3 months / This year / All time / Custom dates. It fills From / To.
+    - New "Show per" filter: Day / Week / Month / Year / All (one row).
+    - Rows are added up per period by the workbook's rules (`noc_reports.group_by_period`: opening from the first day, pending from the last, received / closed / SLA summed). Labels read like "Week of 02 Nov 2026" or "November 2026". The chart follows the period. Team wise works per period too.
+- **Files or modules affected:**
+  - `public/js/evision.js` (`map_settings_button`, `map_settings`, `add_list_settings`)
+  - `noc_dashboard.js`, `team_map.js`, `kmz_map.js`
+  - `evision_settings.py`
+  - `overrides/list_view_settings.py`
+  - `hooks.py` (`override_whitelisted_methods`, EV_ASSET_VERSION 20261130b)
+  - `patches/noc_head_permissions.py`, `patches.txt`
+  - `noc_reports.py` (`period_label`, `group_by_period`, Year)
+  - `report/noc_pending_summary/*`
+- **Testing (newsite.local):**
+  - NOC map ⚙: the dialog opens with 4 point types + 12 index rows. Moving Status to the top and saving put Status first in the hover box at once. The user's settings were saved before the test and restored after.
+  - `save_map_settings` order / label / corner / start checked and rolled back.
+  - A temporary NOC-Head-only user (deleted after) had "List Settings" in the Complaint list menu.
+    - The dialog opened, and saving through the API worked for Complaint Information.
+    - It was refused for Employee.
+  - Pending Summary Aug–Oct 2025: Day / Week / Month / Year / All all give 1,796 received, 1,802 closed, 4 pending at the end. Month + Team wise: 21 rows.
+  - In the browser, Range "Last 3 months" + Show per Month gave Sep / Oct / Nov 2026 rows.
+- **Pending items:**
+  - Not committed and not on the main site.
+  - `hooks.py` also holds another session's uncommitted line (Complaint Information push notification); commit only my hunks.
+
 ## 2026-11-30: NOC Summary table look, "not importable" fix, NOC Head permissions
 
 - **Summary:**

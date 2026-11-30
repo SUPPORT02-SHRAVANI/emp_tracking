@@ -34,6 +34,7 @@
 //               footers hidden with the table (user: "fix summary ka dashboard").
 //   2026-11-28  map_hover() / bind_hover(): map hover boxes from EVision Settings > Maps > Map hover.
 //   2026-11-28  stepper(): removes its earlier copy first (two status bars after saving a new complaint).
+//   2026-11-30  map_settings_button() / map_settings(): ⚙ on each map (top right) for its hover and index settings.
 //   2026-11-26  noc_report_onload() / noc_report_after_render(): "Full screen" button and a
 //               full-height table on the NOC reports.
 //   2026-11-26  noc_fluid_table() (stretched "fluid" report tables) removed again: it squeezed
@@ -401,6 +402,127 @@ evision.map_hover = function (cfg, point, values, fallback) {
 evision.bind_hover = function (layer, html, options) {
 	if (html) layer.bindTooltip(html, options);
 	return layer;
+};
+
+// Date: 2026-11-30
+// "List Settings" for NOC Head on the NOC Helpdesk lists (user: "NOC Head should add / remove /
+// rearrange list fields"). Frappe shows that menu item to System Manager only; here it is added
+// for NOC Head and opens Frappe's own List Settings dialog (columns: add, remove, drag to reorder).
+// Saving needs write on List View Settings (patch noc_head_permissions). Filters are Frappe's own.
+evision.NOC_LISTS = ["Complaint Information", "Area", "GIS Node", "Site", "Network Link", "Maintenance Team",
+	"Maintenance Vendor", "Field Staff"];
+evision.add_list_settings = function () {
+	const lv = window.cur_list;
+	if (!lv || !lv.page || lv.__ev_list_settings || !evision.NOC_LISTS.includes(lv.doctype)) return;
+	if (frappe.user.has_role("System Manager") || !frappe.user.has_role("NOC Head") || !lv.show_list_settings) return;
+	lv.__ev_list_settings = true;
+	lv.page.add_menu_item(__("List Settings"), () => lv.show_list_settings());
+};
+if (frappe.router && frappe.router.on) {
+	// the list is built a moment after the route changes: try a few times
+	frappe.router.on("change", () => [400, 1500, 3500].forEach((ms) => setTimeout(evision.add_list_settings, ms)));
+}
+
+// Date: 2026-11-30
+// A ⚙ button in the map's top-right corner (user: "give the map settings on the map too, top
+// right") for users who may edit EVision Settings. It opens evision.map_settings(); after a save
+// on_saved() redraws the map with the new settings.
+evision.map_settings_button = function (map, map_name, on_saved) {
+	const can = (frappe.boot.user && frappe.boot.user.can_write) || [];
+	if (!window.L || !map || !(frappe.user.has_role("System Manager") || can.includes("EVision Settings"))) return null;
+	const Ctl = L.Control.extend({
+		options: { position: "topright" },
+		onAdd: () => {
+			const el = L.DomUtil.create("div", "leaflet-bar ev-map-gear");
+			el.innerHTML = `<a href="#" role="button" title="${__("Map settings: hover details and index")}"
+				style="display:flex;align-items:center;justify-content:center;width:34px;height:34px;font-size:17px;background:var(--card-bg, #fff);color:var(--text-color, #333)">⚙</a>`;
+			L.DomEvent.disableClickPropagation(el);
+			L.DomEvent.on(el.firstChild, "click", (e) => { L.DomEvent.preventDefault(e); evision.map_settings(map_name, on_saved); });
+			return el;
+		},
+	});
+	return new Ctl().addTo(map);
+};
+
+// The map's settings dialog: per kind of point, which details its hover box shows (tick), their
+// label and order (↑ ↓); for the NOC / KMZ map also the Index: corner, open / folded, and each
+// row's tick, label and colour. Saved to EVision Settings (save_map_settings).
+evision.map_settings = async function (map_name, on_saved) {
+	const M = "emp_tracking.emp_tracking.doctype.evision_settings.evision_settings.";
+	const esc = frappe.utils.escape_html;
+	const s = await frappe.xcall(M + "get_map_settings", { map_name });
+	const points = [];
+	s.hover.forEach((h) => {
+		let p = points.find((x) => x.key === h.point_key);
+		if (!p) points.push((p = { key: h.point_key, name: h.point, rows: [] }));
+		p.rows.push(h);
+	});
+	const hrow = (h) => `<div class="evms-r" data-p="${esc(h.point_key)}" data-f="${esc(h.field_key)}">
+		<input type="checkbox" ${h.show ? "checked" : ""}>
+		<input type="text" class="form-control input-xs" value="${esc(h.label)}" placeholder="${esc(h.default_label)}">
+		<small class="text-muted">${esc(h.default_label)}</small>
+		<span class="evms-mv"><button class="btn btn-xs btn-default" data-mv="-1" title="${__("Up")}">↑</button><button class="btn btn-xs btn-default" data-mv="1" title="${__("Down")}">↓</button></span></div>`;
+	const irow = (i) => `<div class="evms-i" data-k="${esc(i.row_key)}">
+		<input type="checkbox" ${i.show ? "checked" : ""}>
+		<input type="text" class="form-control input-xs" value="${esc(i.label)}" placeholder="${esc(i.default_label)}">
+		${i.colour || i.default_colour ? `<input type="color" value="${esc(i.colour || i.default_colour)}" title="${__("Colour")}">` : `<span></span>`}</div>`;
+	const select = (name, value, opts) => `<select class="form-control input-xs" data-s="${name}">${opts.map((o) =>
+		`<option value="${esc(o)}" ${o === value ? "selected" : ""}>${esc(__(o))}</option>`).join("")}</select>`;
+	const html = `<style>
+			.evms h6 { margin:14px 0 6px; font-weight:600; } .evms details { border:1px solid var(--border-color); border-radius:8px; margin-bottom:8px; }
+			.evms summary { padding:8px 12px; cursor:pointer; font-weight:600; } .evms .body { padding:4px 12px 10px; }
+			.evms .evms-r, .evms .evms-i { display:grid; grid-template-columns:22px 1fr 150px 64px; gap:8px; align-items:center; padding:3px 0; }
+			.evms .evms-i { grid-template-columns:22px 1fr 44px; } .evms input[type=color] { width:40px; height:26px; padding:0; border:0; background:none; }
+			.evms .evms-mv { display:flex; gap:2px; } .evms .row2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:8px; }
+			.evms .hint { font-size:12px; color:var(--text-muted); margin-bottom:8px; }
+		</style><div class="evms">
+		<h6>${__("What a point shows on hover")}</h6>
+		<div class="hint">${__("Tick the details to show. The first ticked one is the bold heading. ↑ ↓ change the order; an empty label goes back to the field name.")}</div>
+		${points.map((p, n) => `<details ${n === 0 ? "open" : ""}><summary>${esc(p.name)} <small class="text-muted">· ${__("{0} shown", [p.rows.filter((r) => r.show).length])}</small></summary>
+			<div class="body" data-point="${esc(p.key)}">${p.rows.map(hrow).join("")}</div></details>`).join("")}
+		${s.has_index ? `<h6>${__("Map index (legend)")}</h6>
+			<div class="row2"><label>${__("Position")}${select("position", s.position, ["Bottom right", "Bottom left", "Top right", "Top left", "Hidden"])}</label>
+			<label>${__("Starts")}${select("start", s.start, ["Open", "Folded"])}</label></div>
+			<details><summary>${__("Index rows")} <small class="text-muted">· ${s.index.filter((i) => i.show).length} / ${s.index.length}</small></summary>
+			<div class="body">${s.index.map(irow).join("")}</div></details>` : ""}
+	</div>`;
+	const d = new frappe.ui.Dialog({
+		title: __("{0} settings", [__(map_name)]),
+		size: "large",
+		fields: [{ fieldtype: "HTML", fieldname: "body", options: html }],
+		primary_action_label: s.can_edit ? __("Save") : __("Close"),
+		primary_action: async () => {
+			if (!s.can_edit) return d.hide();
+			const $b = d.$wrapper;
+			const hover = $b.find(".evms-r").map((i, el) => ({
+				point_key: el.dataset.p, field_key: el.dataset.f,
+				show: $(el).find("input[type=checkbox]").prop("checked") ? 1 : 0, label: $(el).find("input[type=text]").val(),
+			})).get();
+			const index = $b.find(".evms-i").map((i, el) => {
+				const colour = $(el).find("input[type=color]");
+				const row = s.index.find((x) => x.row_key === el.dataset.k) || {};
+				const value = colour.length ? colour.val() : "";
+				return { row_key: el.dataset.k, show: $(el).find("input[type=checkbox]").prop("checked") ? 1 : 0,
+					label: $(el).find("input[type=text]").val(),
+					// an untouched default colour is not saved as a colour of its own
+					colour: value && value.toLowerCase() !== (row.default_colour || "").toLowerCase() ? value : (row.colour && value ? value : "") };
+			}).get();
+			await frappe.xcall(M + "save_map_settings", { map_name, hover, index,
+				position: $b.find("[data-s=position]").val(), start: $b.find("[data-s=start]").val() });
+			d.hide();
+			frappe.show_alert({ message: __("Map settings saved"), indicator: "green" });
+			if (on_saved) on_saved({ position: $b.find("[data-s=position]").val(), old_position: s.position });
+		},
+	});
+	// ↑ ↓ move a hover detail inside its point
+	d.$wrapper.on("click", "[data-mv]", (e) => {
+		e.preventDefault();
+		const $r = $(e.currentTarget).closest(".evms-r");
+		if (+e.currentTarget.dataset.mv < 0) $r.prev(".evms-r").before($r);
+		else $r.next(".evms-r").after($r);
+	});
+	if (!s.can_edit) d.$wrapper.find("input, select, [data-mv]").prop("disabled", true);
+	d.show();
 };
 
 evision.noc_table_shown = {};
