@@ -18,6 +18,10 @@
   "office_full_day_hours",
   "cb_office",
   "office_grace_minutes",
+  "sb_punch_reminders",
+  "checkin_reminder_time",
+  "cb_punch_reminders",
+  "checkout_reminder_hours",
   "tab_location",
   "location_radius_m",
   "cb_location",
@@ -39,6 +43,8 @@
   "map_index_rows",
   "sb_hover",
   "map_hover_rows",
+  "sb_panel",
+  "map_panel_rows",
   "tab_formulas",
   "formula_table",
   "formulas",
@@ -55,7 +61,7 @@
    "fieldname": "help",
    "fieldtype": "HTML",
    "label": "Help",
-   "options": "<p class=\"text-muted\">Business rules of the EVision app. Change a value and save; it is used from the next report, map or complaint. Leave a field empty to go back to the default shown in its description.</p>"
+   "options": "<p class=\"text-muted\">Business rules of the RKBG app. Change a value and save; it is used from the next report, map or complaint. Leave a field empty to go back to the default shown in its description.</p>"
   },
   {
    "fieldname": "sb_rules",
@@ -131,6 +137,27 @@
    "label": "Grace (minutes)",
    "default": "15",
    "description": "Present from full day less this. Default 15 (Present from 8 h 45 min). Saved onto the office Shift Type."
+  },
+  {
+   "fieldname": "sb_punch_reminders",
+   "fieldtype": "Section Break",
+   "label": "Missing punch reminders (Mobile App employees)"
+  },
+  {
+   "fieldname": "checkin_reminder_time",
+   "fieldtype": "Time",
+   "label": "Remind to check in at",
+   "description": "Employees with Mode of Attendance = Mobile App who have not checked in by this time get a phone and bell notification (not on their weekly off, holiday or leave, or when attendance is already marked). Once a day. Empty = off."
+  },
+  {
+   "fieldname": "cb_punch_reminders",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "checkout_reminder_hours",
+   "fieldtype": "Float",
+   "label": "Remind to check out after (hours)",
+   "description": "Sent when this many hours have passed since the day's first check-in and there is still no check-out. Once a day. Empty or 0 = off."
   },
   {
    "fieldname": "tab_location",
@@ -262,6 +289,17 @@
    "cannot_delete_rows": 1
   },
   {
+   "fieldname": "sb_panel",
+   "fieldtype": "Section Break",
+   "label": "NOC map side panel (what the panel beside the map shows when a complaint is clicked)"
+  },
+  {
+   "fieldname": "map_panel_rows",
+   "fieldtype": "Table",
+   "label": "Side panel rows",
+   "options": "EVision Map Hover Row"
+  },
+  {
    "fieldname": "tab_formulas",
    "fieldtype": "Tab Break",
    "label": "Formulas"
@@ -293,7 +331,7 @@
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-11-28 21:00:00.000000",
+ "modified": "2026-12-11 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Emp Tracking",
  "name": "EVision Settings",

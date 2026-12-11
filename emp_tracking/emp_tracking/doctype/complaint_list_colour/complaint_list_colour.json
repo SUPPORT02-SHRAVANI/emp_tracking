@@ -3,7 +3,7 @@
  "creation": "2026-11-27 18:00:00.000000",
  "doctype": "DocType",
  "engine": "InnoDB",
- "modified": "2026-11-27 18:00:00.000000",
+ "modified": "2026-12-02 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Emp Tracking",
  "owner": "Administrator",
@@ -25,7 +25,7 @@
    "fieldname": "column_name",
    "fieldtype": "Select",
    "label": "Column",
-   "options": "Status\nOperator\nLink Status\nLink Type\nArea\nEVisions SLA",
+   "options": "Status\nOperator\nLink Status\nLink Type\nArea\nRKBG SLA",
    "reqd": 1,
    "in_list_view": 1,
    "columns": 3

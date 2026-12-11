@@ -162,15 +162,15 @@
    "fieldtype": "Select",
    "in_standard_filter": 1,
    "label": "Maintenance Responsibility",
-   "options": "EVisions\nVendor",
+   "options": "RKBG\nVendor",
    "reqd": 1
   },
   {
-   "depends_on": "eval:doc.maintenance_responsibility=='EVisions'",
+   "depends_on": "eval:doc.maintenance_responsibility=='RKBG'",
    "fieldname": "maintenance_team",
    "fieldtype": "Link",
    "label": "Maintenance Team",
-   "mandatory_depends_on": "eval:doc.maintenance_responsibility=='EVisions'",
+   "mandatory_depends_on": "eval:doc.maintenance_responsibility=='RKBG'",
    "options": "Maintenance Team"
   },
   {
@@ -230,7 +230,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-11-28 23:50:00.000000",
+ "modified": "2026-12-02 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Emp Tracking",
  "name": "Network Link",

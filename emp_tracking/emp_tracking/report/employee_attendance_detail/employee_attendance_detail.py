@@ -11,8 +11,10 @@
 #   - Status / In / Out come from submitted Attendance (In Time / Out Time are filled by HRMS auto
 #     attendance and by the Oct-2026 biometric import). When an Attendance has no times, the
 #     day's Employee Checkins are used (first punch = in, last punch = out).
-#   - Days without Attendance: WO / H from the employee's Holiday List (or the company default),
-#     otherwise "-" (not marked). Future days stay blank.
+#   - Days without Attendance: WO / H from the holiday list in effect for the employee on that
+#     day (HRMS 16 Holiday List Assignments, so a weekly off roster shows correctly; else the
+#     employee's Holiday List or the company default), otherwise "-" (not marked). Future days
+#     stay blank.
 #   - Late By / Early By are measured against the shift: the Attendance's shift, else the
 #     employee's Default Shift, else the "Shift Start / Shift End" filters (default 09:30-18:29
 #     with 15 min late / 10 min early grace: the biometric machine's "FS" shift).
@@ -24,6 +26,9 @@
 #   2026-11-23  Coloured Excel download; same day made simpler (3 rows per employee, red late/early times).
 #   2026-11-23  Excel download laid out like the biometric sheet (user screenshot): Employee line +
 #               summary, 6-row block, A red / WO blue / off-day columns yellow.
+#   2026-12-11  Weekly offs follow Holiday List Assignments date by date (weekly_off_roster.
+#               employee_holidays); before, only Employee.holiday_list / Company default were read,
+#               which HRMS 16 no longer uses, so a weekly off that changes every week showed wrong.
 # ---------------------------------------------------------------------------------------------
 
 import calendar
@@ -32,6 +37,8 @@ from datetime import date, datetime, timedelta
 import frappe
 from frappe import _
 from frappe.utils import add_days, get_datetime, getdate, today
+
+from emp_tracking.weekly_off_roster import employee_holidays
 
 MONTHS = list(calendar.month_name)[1:]
 DETAIL_ROWS = ["Status", "In Time", "Out Time", "Duration", "Late By", "Early By"]
@@ -54,7 +61,8 @@ def execute(filters=None):
 
 	attendance = get_attendance(emp_ids, start, end)
 	punches = get_checkins(emp_ids, start, end)
-	holidays = get_holidays(employees, start, end)
+	# CHANGE NOTE 2026-12-11: {employee: {date: weekly_off}} (was keyed by holiday list).
+	holidays = employee_holidays(employees, start, end)
 	shifts = get_shift_times()
 	# Defaults copy the biometric machine's "FS" shift: 09:30-18:29, late only after 15 min,
 	# early only when leaving more than 10 min before the end (checked against the Oct-2026 report).
@@ -76,7 +84,7 @@ def execute(filters=None):
 		for d in days:
 			key = d.strftime("d%d")
 			att = attendance.get((e.name, d))
-			hol = holidays.get(e.holiday_list or e.company_holiday_list, {}).get(d)
+			hol = holidays.get(e.name, {}).get(d)
 			code = ""
 			if hol is not None:
 				rows["Status"]["_off_days"].append(key)
@@ -172,9 +180,6 @@ def get_employees(f, start):
 		fields=["name", "employee_name", "company", "holiday_list", "default_shift", "relieving_date", "status"])
 	# Left employees are shown only for months they were still working in
 	emps = [e for e in emps if e.status != "Left" or (e.relieving_date and getdate(e.relieving_date) >= start)]
-	company_hl = {c: frappe.get_cached_value("Company", c, "default_holiday_list") for c in {e.company for e in emps}}
-	for e in emps:
-		e.company_holiday_list = company_hl.get(e.company)
 	return emps
 
 
@@ -192,25 +197,6 @@ def get_checkins(emp_ids, start, end):
 	out = {}
 	for r in rows:
 		out.setdefault((r.employee, getdate(r.time)), []).append(r.time)
-	return out
-
-
-def get_holidays(employees, start, end):
-	"""{holiday_list: {date: weekly_off (1/0)}}"""
-	lists = {e.holiday_list or e.company_holiday_list for e in employees} - {None, ""}
-	out = {}
-	for hl in lists:
-		out[hl] = {getdate(h.holiday_date): h.weekly_off for h in frappe.get_all("Holiday",
-			filters={"parent": hl, "holiday_date": ["between", [start, end]]}, fields=["holiday_date", "weekly_off"])}
-		# Fallback (2026-11-23): "RKBG Holiday List 2026" has Weekly Off = Sunday but its Sunday dates were
-		# never added. When a month has no holidays at all, show the list's weekly-off day as WO here
-		# (display only; the Holiday List itself is not changed).
-		if not out[hl]:
-			wday = frappe.get_cached_value("Holiday List", hl, "weekly_off")
-			if wday in calendar.day_name:
-				idx = list(calendar.day_name).index(wday)
-				out[hl] = {start + timedelta(days=i): 1 for i in range((end - start).days + 1)
-					if (start + timedelta(days=i)).weekday() == idx}
 	return out
 
 

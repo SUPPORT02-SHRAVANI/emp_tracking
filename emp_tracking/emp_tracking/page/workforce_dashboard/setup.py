@@ -122,6 +122,17 @@ Change log:
 	2026-11-30  "Field Staff" removed from the Master Data menu (OverHead and NOC sidebars).
 	2026-11-30  No "Helpdesk" on the site (user's request): the NOC tile is "NOC Operations"; the old
 	            "NOC Helpdesk" and hidden "Helpdesk NOC" tiles / sidebars are deleted on migrate.
+	2026-12-01  Role home page is "desk/workforce-dashboard" (was "app/...", which made "/" show
+	            "Not Found" after login on Frappe 16).
+	2026-12-02  EVision -> RKBG on screen (user's request): the "EVision" tile / sidebar is now "RKBG"
+	            (the old one is deleted via OLD_SIDEBARS); menu items "RKBG Teams", "RKBG Settings".
+	2026-12-03  NOC Reports menu: only NOC Summary, Unique Cut Master and SLA / TAT Summary. Pending,
+	            Cut Team, Unique Cut and Major Outage summaries are views of NOC Summary (its filters).
+	2026-12-03  NOC Performance (Day / Night) off the menu: NOC Summary shows day / night calls per row.
+	2026-12-10  OverHead Project sidebar: "Settings" section with "OH Settings" (FTTH Settings), moved
+	            from the RKBG Settings page (user: "move ftth settings into OH project and name as OH settings").
+	2026-12-10  OverHead Project > FTTH: "Sites Dashboard" and "Billing Dashboard" pages (ftth/dashboards.py).
+	2026-12-11  Emp Tracking > "Attendance" section with the "Employee Roster" page (weekly offs calendar).
 """
 
 import os
@@ -153,10 +164,10 @@ NOC_TILE_ROLES = ["NOC Head", "Maintenance Agent", "Management", "System Manager
 # 2026-11-26: + "NOC" (renamed to NOC_TILE); its tile, archived sidebar and Sidebar are deleted.
 # 2026-11-30: + "NOC Helpdesk" (renamed to NOC_TILE "NOC Operations") and "Helpdesk NOC" (the old
 # hidden complaints tile and sidebar; no longer a fixture), user: no "Helpdesk" word on the site.
-OLD_SIDEBARS = ("Workforce", "Dashboard", "NOC", "NOC Helpdesk", "Helpdesk NOC")
+OLD_SIDEBARS = ("Workforce", "Dashboard", "NOC", "NOC Helpdesk", "Helpdesk NOC", "EVision")
 # 2026-11-17: the "EVision" tile, shown next to the module tiles. Its sidebar is all module menus
 # together, in this order (section names in oh_menu() are unique across modules, so no clash).
-EVISION_TILE = "EVision"
+EVISION_TILE = "RKBG"
 # 2026-11-26: the NOC tile is "NOC Helpdesk" (was "NOC"). Frappe 16.54 makes a tile's Sidebar name
 # its URL segment, and "noc" is already the NOC DocType's URL, so /desk/noc/... would open NOC records.
 # 2026-11-30: "NOC Operations" (was "NOC Helpdesk"; user: remove the word Helpdesk everywhere). Still
@@ -180,7 +191,10 @@ HIDDEN_ICONS = ("FTTH Tracker", "WorkForce", "Helpdesk NOC")
 DESK_ICONS = ("OverHead Project", NOC_TILE, "Frappe HR")
 # Icons hidden by keep_only_desk_icons(), kept so the change can be undone (show_hidden_desk_icons()).
 DESK_HIDDEN_KEY = "emp_tracking_desk_hidden_icons"
-HOME_PAGE = "app/workforce-dashboard"
+# 2026-12-01: "desk/..." not "app/...". Frappe 16 moved the desk to /desk; a role home page of
+# "app/workforce-dashboard" made the site root "/" show "Not Found" for logged-in users (the /app ->
+# /desk redirect does not apply to the home page lookup, only the /desk route rule does).
+HOME_PAGE = "desk/workforce-dashboard"
 # After login Frappe sends a user to the first of their roles that has a home page; without one it falls
 # back to the portal / website home page, which on this site is the Helpdesk portal.
 HOME_ROLES = ["Employee", "Team Lead", "HR Manager", "HR User", "Finance Manager", "Management"]
@@ -222,6 +236,12 @@ CUSTOM_FIELDS = {
 			"insert_after": "custom_employee_type"},
 		{"fieldname": "custom_expo_push_token", "label": "Expo Push Token", "fieldtype": "Data", "read_only": 1,
 			"insert_after": "user_id", "description": "Set by the mobile app; used to send it push notifications."},
+	],
+	# 2026-12-10: phone token of the app's manager login (a User, often not linked to an Employee);
+	# saved by app_push.save_user_push_token, used for "new request" alerts.
+	"User": [
+		{"fieldname": "custom_expo_push_token", "label": "Expo Push Token", "fieldtype": "Data", "read_only": 1,
+			"insert_after": "mobile_no", "description": "Set by the OH Field app's manager login; used to send it push notifications."},
 	],
 	"Employee Checkin": [
 		{"fieldname": "custom_work_mode", "label": "Work Mode", "fieldtype": "Select", "options": "\nOffice\nField",
@@ -699,7 +719,7 @@ def oh_menu():
 		doctype("GIS Nodes", "GIS Node"),
 		doctype("Sites", "Site"),
 		doctype("Network Links", "Network Link"),  # LINKIDs (Complaint LINKID)
-		doctype("EVisions Teams", "Maintenance Team"),
+		doctype("RKBG Teams", "Maintenance Team"),
 		doctype("Vendors", "Maintenance Vendor"),
 		# 2026-11-30: "Field Staff" taken off the menu (user: not needed in the sidebar); the doctype
 		# stays (Area / GIS Node managers link to it) and opens from the search bar.
@@ -710,6 +730,9 @@ def oh_menu():
 			#             FTTH Work Order, listed here as "Work Orders".
 			"FTTH": [
 				workspace("FTTH Dashboard", "FTTH Tracker"),  # FTTH number cards and charts
+				# 2026-12-10: sites (new / pending ...) and billing dashboards (ftth/dashboards.py)
+				page("Sites Dashboard", "oh-sites-dashboard"),
+				page("Billing Dashboard", "oh-billing-dashboard"),
 				doctype("Work Orders", "FTTH Work Order"),
 				doctype("FTTH Imports", "FTTH Import"),
 				# 2026-11-27: one row per FTTH site, from the Master Data sheet (9,730 ODN sites)
@@ -733,6 +756,10 @@ def oh_menu():
 			"Teams": [
 				doctype("Fiber Teams", "Fiber Team"),
 			],
+			# 2026-12-10: work order settings, named "OH Settings" on screen (doctype stays FTTH Settings)
+			"Settings": [
+				doctype("OH Settings", "FTTH Settings"),
+			],
 		},
 		"Emp Tracking": {
 			"Dashboards": [
@@ -740,6 +767,10 @@ def oh_menu():
 				# 2026-10-26: visual Employee Performance page replaces the Performance Leaderboard
 				#             report link (the report still works by URL and feeds the page's FTTH view)
 				page("Employee Performance", "employee-performance"),
+			],
+			# 2026-12-11: month calendar of employees' weekly offs (weekly_off_roster.py)
+			"Attendance": [
+				page("Employee Roster", "employee-roster"),
 			],
 		},
 		NOC_TILE: {
@@ -751,17 +782,18 @@ def oh_menu():
 			"NOC Reports": [
 				# 2026-11-28: every report's dashboard on one page, one tab each
 				page("NOC Summary", "noc-summary"),
-				report("Pending Summary", "NOC Pending Summary"),
-				# 2026-11-26: every SR counted per team and day, with who closed
-				report("Cut Team Summary", "NOC Cut Team Summary"),
-				report("Unique Cut Summary", "NOC Unique Cut Summary"),
+				# 2026-12-03 (user: "unnecessary summary tables, merge into one with custom filters"):
+				# Pending, Cut Team, Unique Cut and Major Outage summaries are all the NOC Summary
+				# page's table (Count in SRs / Unique cuts, Show per, team-wise, busiest days only),
+				# so they are off the menu. They still open from NOC Summary's menu ("Other reports").
+				# Only the reports with a different table stay: one row per cut, and TAT buckets.
 				report("Unique Cut Master", "NOC Unique Cut Master"),
-				report("Major Outage Closure", "NOC Major Outage Closure"),
 				report("SLA / TAT Summary", "NOC SLA TAT Summary"),
 			],
 			# 2026-11-26: performance (month / day, day and night calls) and people
 			"Performance & Teams": [
-				report("Performance (Day / Night)", "NOC Performance"),
+				# 2026-12-03: "Performance (Day / Night)" off the menu: NOC Summary has the day / night columns
+				# (user: "night and day in noc summary itself instead of separate report")
 				report("Team Availability", "NOC Team Availability"),
 				report("Field Staff Location Hours", "Field Staff Location Hours"),
 				page("Team Map", "team-map"),  # 2026-11-28: team areas, links and complaints by team
@@ -770,7 +802,7 @@ def oh_menu():
 			"Master Data": [dict(i) for i in master_data],  # own copy per sidebar
 			# 2026-11-27: the app's rules on screen (user: "nothing hard coded")
 			"Settings": [
-				doctype("EVision Settings", "EVision Settings"),
+				doctype("RKBG Settings", "EVision Settings"),
 				doctype("Complaint List Colours", "Complaint List Colours"),
 			],
 		},

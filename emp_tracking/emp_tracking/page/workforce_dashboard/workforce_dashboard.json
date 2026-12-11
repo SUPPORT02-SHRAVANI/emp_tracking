@@ -5,7 +5,7 @@
  "doctype": "Page",
  "icon": "octicon octicon-graph",
  "idx": 0,
- "modified": "2026-10-01 12:00:00.000000",
+ "modified": "2026-12-02 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Emp Tracking",
  "name": "workforce-dashboard",
@@ -24,5 +24,5 @@
  ],
  "standard": "Yes",
  "system_page": 0,
- "title": "EVision Dashboards"
+ "title": "RKBG Dashboards"
 }

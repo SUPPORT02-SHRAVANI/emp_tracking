@@ -55,6 +55,9 @@
 //               with that area's boundary in the team's colour (kmz_map.py).
 //   2026-11-28  Hover boxes of pins, route lines and shapes from EVision Settings > Maps > Map hover
 //               (km_index.hover); the node pins' own GIS label and the down / affected warning stay.
+//   2026-12-02  "Map contents" can be grouped by GIS Node (user: "My Places folder node ke hisaab
+//               se"): "Group by: KMZ folders / GIS Node" above the tree; by node, each node is a
+//               top folder (A-Z, "No GIS Node" last) with its KMZ folders inside. Remembered per browser.
 // ---------------------------------------------------------------------------------------------
 
 const KM_METHOD = "emp_tracking.emp_tracking.page.kmz_map.kmz_map.";
@@ -202,6 +205,9 @@ const KM_STYLE = `
 .km-search { display:flex; align-items:center; gap:6px; margin:0 2px 6px; }
 .km-search input { flex:1; min-width:0; }
 .km-search .km-found { font-size:11px; color:var(--text-muted); white-space:nowrap; }
+/* 2026-12-02: "Group by" KMZ folders / GIS Node above the tree */
+.km-group { display:flex; align-items:center; gap:6px; margin:0 2px 6px; font-size:11.5px; color:var(--text-muted); }
+.km-group .btn.active { background:var(--text-color); color:var(--fg-color); border-color:var(--text-color); }
 .km-tree { max-height:72vh; overflow:auto; font-size:12.5px; }
 .km-tr { display:flex; align-items:center; gap:6px; padding:3px 6px 3px 0; border-radius:6px; cursor:pointer; min-height:26px; }
 .km-tr:hover { background:var(--control-bg); }
@@ -256,6 +262,11 @@ class KMZMap {
 							<input type="search" class="form-control input-xs" placeholder="${__("Search places (folder, building, ODF...)")}">
 							<span class="km-found"></span>
 						</div>
+						<div class="km-group">
+							<span>${__("Group by")}</span>
+							<button class="btn btn-xs btn-default" data-group="folder">${__("KMZ folders")}</button>
+							<button class="btn btn-xs btn-default" data-group="node">${__("GIS Node")}</button>
+						</div>
 						<div class="km-tree"></div></div>
 					<div class="km-pane" data-pane="nodes" style="display:none">
 						<div class="text-muted small" style="padding:2px 8px 6px">${__("GIS Nodes (click to filter)")}</div>
@@ -273,6 +284,25 @@ class KMZMap {
 			this.$(".km-pane").hide().filter(`[data-pane="${tab}"]`).show();
 		});
 		this.bind_tree();
+		// 2026-12-02: tree grouping, KMZ folders (as in the files) or GIS Node; remembered in this browser
+		try {
+			this.tree_group = localStorage.getItem("km_tree_group") === "node" ? "node" : "folder";
+		} catch (e) {
+			this.tree_group = "folder";
+		}
+		const mark_group = () => this.$(".km-group [data-group]").removeClass("active")
+			.filter(`[data-group="${this.tree_group}"]`).addClass("active");
+		mark_group();
+		this.$(".km-group [data-group]").on("click", (e) => {
+			this.tree_group = e.currentTarget.dataset.group;
+			try {
+				localStorage.setItem("km_tree_group", this.tree_group);
+			} catch (err) {
+				// private window / blocked storage: the choice just is not remembered
+			}
+			mark_group();
+			if (this.last_data) this.draw_tree(this.last_data);
+		});
 		// 2026-11-27: places search; waits 250 ms after typing so big trees are not re-searched per key
 		this.search = null;
 		let typing;
@@ -783,7 +813,7 @@ class KMZMap {
 			});
 			evision.bind_hover(shape, hover("shape", { title: title || __("(no name)"), gis },
 				() => km_esc(title || __("(no name)"))), { sticky: true });
-			this.register(shape, this.polygons_layer, "KMZ Polygon", name, title, pi, colour);
+			this.register(shape, this.polygons_layer, "KMZ Polygon", name, title, pi, colour, false, gis);
 			// 2026-11-28: a team area's boundary (Area filter) is not a KMZ Polygon row: tooltip only
 			if (!String(name).startsWith("area-boundary-")) this.bind_popup(shape, "KMZ Polygon", name, title);
 		}
@@ -796,7 +826,7 @@ class KMZMap {
 				? { color: colour, weight: 6, opacity: 0.95 }
 				// 2026-10-27: a route with no GIS Node is dashed, so it never looks like a node's colour
 				: { color: colour, weight: 3, opacity: 0.85, dashArray: gis ? null : "7 5" });
-			this.register(line, st ? this.faults_layer : this.routes_layer, "KMZ Route", name, title, pi, colour);
+			this.register(line, st ? this.faults_layer : this.routes_layer, "KMZ Route", name, title, pi, colour, false, gis);
 			// 2026-11-28: the chosen details (none by default), then the down / affected warning
 			const box = hover("route", { title, gis, site }, () => "");
 			evision.bind_hover(line, [box, st ? tip[st] : ""].filter(Boolean).join("<br>"), { sticky: true });
@@ -819,7 +849,7 @@ class KMZMap {
 				color: node_faults ? KM_DOWN : is_node ? "#111827" : "#ffffff", weight: node_faults ? 4 : is_node ? 2 : 1.5,
 				fillColor: fill, fillOpacity: 0.95,
 			});
-			this.register(pin, st || node_faults ? this.faults_layer : this.points_layer, "KMZ Point", name, title, pi, fill, type_off);
+			this.register(pin, st || node_faults ? this.faults_layer : this.points_layer, "KMZ Point", name, title, pi, fill, type_off, gis);
 			pin._km_title = title || ""; // Add Route: a point clicked on this pin snaps to it and names the route
 			pin._km_gis = gis;
 			if (is_node) {
@@ -865,10 +895,11 @@ class KMZMap {
 	// Date: 2026-11-27
 	// Puts a line / pin on its layer (unless hidden in the tree) and remembers it for the tree.
 	// type_off: a pin type switched off in the Index; listed hidden unless shown from the tree.
-	register(layer, group, doctype, name, title, pi, colour, type_off = false) {
+	// 2026-12-02: + gis, for the tree grouped by GIS Node
+	register(layer, group, doctype, name, title, pi, colour, type_off = false, gis = "") {
 		const id = ({ "KMZ Route": "R:", "KMZ Polygon": "G:" }[doctype] || "P:") + name;
 		const item = { id, layer, group, doctype, name, title: (title || "").trim(), pi: pi == null ? -1 : pi, colour,
-			index: this.items.length, type_off };
+			index: this.items.length, type_off, gis: gis || "" };
 		this.items.push(item);
 		if (!this.is_off(item)) layer.addTo(group);
 	}
@@ -883,13 +914,27 @@ class KMZMap {
 	// as a tree like Google Earth's, with each folder's pins and lines inside it. Folders open on
 	// click; only open folders are drawn, at most KM_TREE_PAGE rows each until "Show more".
 	draw_tree(data) {
+		this.last_data = data; // 2026-12-02: kept so "Group by" can rebuild the tree without reloading
 		const root = { key: "", name: "", folders: new Map(), items: [], count: 0, parent: null };
 		const folders = new Map([["", root]]);
 		const by_pi = new Map();
-		const folder_for = (pi) => {
-			if (by_pi.has(pi)) return by_pi.get(pi);
+		// 2026-12-02: "Group by GIS Node" (user: "My Places folder node ke hisaab se"): each node is a
+		// top folder (rows without a node under "No GIS Node") with its KMZ folders inside it
+		const by_node = this.tree_group === "node";
+		const folder_for = (pi, gis) => {
+			const top = by_node ? (gis || __("No GIS Node")) : null;
+			const cache_key = by_node ? `${top}\u0000${pi}` : pi;
+			if (by_pi.has(cache_key)) return by_pi.get(cache_key);
 			let node = root;
-			for (const part of (data.paths[pi] || "").split(" / ").map((s) => s.trim()).filter(Boolean)) {
+			let parts = (data.paths[pi] || "").split(" / ").map((s) => s.trim()).filter(Boolean);
+			// 2026-12-02: by node, Google Earth's "My Places" and a folder that only repeats the node's
+			// own name are left out, so the buildings / routes sit straight under the node (user's
+			// screenshot: 03W > My Places > 03W ...). Real folders (Cutover KMZ, PUNE_MAH_...) stay.
+			if (by_node) {
+				const own = (gis || "").toLowerCase();
+				parts = parts.filter((p) => p.toLowerCase() !== "my places" && !(own && p.toLowerCase() === own));
+			}
+			for (const part of top ? [top, ...parts] : parts) {
 				const key = node.key ? `${node.key} / ${part}` : part;
 				if (!node.folders.has(part)) {
 					const f = { key, name: part, folders: new Map(), items: [], count: 0, parent: node };
@@ -898,13 +943,19 @@ class KMZMap {
 				}
 				node = node.folders.get(part);
 			}
-			by_pi.set(pi, node);
+			by_pi.set(cache_key, node);
 			return node;
 		};
 		for (const item of this.items) {
-			const f = folder_for(item.pi);
+			const f = folder_for(item.pi, item.gis);
 			f.items.push(item);
 			for (let n = f; n; n = n.parent) n.count++;
+		}
+		if (by_node) {
+			// node folders A-Z, "No GIS Node" last
+			const none = __("No GIS Node");
+			root.folders = new Map([...root.folders.entries()].sort(([a], [b]) =>
+				(a === none) - (b === none) || a.localeCompare(b, undefined, { numeric: true })));
 		}
 		this.tree = root;
 		this.tree_folders = folders;

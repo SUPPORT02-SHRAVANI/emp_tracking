@@ -131,7 +131,7 @@ frappe.listview_settings["Complaint Information"] = {
 			if (value === "In") {
 				return `<a class="filterable clc-sla-in" data-filter="evision_sla,=,In" title="${__("Within SLA")}">✓ ${__("In")}</a>`;
 			}
-			return clc_badge("evision_sla", value, null, clc_colour("EVisions SLA", value));
+			return clc_badge("evision_sla", value, null, clc_colour("RKBG SLA", value));
 		}),
 	},
 };

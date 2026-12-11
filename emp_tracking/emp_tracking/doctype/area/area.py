@@ -15,6 +15,11 @@
 #   2026-11-28  Area is a tree (NestedSet, parent_area = Team Area): Areas opens as Area 1-6 with their
 #               localities under them (area_tree.js, patch area_tree).
 #   2026-11-28  add_to_team_area(): add unassigned localities to a team area from a team's form.
+#   2026-12-10  A locality's Area Manager (Field Staff, number, login) is its Team Area's manager
+#               (user: "remove area 1 to 6 and merge area manager according to other areas"):
+#               set on save (set_manager_from_team_area); a team area's new manager is copied to its
+#               localities (push_manager_to_localities). Area 1-6 are hidden from the list instead of
+#               deleted (area_list.js), as GIS Nodes, Network Links and teams still use them.
 # ---------------------------------------------------------------------------------------------
 
 import json
@@ -24,6 +29,21 @@ from frappe import _
 from frappe.utils.nestedset import NestedSet
 
 CACHE_KEY = "emp_tracking:team_area_boundaries"
+# 2026-12-10: the manager fields a locality takes from its team area
+MANAGER_FIELDS = ["field_manager", "field_manager_no", "area_manager"]
+
+
+# Date: 2026-12-10
+def push_manager_to_localities(team_area):
+	"""Copy a team area's Area Manager to all localities under it (also used by patch
+	area_manager_from_team_area). Direct update: only these three fields change, the tree stays."""
+	row = frappe.db.get_value("Area", team_area, MANAGER_FIELDS, as_dict=True)
+	if not row:
+		return 0
+	names = frappe.get_all("Area", filters={"team_area": team_area, "is_team_area": 0}, pluck="name")
+	for name in names:
+		frappe.db.set_value("Area", name, row, update_modified=False)
+	return len(names)
 
 
 # 2026-11-28: kept here (was imported from KMZ Polygon), so Area and the NOC complaint flow do not
@@ -54,6 +74,7 @@ class Area(NestedSet):
 		else:
 			self.is_group = 0
 			self.parent_area = self.team_area or None
+			self.set_manager_from_team_area()  # 2026-12-10
 		if self.boundary:
 			try:
 				ring = json.loads(self.boundary)
@@ -62,8 +83,20 @@ class Area(NestedSet):
 			if not isinstance(ring, list) or len(ring) < 3:
 				frappe.throw(frappe._("Boundary needs at least 3 corners."))
 
+	# Date: 2026-12-10
+	def set_manager_from_team_area(self):
+		"""A locality in a team area has that team area's Area Manager (Field Staff, number, login)."""
+		if not self.team_area:
+			return
+		row = frappe.db.get_value("Area", self.team_area, MANAGER_FIELDS, as_dict=True)
+		if row:
+			self.update(row)
+
 	def on_update(self):
 		super().on_update()  # NestedSet keeps the tree (lft / rgt) in order
+		# 2026-12-10: a team area's changed manager goes to every locality under it
+		if self.is_team_area and any(self.has_value_changed(f) for f in MANAGER_FIELDS):
+			push_manager_to_localities(self.name)
 
 	def on_change(self):
 		frappe.cache.delete_value(CACHE_KEY)
@@ -160,7 +193,7 @@ def team_area_of_node(node, area=None):
 	team = team or team_area_of(area)
 	staff, user = area_managers(team)
 	# 2026-11-28: the EVisions team working that area, the complaint's default team (NOC flow check)
-	crew = frappe.db.get_value("Maintenance Team", {"area": team, "team_type": "EVisions", "status": "Active"}, "name") if team else None
+	crew = frappe.db.get_value("Maintenance Team", {"area": team, "team_type": "RKBG", "status": "Active"}, "name") if team else None
 	return {"area": team, "staff": staff, "user": user, "from_node": from_node, "team": crew}
 
 

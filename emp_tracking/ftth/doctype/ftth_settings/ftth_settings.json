@@ -18,7 +18,20 @@
   "survey_diff_pct",
   "kmz_diff_pct",
   "cb_2",
-  "auto_match_kmz"
+  "auto_match_kmz",
+  "sb_new_wo_mail",
+  "new_wo_mail",
+  "mail_area_manager",
+  "mail_manager",
+  "cb_mail",
+  "mail_roles",
+  "mail_users",
+  "mail_emails",
+  "sb_road_route",
+  "road_route_provider",
+  "ors_api_key",
+  "cb_road",
+  "road_route_profile"
  ],
  "fields": [
   {
@@ -40,10 +53,11 @@
    "options": "Telegram\nEmail\nWhatsApp\nPhone\nOther"
   },
   {
-   "default": "1",
+   "default": "2",
+   "description": "How many Splicer + Assistant Splicer teams a work order can be given (1 to 4). The work order form shows this many teams.",
    "fieldname": "splicing_team_size",
    "fieldtype": "Int",
-   "label": "Splicing Team Size"
+   "label": "Splicing Teams per Work Order"
   },
   {
    "fieldname": "cb_1",
@@ -90,13 +104,88 @@
    "fieldname": "auto_match_kmz",
    "fieldtype": "Check",
    "label": "Auto-link KMZ route by End Location name"
+  },
+  {
+   "description": "After a new work order's first save the form asks whether to mail it. The people below are suggested in that dialog, where more addresses can be added or some removed. The \"Mail Work Order\" button on a work order opens the same dialog any time. FTTH Imports never mail.",
+   "fieldname": "sb_new_wo_mail",
+   "fieldtype": "Section Break",
+   "label": "New work order mail"
+  },
+  {
+   "default": "1",
+   "fieldname": "new_wo_mail",
+   "fieldtype": "Check",
+   "label": "Ask to mail a new work order after its first save"
+  },
+  {
+   "fieldname": "mail_area_manager",
+   "fieldtype": "Check",
+   "label": "Area Manager of the work order (from its GIS Node)"
+  },
+  {
+   "fieldname": "mail_manager",
+   "fieldtype": "Check",
+   "label": "Manager of the work order (from its GIS Node)"
+  },
+  {
+   "fieldname": "cb_mail",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "mail_roles",
+   "fieldtype": "Table MultiSelect",
+   "label": "Everyone with these roles",
+   "options": "FTTH Mail Role"
+  },
+  {
+   "fieldname": "mail_users",
+   "fieldtype": "Table MultiSelect",
+   "label": "These users",
+   "options": "FTTH Mail User"
+  },
+  {
+   "description": "Comma or one per line",
+   "fieldname": "mail_emails",
+   "fieldtype": "Small Text",
+   "label": "Other email addresses (always suggested)"
+  },
+  {
+   "description": "The planned route B end to A end along the roads, from OpenStreetMap. OpenStreetMap (OSRM) needs no key (public OpenStreetMap routing servers, fair use). OpenRouteService needs a free key from openrouteservice.org; without one, OSRM is used. Asked only when a work order's ends change.",
+   "fieldname": "sb_road_route",
+   "fieldtype": "Section Break",
+   "label": "Road route on the work order map"
+  },
+  {
+   "default": "OpenStreetMap (OSRM)",
+   "fieldname": "road_route_provider",
+   "fieldtype": "Select",
+   "label": "Road Route Provider",
+   "options": "OpenStreetMap (OSRM)\nOpenRouteService"
+  },
+  {
+   "depends_on": "eval:doc.road_route_provider==\"OpenRouteService\"",
+   "fieldname": "ors_api_key",
+   "fieldtype": "Password",
+   "label": "OpenRouteService API Key"
+  },
+  {
+   "fieldname": "cb_road",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "foot-walking",
+   "description": "foot-walking also uses footpaths and lanes; driving-car only roads for cars. Used by both providers.",
+   "fieldname": "road_route_profile",
+   "fieldtype": "Select",
+   "label": "Route Along",
+   "options": "foot-walking\ndriving-car\ncycling-regular"
   }
  ],
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "istable": 0,
  "links": [],
- "modified": "2026-11-24 14:40:00.000000",
+ "modified": "2026-12-10 12:01:44.643281",
  "modified_by": "Administrator",
  "module": "FTTH",
  "name": "FTTH Settings",

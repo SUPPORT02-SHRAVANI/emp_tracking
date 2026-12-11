@@ -18,6 +18,12 @@
 #   2026-11-28  Map hover settings (MAP_HOVER, map_hover, sync_hover_rows): per map point which
 #               details its hover box shows, their labels and order (NOC Map, Team Map, KMZ Map).
 #   2026-11-30  get_map_settings / save_map_settings: the same settings from a button on each map.
+#   2026-12-02  NOC Map "Side panel (clicked complaint)": which rows the panel beside the map shows,
+#               their order and labels (user: "settings ki yeh tab mein kya dikhega aur kya nahi").
+#   2026-12-02  Side panel rows in their own table "map_panel_rows", apart from the hover rows
+#               (user: "keep hover and side panel separate"); all_hover_rows / set_hover_rows.
+#   2026-12-11  Office Attendance tab: missing punch reminders ("Remind to check in at", "Remind to
+#               check out after (hours)"), sent by emp_tracking.punch_reminders every 15 minutes.
 # ---------------------------------------------------------------------------------------------
 
 import frappe
@@ -241,6 +247,15 @@ _HOVER_POINTS = {
 		("sla", "SLA", 0), ("mttr", "MTTR", 0), ("link_status", "Link status", 0),
 		("code", "Complaint code", 0), ("cut", "Unique cut", 0), ("inc", "Incident number", 0),
 		("place", "Location", 0), ("source", "Position taken from", 0)],
+	# 2026-12-02: the panel beside the NOC map when a complaint is clicked (noc_dashboard.js
+	# showComplaint); all shown by default, as before. "node_routes" is the node / fibre routes box.
+	("NOC Map", "panel", "Side panel (clicked complaint)"): [
+		("operator", "Operator", 1), ("received", "Received", 1), ("age", "Open for", 1), ("closed", "Restored", 1),
+		("mttr", "MTTR", 1), ("link_status", "Link status", 1), ("priority", "Priority", 1), ("team", "Team", 1),
+		("vendor", "Vendor", 1), ("splicer", "Splicer", 1), ("rider", "Rider", 1), ("area", "Area", 1),
+		("site", "Site", 1), ("linkid", "LINKID", 1), ("link", "Link", 1), ("code", "Complaint code", 1),
+		("cut", "Unique cut", 1), ("inc", "Airtel INC", 1), ("source", "Map position", 1),
+		("node_routes", "Node and fibre routes box", 1)],
 	("NOC Map", "route", "Fibre route"): [
 		("title", "Route name", 1), ("length", "Length", 1), ("building", "Building", 1), ("name", "Route ID", 0)],
 	("NOC Map", "building", "Building pin"): [
@@ -265,6 +280,24 @@ _HOVER_POINTS = {
 	("KMZ Map", "shape", "Shape"): [("title", "Shape name", 1), ("gis", "GIS Node", 0)],
 }
 MAP_HOVER = [(m, pk, pn, fk, fn, show) for (m, pk, pn), fields in _HOVER_POINTS.items() for fk, fn, show in fields]
+# 2026-12-02: the side panel's rows live in their own table (map_panel_rows), apart from the hover
+# rows (user: "keep hover and side panel separate"); same row type and the same rules otherwise.
+PANEL_POINT = "panel"
+
+
+def all_hover_rows(doc):
+	"""Hover and side-panel rows together (both tables), in table order."""
+	return list(doc.get("map_hover_rows") or []) + list(doc.get("map_panel_rows") or [])
+
+
+def set_hover_rows(doc, rows):
+	"""Writes rows (dicts or rows) back, the side panel's to map_panel_rows and the rest to map_hover_rows."""
+	keys = ("map_name", "point_key", "field_key", "point", "default_label", "show", "label")
+	doc.set("map_hover_rows", [])
+	doc.set("map_panel_rows", [])
+	for r in rows:
+		table = "map_panel_rows" if r.get("point_key") == PANEL_POINT else "map_hover_rows"
+		doc.append(table, {k: r.get(k) for k in keys})
 
 
 # Date: 2026-11-28
@@ -276,7 +309,7 @@ def map_hover(map_name):
 	except Exception:
 		doc = frappe._dict()
 	known = {(pk, fk) for m, pk, _pn, fk, _fn, _s in MAP_HOVER if m == map_name}
-	saved = [r for r in doc.get("map_hover_rows") or [] if r.map_name == map_name and (r.point_key, r.field_key) in known]
+	saved = [r for r in all_hover_rows(doc) if r.map_name == map_name and (r.point_key, r.field_key) in known]
 	have = {(r.point_key, r.field_key) for r in saved}
 	out = {}
 	for r in saved:
@@ -309,8 +342,9 @@ def get_map_settings(map_name):
 	has_index = map_name != "Team Map"
 	return {
 		"can_edit": bool(frappe.has_permission("EVision Settings", "write")),
+		# 2026-12-02: hover and side-panel rows come from their own tables; the dialog shows them apart
 		"hover": [{"point_key": r.point_key, "point": _(r.point), "field_key": r.field_key, "label": r.label,
-			"default_label": _(r.default_label), "show": cint(r.show)} for r in doc.map_hover_rows if r.map_name == map_name],
+			"default_label": _(r.default_label), "show": cint(r.show)} for r in all_hover_rows(doc) if r.map_name == map_name],
 		"has_index": has_index,
 		"index": [{"row_key": r.row_key, "label": r.label, "default_label": _(r.default_label), "colour": r.colour or "",
 			"default_colour": r.default_colour or "", "show": cint(r.show)} for r in doc.map_index_rows if r.map_name == map_name]
@@ -333,7 +367,7 @@ def save_map_settings(map_name, hover=None, index=None, position=None, start=Non
 	doc.sync_hover_rows()
 	doc.sync_index_rows()
 
-	mine = {(r.point_key, r.field_key): r for r in doc.map_hover_rows if r.map_name == map_name}
+	mine = {(r.point_key, r.field_key): r for r in all_hover_rows(doc) if r.map_name == map_name}
 	ordered = []
 	for h in hover:
 		r = mine.pop((h.get("point_key"), h.get("field_key")), None)
@@ -341,11 +375,8 @@ def save_map_settings(map_name, hover=None, index=None, position=None, start=Non
 			r.show, r.label = cint(h.get("show")), (h.get("label") or "").strip() or r.default_label
 			ordered.append(r)
 	ordered += list(mine.values())  # rows the dialog did not send keep their place at the end
-	rows = [r for r in doc.map_hover_rows if r.map_name != map_name] + ordered
-	doc.set("map_hover_rows", [])
-	for r in rows:
-		doc.append("map_hover_rows", {k: r.get(k) for k in ("map_name", "point_key", "field_key", "point", "default_label",
-			"show", "label")})
+	# 2026-12-02: written back to two tables (hover / side panel)
+	set_hover_rows(doc, [r for r in all_hover_rows(doc) if r.map_name != map_name] + ordered)
 
 	if map_name != "Team Map":
 		given = {i.get("row_key"): i for i in index}
@@ -389,7 +420,8 @@ class EVisionSettings(Document):
 		label; missing ones are added after the last row of their point; an empty label goes back
 		to the default."""
 		info = {(m, pk, fk): (pn, fn, show) for m, pk, pn, fk, fn, show in MAP_HOVER}
-		rows = [r for r in self.get("map_hover_rows") or [] if (r.map_name, r.point_key, r.field_key) in info]
+		# 2026-12-02: rows of both tables; side-panel rows end up in map_panel_rows (set_hover_rows)
+		rows = [r for r in all_hover_rows(self) if (r.map_name, r.point_key, r.field_key) in info]
 		have = {(r.map_name, r.point_key, r.field_key) for r in rows}
 		for m, pk, pn, fk, fn, show in MAP_HOVER:
 			if (m, pk, fk) in have:
@@ -397,11 +429,12 @@ class EVisionSettings(Document):
 			new = frappe._dict(map_name=m, point_key=pk, field_key=fk, show=show, label=fn)
 			last = max((i for i, r in enumerate(rows) if (r.map_name, r.point_key) == (m, pk)), default=len(rows) - 1)
 			rows.insert(last + 1, new)
-		self.set("map_hover_rows", [])
+		out = []
 		for r in rows:
 			pn, fn, _show = info[(r.map_name, r.point_key, r.field_key)]
-			self.append("map_hover_rows", {"map_name": r.map_name, "point_key": r.point_key, "field_key": r.field_key,
+			out.append({"map_name": r.map_name, "point_key": r.point_key, "field_key": r.field_key,
 				"point": pn, "default_label": fn, "show": cint(r.show), "label": (r.label or "").strip() or fn})
+		set_hover_rows(self, out)
 
 	# Date: 2026-11-28
 	def sync_formulas(self):
@@ -433,6 +466,9 @@ class EVisionSettings(Document):
 			frappe.throw(_("Office full day must be between 1 and 16 hours."))
 		if cint(self.office_grace_minutes) >= full * 60 / 2:
 			frappe.throw(_("Grace must be less than half the full day."))
+		# 2026-12-11: check-out reminder hours (0 / empty = off)
+		if not 0 <= flt(self.checkout_reminder_hours) <= 24:
+			frappe.throw(_("Remind to check out after (hours) must be between 0 and 24."))
 
 	def on_update(self):
 		self.apply_office_shift()

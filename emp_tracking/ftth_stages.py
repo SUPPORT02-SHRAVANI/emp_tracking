@@ -12,7 +12,7 @@
 #         Area Manager stages  -> the work order's Area Manager (Login), else role Area Manager
 #         Project Head stages  -> role Project Head
 #         Fiber Work           -> the Fiber Team's contact number + role Fiber Team
-#         Splicing             -> the splicers' / riders' contact numbers + role Splicing Team
+#         Splicing             -> the splicers' / assistant splicers' contact numbers + role Splicing Team
 #         Billing              -> roles Accounts User / Accounts Manager
 #         Closed / Cancelled   -> WhatsApp to the Project Heads only
 #       Rows saved by an FTTH Import are skipped, so a monthly sheet does not send hundreds of
@@ -35,6 +35,22 @@
 #   2026-10-31  Field levels per role (FIELD_LEVELS / LEVEL_WRITERS, apply_field_levels): each
 #               role edits only its own part of a work order, as New Project's tabs did; all
 #               parts stay readable. Project Head and FTTH Manager / FTTH User edit everything.
+#   2026-12-02  Company Engineer / Area Manager (+ numbers) editable on level 1 (Project Head).
+#   2026-12-02  Project Head may create / edit IBD Teams (missing vendor from Extract & Fill).
+#   2026-12-02  Area Manager level: + Distance Issue, A / B End Permission Received.
+#   2026-12-02  A / B End Lat, Long and KMZ Pins moved to the Area Manager level (Project Head
+#               keeps editing them: it writes every level).
+#   2026-12-02  A End Photo / B End Photo on the Area Manager level.
+#   2026-12-02  Fiber Work notification goes to the assigned Fiber Team's Team Login when set.
+#   2026-12-02  Fiber Team / Splicing Team land on the work order list after login
+#               (set_work_order_home_pages; was "No permission for Page").
+#   2026-12-04  Manager (Login) on level 1 (Project Head), like Area Manager (Login).
+#   2026-12-04  Splicing teams 3 / 4 (Splicer + Assistant Splicer) on the Area Manager level and in
+#               the Splicing WhatsApp numbers.
+#   2026-12-10  Save first, then send: the bell / WhatsApp go out only once the work order is sent
+#               (stage_sent, the form's "Send to ..." button). (The new work order mail is no longer
+#               sent from here: the form asks after the first save, see ftth_mail.py.)
+#   2026-12-10  HOTO Distance (hoto_distance) on the Project Head level with the other HOTO fields.
 # ---------------------------------------------------------------------------------------------
 
 import frappe
@@ -78,17 +94,28 @@ FIELD_LEVELS = {
 	1: (  # Project Head: the work order, locations, final details, AT & HOTO
 		"wo_message", "extract_data", "wo_number", "unique_id", "wo_received_date", "communication_mode",
 		"ibd_team", "hp", "city", "evisions_link_id", "ftth_link", "gis", "area_manager_user",
-		"end_location", "end_lat_long", "end_point", "b_end", "b_end_lat_long", "b_end_point",
+		"manager_user",  # 2026-12-04: Manager (Login), like Area Manager (Login)
+		# 2026-12-02: editable now (were read-only copies from the GIS Node), user's request
+		"company_engineer", "company_engineer_no", "area_manager", "area_manager_no",
+		"end_location", "b_end",
 		"planning_distance", "final_distance", "distance_shared", "kmz_file", "kmz_done", "kmz_route",
 		"mail_to_planning_date", "approval_date", "approval_snap", "approval_kmz", "approved_length",
 		"required_length", "deviation_reason", "rsu", "pincode", "nearest_odf", "feeder_type",
 		"work_completed_date", "ho_date", "rfs_date", "at_status", "at_paper_status", "hoto_no",
 		"hoto_date", "hoto_signature_status", "billing_year", "billing_section_name",
+		"hoto_distance",  # 2026-12-10: HOTO Distance (m) on the Billing tab, with the other HOTO details
 	),
 	2: (  # Area Manager: site status, survey, B End issue, team and splicer assignment
 		"site_status", "issue_type", "rework_required_date", "issue_detail", "next_action",
 		"survey_distance", "b_end_issue", "new_b_end", "fiber_team",
+		# 2026-12-02: Distance Issue (split from B End Issue) and the A / B End permission ticks
+		"distance_issue", "a_end_permission", "b_end_permission",
+		"a_end_photo", "b_end_photo",  # 2026-12-02: survey photo of each end (user's request)
+		# 2026-12-02: the survey's coordinates and KMZ pins (were Project Head only, so an Area
+		# Manager could neither see the empty fields nor fill them; user's screenshot)
+		"end_lat_long", "end_point", "b_end_lat_long", "b_end_point",
 		"splicer", "assistant_splicer", "rider_1", "splicer_2", "rider_2",
+		"splicer_3", "rider_3", "splicer_4", "rider_4",  # 2026-12-04: teams 3 and 4
 	),
 	3: (  # Fiber Team: fiber details and proof photos
 		"fiber_type", "fiber_id", "fiber_reading_a", "fiber_reading_b", "route_video_done",
@@ -130,7 +157,12 @@ def on_update(doc, method=None):
 	if doc.get("hoto_date") and str(doc.hoto_date) != str(before.get("hoto_date") if before else None):
 		make_network_link(doc)
 	previous = before.stage if before else None
-	if not doc.get("stage") or previous == doc.stage:
+	# 2026-12-10: nobody is told while the work order is unsent (new, not yet sent). The first Send
+	# tells the current stage's people even when the stage itself did not change.
+	if not doc.get("stage") or not doc.get("stage_sent"):
+		return
+	first_send = bool(before) and not before.get("stage_sent")
+	if previous == doc.stage and not first_send:
 		return
 	users = [u for u in stage_users(doc) if u != frappe.session.user]
 	if users:
@@ -158,7 +190,13 @@ def stage_users(doc):
 	if doc.stage in PROJECT_HEAD_STAGES:
 		return users_with_role("Project Head")
 	if doc.stage == FIBER_WORK:
-		return users_with_role("Fiber Team")
+		# 2026-12-02: the assigned team's own login when it has one, else the Fiber Team users that
+		# are not another team's login (those only follow their own team's work orders)
+		login = frappe.db.get_value("Fiber Team", doc.fiber_team, "team_login") if doc.get("fiber_team") else None
+		if login:
+			return [login]
+		team_logins = set(frappe.get_all("Fiber Team", filters={"team_login": ["is", "set"]}, pluck="team_login"))
+		return [u for u in users_with_role("Fiber Team") if u not in team_logins]
 	if doc.stage == SPLICING:
 		return users_with_role("Splicing Team")
 	if doc.stage == BILLING:
@@ -174,7 +212,9 @@ def stage_mobiles(doc):
 	if doc.stage == FIBER_WORK and doc.get("fiber_team"):
 		numbers.append(frappe.db.get_value("Fiber Team", doc.fiber_team, "contact_no"))
 	if doc.stage == SPLICING:
-		for field in ("splicer", "assistant_splicer", "splicer_2", "rider_1", "rider_2"):
+		# 2026-12-04: + teams 3 and 4
+		for field in ("splicer", "assistant_splicer", "splicer_2", "rider_1", "rider_2", "splicer_3",
+					  "rider_3", "splicer_4", "rider_4"):
 			if doc.get(field):
 				numbers.append(frappe.db.get_value("Field Staff", doc.get(field), "contact_no"))
 	if doc.stage in AREA_MANAGER_STAGES and doc.get("area_manager_no") and not doc.get("area_manager_user"):
@@ -237,7 +277,7 @@ def make_network_link(doc):
 	area = find_area(doc.get("area"))
 	missing = []
 	if not link_id:
-		missing.append(_("Evisions Link ID"))
+		missing.append(_("RKBG Link ID"))
 	if not area:
 		missing.append(_("Area (must match an Area record)"))
 	if not doc.get("end_location"):
@@ -264,7 +304,7 @@ def make_network_link(doc):
 		"area": area,
 		"latitude": doc.get("latitude") or None,
 		"longitude": doc.get("longitude") or None,
-		"maintenance_responsibility": "EVisions",
+		"maintenance_responsibility": "RKBG",
 		"maintenance_team": team,
 		"operator_link_id": doc.get("unique_id"),
 		"gis_node_id": doc.get("gis"),
@@ -329,6 +369,9 @@ def grant_permissions():
 	for doctype in LINKED_DOCTYPES:
 		for role in ("Project Head", "Area Manager", "Fiber Team", "Splicing Team"):
 			_grant(doctype, role, ("select", "read"))
+	# 2026-12-02: Project Head may add a vendor missing from the master straight from the work
+	# order's Extract & Fill ("create it?" prompt, user's request)
+	_grant("IBD Team", "Project Head", ("select", "read", "create", "write"))
 
 
 # Date: 2026-10-29
@@ -380,13 +423,30 @@ def apply_field_levels():
 	frappe.clear_cache(doctype=WORK_ORDER)
 
 
+# Date: 2026-12-02
+# Home page after login for the roles that only work on work orders. Without one, Frappe opened the
+# app's first menu page (Workforce Dashboards), which they may not open: "No permission for Page"
+# (user's report for fiberteam@demo.local). Only set when the role has no home page of its own.
+WORK_ORDER_HOME = "desk/ftth-work-order"
+WORK_ORDER_HOME_ROLES = ("Fiber Team", "Splicing Team")
+
+
+def set_work_order_home_pages():
+	for role in WORK_ORDER_HOME_ROLES:
+		if frappe.db.exists("Role", role) and not frappe.db.get_value("Role", role, "home_page"):
+			frappe.db.set_value("Role", role, "home_page", WORK_ORDER_HOME)
+	frappe.cache.delete_key("home_page")
+
+
 # Date: 2026-10-29
 def after_migrate():
 	"""hooks.py after_migrate: grant_permissions(), never failing the deploy (errors go to the Error Log).
-	2026-10-31: also make_custom_fields() (Network Link field) and apply_field_levels()."""
+	2026-10-31: also make_custom_fields() (Network Link field) and apply_field_levels().
+	2026-12-02: also set_work_order_home_pages()."""
 	try:
 		make_custom_fields()
 		grant_permissions()
 		apply_field_levels()
+		set_work_order_home_pages()
 	except Exception:
 		frappe.log_error(title="emp_tracking: FTTH Work Order permissions after migrate failed")

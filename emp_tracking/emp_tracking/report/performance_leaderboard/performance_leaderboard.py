@@ -20,6 +20,7 @@
 #               scored like the company's monthly sheets (see call_leaderboard).
 #   2026-10-31  New Project source removed: New Project was merged into FTTH Work Order and the
 #               doctype deleted (patches/remove_new_project.py).
+#   2026-12-04  FTTH jobs also credit splicing teams 3 and 4 (FTTH_STAFF_FIELDS).
 # ---------------------------------------------------------------------------------------------
 
 import frappe
@@ -57,7 +58,9 @@ SOURCES = {
 }
 
 # Everyone on an FTTH job; the same person in two roles is credited once
-FTTH_STAFF_FIELDS = ("splicer", "assistant_splicer", "splicer_2", "rider_1", "rider_2")
+# 2026-12-04: + splicing teams 3 and 4
+FTTH_STAFF_FIELDS = ("splicer", "assistant_splicer", "splicer_2", "rider_1", "rider_2", "splicer_3", "rider_3",
+					 "splicer_4", "rider_4")
 FTTH_FIELDS = [
 	"name", "rfs_date", "days_to_rfs", "hp", "eff_final_distance", "splicing_snaps_done", "rework_required_date",
 	"fiber_team", "ibd_team", "area", "area_manager", "gis", *FTTH_STAFF_FIELDS,

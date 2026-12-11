@@ -1,5 +1,9 @@
 # Copyright (c) 2026, Softworld and contributors
 # For license information, please see license.txt
+#
+# Change log
+#   2026-12-02  Search fields point_name, gis, latitude, longitude (kmz_point.json): pin dropdowns
+#               (End / B End KMZ Pin) show the pin's GIS and Lat, Long under its name.
 
 from frappe.model.document import Document
 

@@ -76,8 +76,8 @@
    "fieldname": "is_team_area",
    "fieldtype": "Check",
    "in_standard_filter": 1,
-   "label": "EVision Team Area",
-   "description": "One of the six EVision team areas (Area 1-6). GIS Nodes and Network Links inside its boundary are filed under it."
+   "label": "RKBG Team Area",
+   "description": "One of the six RKBG team areas (Area 1-6). GIS Nodes and Network Links inside its boundary are filed under it."
   },
   {
    "fieldname": "team_area",
@@ -87,7 +87,7 @@
    "depends_on": "eval:!doc.is_team_area",
    "in_list_view": 1,
    "in_standard_filter": 1,
-   "description": "The EVision team area (Area 1-6) this locality belongs to; complaints in this locality get its Area Manager."
+   "description": "The RKBG team area (Area 1-6) this locality belongs to; complaints in this locality get its Area Manager."
   },
   {
    "fieldname": "field_manager",
@@ -164,7 +164,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-11-28 23:55:00.000000",
+ "modified": "2026-12-02 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Emp Tracking",
  "name": "Area",

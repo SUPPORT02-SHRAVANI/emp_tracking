@@ -48,6 +48,8 @@
 #               EVision cut share one Unique Cut; user's request).
 #   2026-11-30  get_unique_cuts(txt): typing searches every existing cut; get_cut_complaints(): the
 #               complaints of one cut, shown under the field.
+#   2026-11-30  field_job_action(): the 2nd Rider / 2nd Splicer may accept or reject too (they get the
+#               phone notification, emp_tracking/complaint_push.py).
 # ---------------------------------------------------------------------------------------------
 
 import frappe
@@ -117,7 +119,7 @@ class ComplaintInformation(Document):
 		if self.maintenance_team or self.mapped_vendor or not self.team_area:
 			return
 		self.maintenance_team = frappe.db.get_value("Maintenance Team",
-			{"area": self.team_area, "team_type": "EVisions", "status": "Active"}, "name")
+			{"area": self.team_area, "team_type": "RKBG", "status": "Active"}, "name")
 
 	# Date: 2026-11-26
 	def clear_people_for_vendor(self):
@@ -423,7 +425,8 @@ def field_job_action(complaint, employee, action, reason=None):
 
 	doc = frappe.get_doc("Complaint Information", complaint)
 	doc.check_permission("read")
-	if employee not in (doc.rider, doc.splicer):
+	# 2026-11-30: the 2nd Rider / 2nd Splicer are notified too (complaint_push.py), so they may answer
+	if employee not in (doc.rider, doc.splicer, doc.second_rider, doc.second_splicer):
 		frappe.throw(_("{0} is not the Rider or Splicer on {1}").format(employee, complaint), frappe.PermissionError)
 	if doc.workflow_state != AWAITING_ACCEPTANCE:
 		frappe.throw(_("{0} is no longer waiting for acceptance (now: {1})").format(complaint, doc.workflow_state))
@@ -444,7 +447,7 @@ def field_job_action(complaint, employee, action, reason=None):
 	finally:
 		frappe.set_user(session_user)
 
-	role = _("Splicer") if employee == doc.splicer else _("Rider")
+	role = _("Splicer") if employee in (doc.splicer, doc.second_splicer) else _("Rider")
 	note = _("{0} from the mobile app by {1} ({2})").format(action, employee, role)
 	doc.add_comment("Info", note + (f": {reason}" if reason else ""))
 	return {"workflow_state": doc.workflow_state, "assignment_status": doc.assignment_status}

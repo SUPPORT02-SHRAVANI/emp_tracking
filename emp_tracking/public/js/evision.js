@@ -34,6 +34,7 @@
 //               footers hidden with the table (user: "fix summary ka dashboard").
 //   2026-11-28  map_hover() / bind_hover(): map hover boxes from EVision Settings > Maps > Map hover.
 //   2026-11-28  stepper(): removes its earlier copy first (two status bars after saving a new complaint).
+//   2026-12-02  map_settings(): the NOC map side panel rows under their own heading, apart from hover.
 //   2026-11-30  map_settings_button() / map_settings(): ⚙ on each map (top right) for its hover and index settings.
 //   2026-11-26  noc_report_onload() / noc_report_after_render(): "Full screen" button and a
 //               full-height table on the NOC reports.
@@ -42,6 +43,15 @@
 //   2026-11-02  New look chosen by the user: header above a step card with a "Waiting on you" /
 //               "Now with" status bar (replaces the "Current stage / Step N of M" head);
 //               opts.after and notice_html() for warnings / actions; hero figure tiles dropped.
+//   2026-12-03  noc_fit_columns(): NOC report columns widen to their longest value (and heading), so
+//               no cell ends in "..."; tile labels / values wrap (user: "pura dikhna chahiye").
+//   2026-12-03  noc_stripe_rows(): NOC report rows in two alternating light colours, like NOC Summary
+//               (user: "add same in reports too").
+//   2026-12-03  "↗ Open in new tab" button on every NOC report: the same report with the current
+//               filters in a new browser tab (noc_report_new_tab).
+//   2026-12-03  The new tab opens on the summary table, not the dashboard (user: "summary report khulna
+//               chahiye na ki dashboard"): ev_summary=1 in the URL shows the table and hides the tiles /
+//               chart until "Hide summary" is clicked.
 // ---------------------------------------------------------------------------------------------
 
 frappe.provide("evision");
@@ -466,6 +476,11 @@ evision.map_settings = async function (map_name, on_saved) {
 		<input type="checkbox" ${i.show ? "checked" : ""}>
 		<input type="text" class="form-control input-xs" value="${esc(i.label)}" placeholder="${esc(i.default_label)}">
 		${i.colour || i.default_colour ? `<input type="color" value="${esc(i.colour || i.default_colour)}" title="${__("Colour")}">` : `<span></span>`}</div>`;
+	// 2026-12-02: the side panel ("panel" point) is shown under its own heading, apart from hover
+	const hover_points = points.filter((p) => p.key !== "panel");
+	const panel_points = points.filter((p) => p.key === "panel");
+	const point_block = (p, open) => `<details ${open ? "open" : ""}><summary>${esc(p.name)} <small class="text-muted">· ${__("{0} shown", [p.rows.filter((r) => r.show).length])}</small></summary>
+		<div class="body" data-point="${esc(p.key)}">${p.rows.map(hrow).join("")}</div></details>`;
 	const select = (name, value, opts) => `<select class="form-control input-xs" data-s="${name}">${opts.map((o) =>
 		`<option value="${esc(o)}" ${o === value ? "selected" : ""}>${esc(__(o))}</option>`).join("")}</select>`;
 	const html = `<style>
@@ -478,8 +493,10 @@ evision.map_settings = async function (map_name, on_saved) {
 		</style><div class="evms">
 		<h6>${__("What a point shows on hover")}</h6>
 		<div class="hint">${__("Tick the details to show. The first ticked one is the bold heading. ↑ ↓ change the order; an empty label goes back to the field name.")}</div>
-		${points.map((p, n) => `<details ${n === 0 ? "open" : ""}><summary>${esc(p.name)} <small class="text-muted">· ${__("{0} shown", [p.rows.filter((r) => r.show).length])}</small></summary>
-			<div class="body" data-point="${esc(p.key)}">${p.rows.map(hrow).join("")}</div></details>`).join("")}
+		${hover_points.map((p, n) => point_block(p, n === 0)).join("")}
+		${panel_points.length ? `<h6>${__("Side panel (when a complaint is clicked)")}</h6>
+			<div class="hint">${__("Tick the rows the panel beside the map shows. ↑ ↓ change the order; an empty label goes back to the field name.")}</div>
+			${panel_points.map((p) => point_block(p, true)).join("")}` : ""}
 		${s.has_index ? `<h6>${__("Map index (legend)")}</h6>
 			<div class="row2"><label>${__("Position")}${select("position", s.position, ["Bottom right", "Bottom left", "Top right", "Top left", "Hidden"])}</label>
 			<label>${__("Starts")}${select("start", s.start, ["Open", "Folded"])}</label></div>
@@ -527,6 +544,9 @@ evision.map_settings = async function (map_name, on_saved) {
 
 evision.noc_table_shown = {};
 evision.noc_reports = new Set();
+// 2026-12-03: the URL as the page was opened; the report page later rewrites the query string with
+// its filters, which drops ev_summary (see noc_report_new_tab)
+evision.__boot_params = new URLSearchParams(window.location.search);
 
 evision.noc_apply_table = function (report) {
 	if (!report || !report.$report) return;
@@ -547,9 +567,16 @@ evision.noc_apply_table = function (report) {
 				height: auto !important; min-height: 84px; justify-content: flex-start !important;
 				border: 1px solid var(--border-color); border-radius: 12px; background: var(--card-bg, var(--fg-color)); }
 			.ev-noc-report .report-summary .summary-label { display: block; flex-shrink: 0; height: auto; font-size: var(--text-sm);
-				color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+				color: var(--text-muted); white-space: normal; overflow-wrap: anywhere; }
 			.ev-noc-report .report-summary .summary-value { margin-top: 6px; font-size: 22px; font-weight: 600; line-height: 1.2;
-				white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+				white-space: normal; overflow-wrap: anywhere; }
+			/* 2026-12-03: alternating rows (white / light blue, as on NOC Summary); ev-alt from noc_stripe_rows() */
+			.ev-noc-report .dt-scrollable .dt-row.ev-alt .dt-cell { background-color: #f1f6fe; }
+			[data-theme="dark"] .ev-noc-report .dt-scrollable .dt-row.ev-alt .dt-cell { background-color: color-mix(in srgb, var(--fg-color) 94%, #ffffff); }
+			.ev-noc-report .dt-scrollable .dt-row:hover .dt-cell { background-color: #e3edfc; }
+			[data-theme="dark"] .ev-noc-report .dt-scrollable .dt-row:hover .dt-cell { background-color: color-mix(in srgb, var(--fg-color) 88%, #ffffff); }
+			/* 2026-12-03: opened from "Open in new tab": only the summary table */
+			.ev-noc-report.ev-noc-summary-only .report-summary, .ev-noc-report.ev-noc-summary-only .chart-wrapper { display: none !important; }
 			.ev-noc-report .chart-wrapper { border: 1px solid var(--border-color); border-radius: 12px; padding: 12px 8px 4px;
 				margin: 0 15px 16px; background: var(--card-bg, var(--fg-color)); }
 		</style>`).appendTo("head");
@@ -562,9 +589,32 @@ evision.noc_apply_table = function (report) {
 	}
 };
 
+// Date: 2026-12-03
+// Opens the report in a new browser tab with its current filter values in the URL; Frappe's router
+// turns the query string into route_options there, which set the report's filters.
+evision.noc_report_new_tab = function (report) {
+	var values = (report.get_filter_values && report.get_filter_values()) || {};
+	var q = new URLSearchParams();
+	Object.keys(values).forEach(function (k) {
+		var v = values[k];
+		if (v === undefined || v === null || v === "") return;
+		q.set(k, Array.isArray(v) ? JSON.stringify(v) : v);
+	});
+	q.set("ev_summary", 1);  // 2026-12-03: open on the summary table (read in noc_report_onload)
+	var qs = q.toString();
+	window.open("/app/query-report/" + encodeURIComponent(report.report_name) + (qs ? "?" + qs : ""), "_blank", "noopener");
+};
+
 evision.noc_report_onload = function (report) {
 	evision.noc_reports.add(report.report_name);
+	// 2026-12-03: opened by "Open in new tab": the summary table only (once, for the first report)
+	if (evision.__boot_params.get("ev_summary") === "1" && !evision.__ev_summary_used) {
+		evision.__ev_summary_used = true;
+		evision.noc_table_shown[report.report_name] = true;
+		report.page.wrapper.addClass("ev-noc-summary-only");
+	}
 	report.__ev_table_btn = report.page.add_inner_button(__("See summary"), () => {
+		report.page.wrapper.removeClass("ev-noc-summary-only");  // the dashboard comes back with the button
 		evision.noc_table_shown[report.report_name] = !evision.noc_table_shown[report.report_name];
 		evision.noc_apply_table(report);
 		if (evision.noc_table_shown[report.report_name]) {
@@ -573,6 +623,8 @@ evision.noc_report_onload = function (report) {
 			setTimeout(() => report.$report[0].scrollIntoView({ behavior: "smooth", block: "start" }), 50);
 		}
 	});
+	// 2026-12-03: the same report, with its current filters, in a new browser tab
+	report.page.add_inner_button("↗ " + __("Open in new tab"), () => evision.noc_report_new_tab(report));
 	report.page.add_inner_button(__("Full screen"), () => {
 		var el = report.page.wrapper[0];
 		if (document.fullscreenElement) document.exitFullscreen();
@@ -586,16 +638,98 @@ evision.noc_report_onload = function (report) {
 			var qr = frappe.query_report;
 			if (qr && qr.$report && !evision.noc_reports.has(qr.report_name)) {
 				qr.$report.removeClass("ev-noc-hidden");
-				qr.page.wrapper.removeClass("ev-noc-report ev-noc-table-hidden");
+				qr.page.wrapper.removeClass("ev-noc-report ev-noc-table-hidden ev-noc-summary-only");
 			}
 		}, 300));
 	}
+};
+
+// Date: 2026-12-03
+// Frappe's report table cuts any text wider than its column with "..." (frappe-datatable CSS). Each
+// column is widened to its longest cell (as the report shows it, after the formatter) and its
+// heading, the way the table's own double-click on a column edge does, so everything shows in full.
+// Columns are only made wider, never narrower; the user can still drag them.
+evision.noc_fit_columns = function (datatable) {
+	var dm = datatable && datatable.datamanager, cm = datatable && datatable.columnmanager;
+	if (!dm || !cm || !datatable.cellmanager || !datatable.bodyScrollable) return;
+	var sample = datatable.bodyScrollable.querySelector(".dt-cell__content");
+	if (!sample) return;
+	var css = getComputedStyle(sample);
+	var ctx = (evision.__fit_canvas = evision.__fit_canvas || document.createElement("canvas")).getContext("2d");
+	var measure = function (text, bold) {
+		ctx.font = (bold ? "600 " : "") + css.fontSize + " " + css.fontFamily;
+		return ctx.measureText(text).width;
+	};
+	var pad = ["paddingLeft", "paddingRight", "borderLeftWidth", "borderRightWidth"].reduce((s, k) => s + (parseFloat(css[k]) || 0), 0);
+	var rows = dm.getRows() || [];
+	var div = document.createElement("div");
+	var changed = false;
+	dm.getColumns().forEach(function (col) {
+		if (!col || String(col.id || "").startsWith("_")) return;  // row number / checkbox columns
+		// the longest few raw values, shown through the cell formatter (colours, chips, dates)
+		var cells = rows.map((r) => r[col.colIndex]).filter((c) => c && c.content != null && c.content !== "")
+			.sort((a, b) => String(b.content).length - String(a.content).length).slice(0, 5);
+		var widest = measure(String(col.content || col.name || ""), true) + 34;  // heading + sort / menu icon
+		cells.forEach(function (cell) {
+			div.innerHTML = datatable.cellmanager.getCellHTML(cell);
+			var c = div.querySelector(".dt-cell__content");
+			var text = (c ? c.textContent : String(cell.content)).trim();
+			// tree reports: the first column also holds the indent and the fold arrow
+			var meta = (rows[cell.rowIndex] || {}).meta || {};
+			var tree = col.colIndex === 1 || col.colIndex === datatable.options.treeColumnIndex ? 28 + (meta.indent || 0) * 20 : 0;
+			widest = Math.max(widest, measure(text) + tree);
+		});
+		var want = Math.ceil(widest + pad + 8);
+		if (want > (col.width || 0)) {
+			dm.updateColumn(col.colIndex, { width: want });
+			cm.setColumnHeaderWidth(col.colIndex);
+			cm.setColumnWidth(col.colIndex);
+			changed = true;
+		}
+	});
+	if (changed && datatable.style) {
+		datatable.style.refreshStickyColumns && datatable.style.refreshStickyColumns();
+		datatable.style.setBodyStyle && datatable.style.setBodyStyle();
+	}
+};
+
+// Date: 2026-12-03
+// Every other row of a NOC report gets the class "ev-alt" (light blue, CSS in noc_apply_table).
+// frappe-datatable draws only the rows on screen (HyperList) and redraws them while scrolling, and a
+// folded tree hides rows, so CSS :nth-child would flicker and drift. Instead each row's place in
+// the rows being shown (sorted / filtered / folded order) is noted whenever the table renders them
+// (bodyRenderer.renderRows), and the row's HTML (rowmanager.getRowHTML) gets the class from it.
+evision.noc_stripe_rows = function (datatable) {
+	var br = datatable && datatable.bodyRenderer, rm = datatable && datatable.rowmanager, dm = datatable && datatable.datamanager;
+	if (!br || !rm || !dm || typeof br.renderRows !== "function" || typeof rm.getRowHTML !== "function") return;
+	if (!datatable.__ev_striped) {
+		datatable.__ev_striped = true;
+		var render_rows = br.renderRows;
+		br.renderRows = function (rows) {
+			var shown = new Set((rows || []).map((r) => r.meta && r.meta.rowIndex));
+			var order = (dm.rowViewOrder || []).filter((i) => shown.has(i));
+			br.__ev_place = new Map(order.map((rowIndex, place) => [rowIndex, place]));
+			return render_rows.apply(this, arguments);
+		};
+		var row_html = rm.getRowHTML;
+		rm.getRowHTML = function (row, props) {
+			var html = row_html.apply(this, arguments);
+			var place = props && !props.isHeader && !props.isFilter && br.__ev_place ? br.__ev_place.get(props.rowIndex) : undefined;
+			return place % 2 === 1 ? html.replace('class="dt-row ', 'class="dt-row ev-alt ') : html;
+		};
+	}
+	// the rows already on screen were drawn before the wrap: draw the same rows once more
+	if (br.visibleRows && br.visibleRows.length) br.renderRows(br.visibleRows);
 };
 
 evision.noc_report_after_render = function (datatable) {
 	if (datatable && datatable.bodyScrollable) {
 		datatable.bodyScrollable.style.height = "calc(100vh - 150px)";
 	}
+	// 2026-12-03: no "..." in the table (any failure leaves Frappe's widths as they were)
+	try { evision.noc_fit_columns(datatable); } catch (e) { console.warn("noc_fit_columns", e); }
+	// 2026-12-03: alternating row colours (a failure leaves the plain table)
+	try { evision.noc_stripe_rows(datatable); } catch (e) { console.warn("noc_stripe_rows", e); }
 	evision.noc_apply_table(frappe.query_report);
 	// Frappe's report page replaces a chart's axisOptions with its own (query_report.js
 	// get_chart_options), so the report's own ones (xIsSeries: show every n-th date label instead

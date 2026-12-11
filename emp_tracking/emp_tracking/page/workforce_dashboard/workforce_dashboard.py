@@ -234,7 +234,7 @@ def custom_fields_ready():
 def dataset_for(dashboard, filters):
 	check_dashboard(dashboard, roles_of())
 	if not custom_fields_ready():
-		frappe.throw(_("EVision Dashboards are not installed yet. Run the setup described in the README first."))
+		frappe.throw(_("RKBG Dashboards are not installed yet. Run the setup described in the README first."))
 
 	f = frappe._dict(frappe.parse_json(filters) if isinstance(filters, str) else (filters or {}))
 	if dashboard == "employee":
@@ -463,7 +463,7 @@ def take_action(doctype: str, name: str, action: str, value: str | None = None):
 		doc.submit()
 		message = _("Regularization approved and attendance marked")
 
-	note = _("{0} by {1} from EVision Dashboard").format(message, by)
+	note = _("{0} by {1} from RKBG Dashboard").format(message, by)
 	if value and action == "reject":
 		note += ": " + frappe.utils.escape_html(value)
 	doc.add_comment("Comment", note)
@@ -548,7 +548,7 @@ def export_excel(dashboard: str, filters: str | dict | None = None, key: str | N
 	wb = xlsxwriter.Workbook(buf, {"constant_memory": True, "default_date_format": "dd-mm-yyyy hh:mm"})
 	used = set()
 	header = [
-		[_("EVision Dashboard"), _(DASHBOARDS[dashboard]["label"])],
+		[_("RKBG Dashboard"), _(DASHBOARDS[dashboard]["label"])],
 		[_("Period"), f"{ds.period}: {frappe.format(ds.start, 'Date')} - {frappe.format(ds.end, 'Date')}"],
 		[_("Generated"), f"{frappe.format(now_datetime(), 'Datetime')} by {get_fullname()}"],
 		[],

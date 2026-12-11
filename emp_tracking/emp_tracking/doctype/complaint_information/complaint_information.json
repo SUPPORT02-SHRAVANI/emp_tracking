@@ -197,7 +197,7 @@
    "label": "Team Area",
    "read_only": 1,
    "in_standard_filter": 1,
-   "description": "EVision team area (Area 1-6): the node's, else the locality's. Shown in the list's Area column."
+   "description": "RKBG team area (Area 1-6): the node's, else the locality's. Shown in the list's Area column."
   },
   {
    "fetch_from": "linkid.location",
@@ -420,7 +420,7 @@
    "fieldname": "rfo",
    "fieldtype": "Select",
    "label": "Reason for Outage (RFO)",
-   "options": "\nOwn Fiber Issue\nCompany Fiber Issue\nNot Belongs to EVisions\nNA",
+   "options": "\nOwn Fiber Issue\nCompany Fiber Issue\nNot Belongs to RKBG\nNA",
    "in_standard_filter": 1,
    "mandatory_depends_on": "eval:doc.workflow_state=='Closed'"
   },
@@ -428,7 +428,7 @@
    "fieldname": "rfo_type",
    "fieldtype": "Select",
    "label": "RFO Type",
-   "options": "\nPMC MSEB ACTIVITY\nPMC TREE CUTTING ACTIVITY\nPMC POLE REMOVAL ACTIVITY\nPMC ACTIVITY\nFIBER BURN\nFIBER BEND\nMETRO WORK\nCLOSURE DISTURBED\nODF ISSUE\nLOW RX/ DEGRADE\nSINGLE CORE ISSUE\nHOARDING REMOVAL ACTIVITY\nINTENTIONAL CUT\nNORMAL CUT\nNO FIBER ISSUE\nPOWER ISSUE\nIGNORE\nCOMPANY END FIBER ISSUE/ NOT OUR FIBER ISSUE\nSFP ISSUE\nDOG BITE\nCAT BITE\nANT BITE\nFIBER CUT DUE TO CONSTRUCTION WORK\nFIBER DOES NOT BELONG TO EVISIONS\nROAD CROSS FIBER CUT\nTERMINATION WORK\nFIBER CUT DUE TO VEHICLE\nFIBER CUT DUE TO KITE (MANJA)\nFIBER CUT/ DAMAGE IN AIR\nFIBER CUT DUE TO RAT BITE\nROAD WIDENING WORK\nPATCH CORD ISSUE AT NODE END\nFIBER CUT IN FOREST AREA\nCORE CUT IN CLOSURE\nFIBER DAMAGE\nSWAPPING CLOSURE DISTURBED\nTERMINATED LINK\nCORE SWAPPING\nTREE CUT DUE TO RAIN\nCUTOVER ACTIVITY\nCORE THROUGH WORK\nMULTIPLE LOCATION FIBER CUT\nFIBER CUT DUE TO FESTIVAL\nODF CORE CUT\nFIBER SHIFTING WORK\nRESTORED BY AIRTEL TEAM\nNA",
+   "options": "\nPMC MSEB ACTIVITY\nPMC TREE CUTTING ACTIVITY\nPMC POLE REMOVAL ACTIVITY\nPMC ACTIVITY\nFIBER BURN\nFIBER BEND\nMETRO WORK\nCLOSURE DISTURBED\nODF ISSUE\nLOW RX/ DEGRADE\nSINGLE CORE ISSUE\nHOARDING REMOVAL ACTIVITY\nINTENTIONAL CUT\nNORMAL CUT\nNO FIBER ISSUE\nPOWER ISSUE\nIGNORE\nCOMPANY END FIBER ISSUE/ NOT OUR FIBER ISSUE\nSFP ISSUE\nDOG BITE\nCAT BITE\nANT BITE\nFIBER CUT DUE TO CONSTRUCTION WORK\nFIBER DOES NOT BELONG TO RKBG\nROAD CROSS FIBER CUT\nTERMINATION WORK\nFIBER CUT DUE TO VEHICLE\nFIBER CUT DUE TO KITE (MANJA)\nFIBER CUT/ DAMAGE IN AIR\nFIBER CUT DUE TO RAT BITE\nROAD WIDENING WORK\nPATCH CORD ISSUE AT NODE END\nFIBER CUT IN FOREST AREA\nCORE CUT IN CLOSURE\nFIBER DAMAGE\nSWAPPING CLOSURE DISTURBED\nTERMINATED LINK\nCORE SWAPPING\nTREE CUT DUE TO RAIN\nCUTOVER ACTIVITY\nCORE THROUGH WORK\nMULTIPLE LOCATION FIBER CUT\nFIBER CUT DUE TO FESTIVAL\nODF CORE CUT\nFIBER SHIFTING WORK\nRESTORED BY AIRTEL TEAM\nNA",
    "in_standard_filter": 1,
    "mandatory_depends_on": "eval:doc.workflow_state=='Closed'"
   },
@@ -444,7 +444,7 @@
   {
    "fieldname": "evision_closed_on",
    "fieldtype": "Datetime",
-   "label": "EVisions SR Closed On",
+   "label": "RKBG SR Closed On",
    "description": "Set when the field team marks Fiber Restored"
   },
   {
@@ -489,13 +489,13 @@
   {
    "fieldname": "evision_mttr",
    "fieldtype": "Duration",
-   "label": "EVisions MTTR",
+   "label": "RKBG MTTR",
    "read_only": 1
   },
   {
    "fieldname": "evision_sla",
    "fieldtype": "Select",
-   "label": "EVisions SLA (4 hours)",
+   "label": "RKBG SLA (4 hours)",
    "options": "\nIn\nOut",
    "read_only": 1,
    "in_list_view": 1,
@@ -506,7 +506,7 @@
    "fieldtype": "Duration",
    "label": "Waiting for Confirmation",
    "read_only": 1,
-   "description": "From EVisions closed to Company closed"
+   "description": "From RKBG closed to Company closed"
   },
   {
    "fieldname": "cb_times_2",
@@ -755,7 +755,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-11-30 14:00:00.000000",
+ "modified": "2026-12-02 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Emp Tracking",
  "name": "Complaint Information",

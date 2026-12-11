@@ -27,7 +27,7 @@ def execute():
 			(status, state))
 
 	teams = dict(frappe.db.sql("""select area, name from `tabMaintenance Team`
-		where team_type = 'EVisions' and status = 'Active' and area like 'Area %%'"""))
+		where team_type = 'RKBG' and status = 'Active' and area like 'Area %%'"""))
 	for area, team in teams.items():
 		frappe.db.sql(f"""update {C} set maintenance_team = %s where team_area = %s and workflow_state not in %s
 			and coalesce(maintenance_team, '') = '' and coalesce(mapped_vendor, '') = ''""", (team, area, OPEN_DONE))

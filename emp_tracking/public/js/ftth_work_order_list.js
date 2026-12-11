@@ -18,6 +18,9 @@
 //   2026-11-02  Created.
 //   2026-11-02  Stage pipeline strip above the list removed (user's request); the coloured
 //               Stage / Issue pills stay.
+//   2026-12-04  Menu item "New work order mail settings" (FTTH Settings > New work order mail: who
+//               gets an email when a work order is created). Keeps FTTH Tracker's own onload.
+//   2026-12-10  Menu item renamed "OH Settings" (the settings' name on screen).
 // ---------------------------------------------------------------------------------------------
 
 (function () {
@@ -59,7 +62,7 @@
 		"Permission Issue B End": "orange",
 		"Access Issue": "orange",
 		"Local Issue": "orange",
-		"B End Not Evisions": "red",
+		"B End Not RKBG": "red",
 		"Wrong WO": "red",
 		Cancelled: "red",
 	};
@@ -73,6 +76,17 @@
 
 	const s = (frappe.listview_settings[DT] = frappe.listview_settings[DT] || {});
 	s.add_fields = [...new Set([...(s.add_fields || []), "has_warnings", "stage", "issue_type"])];
+
+	// Date: 2026-12-04
+	// "New work order mail settings" in the list's menu, for those who may change FTTH Settings
+	// (it is off the OverHead menu since 2026-10-29). The earlier onload still runs first.
+	const earlier_onload = s.onload;
+	s.onload = function (listview) {
+		if (earlier_onload) earlier_onload.apply(this, arguments);
+		if (frappe.model.can_write("FTTH Settings")) {
+			listview.page.add_menu_item(__("OH Settings"), () => frappe.set_route("Form", "FTTH Settings"));  // 2026-12-10: renamed
+		}
+	};
 
 	s.formatters = Object.assign({}, s.formatters, {
 		// Date: 2026-11-02

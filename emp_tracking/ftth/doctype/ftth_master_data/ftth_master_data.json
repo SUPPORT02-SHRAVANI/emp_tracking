@@ -415,7 +415,7 @@
   {
    "fieldname": "evisions_link_id",
    "fieldtype": "Data",
-   "label": "Evisions Link ID",
+   "label": "RKBG Link ID",
    "in_list_view": 1
   },
   {
@@ -441,7 +441,7 @@
  "issingle": 0,
  "istable": 0,
  "links": [],
- "modified": "2026-11-27 13:00:00.000000",
+ "modified": "2026-12-02 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "FTTH",
  "name": "FTTH Master Data",

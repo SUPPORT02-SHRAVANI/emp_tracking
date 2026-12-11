@@ -1,0 +1,92 @@
+/* ---------------------------------------------------------------------------------------------
+ * RKBG desk themes, created 2026-12-02 (user: "add RKBG and dark blue theme").
+ *
+ * How it works
+ *   Frappe switches light / dark with data-theme="light|dark" on <html> (and on the preview
+ *   cards of its Toggle Theme dialog). public/js/rkbg_themes.js adds data-rkbg-theme="<name>"
+ *   next to it when the user picked one of these themes. Each block below only applies when both
+ *   attributes match (e.g. RKBG only in light mode), so Light / Dark / Automatic stay Frappe's own.
+ *   Only Frappe's CSS variables are set here (Espresso tokens and the legacy aliases in
+ *   frappe/public/css/espresso/legacy.css); no Frappe file is changed, so bench update keeps it.
+ *   Two attribute selectors beat Frappe's single [data-theme] rule; the .es-button rules are not
+ *   in a CSS layer, so they win over Espresso's @layer components.
+ *
+ *   To add a theme: a block here and one entry in emp_tracking/rkbg_theme.py THEMES (plus the
+ *   label in rkbg_themes.js RKBG_THEMES).
+ *
+ * Change log
+ *   2026-12-02  Created: RKBG (light, logo royal blue) and Dark Blue (dark, navy surfaces).
+ * --------------------------------------------------------------------------------------------- */
+
+/* ===== RKBG: light mode with the RKBG logo blue for primary actions and selection ===== */
+[data-rkbg-theme="rkbg"][data-theme="light"] {
+	--rkbg-blue: #24398f;        /* logo royal blue */
+	--rkbg-blue-hover: #1c2d72;
+	--rkbg-blue-active: #15225a;
+	--rkbg-blue-soft: #e8ecf8;   /* selected rows / sidebar item */
+	--rkbg-blue-tint: #f5f7fc;   /* sidebar background */
+	--rkbg-red: #e31e24;         /* logo red (accents only) */
+
+	--primary: var(--rkbg-blue);
+	--brand-color: var(--rkbg-blue);
+	--btn-primary: var(--rkbg-blue);
+	--neutral: #ffffff;          /* text on the blue primary button */
+	--checkbox-color: var(--rkbg-blue);
+	--surface-sidebar: var(--rkbg-blue-tint);
+	--sidebar-select-color: var(--rkbg-blue-soft);
+	--highlight-color: var(--rkbg-blue-tint);
+	--border-primary: var(--rkbg-blue);
+}
+
+[data-rkbg-theme="rkbg"][data-theme="light"] .es-button {
+	--bt-solid-bg: var(--rkbg-blue);
+	--bt-solid-bg-hover: var(--rkbg-blue-hover);
+	--bt-solid-bg-active: var(--rkbg-blue-active);
+	--bt-solid-fg: #ffffff;
+}
+
+[data-rkbg-theme="rkbg"][data-theme="light"] .btn.btn-primary:hover {
+	background-color: var(--rkbg-blue-hover);
+}
+
+/* a thin red line under the top bar, as in the logo */
+[data-rkbg-theme="rkbg"][data-theme="light"] .navbar {
+	border-bottom: 2px solid var(--rkbg-red);
+}
+
+/* ===== Dark Blue: dark mode on navy instead of grey-black ===== */
+[data-rkbg-theme="dark-blue"][data-theme="dark"] {
+	--db-accent: #7ea2ff;        /* light blue for primary actions */
+	--db-accent-hover: #9bb7ff;
+
+	--surface-base: #0b1530;     /* page and cards */
+	--surface-gray-1: #101c3b;
+	--surface-gray-2: #172548;   /* inputs, hover */
+	--surface-gray-3: #1f2f57;
+	--surface-gray-4: #2a3c69;
+	--surface-gray-5: #364a7c;
+	--surface-sidebar: #0d1934;
+	--surface-menu-bar: #0d1934;
+	--surface-modal: #101c3b;
+	--outline-gray-1: #1f2f57;   /* borders */
+	--outline-gray-2: #2a3c69;
+	--outline-gray-3: #364a7c;
+
+	--primary: var(--db-accent);
+	--brand-color: var(--db-accent);
+	--btn-primary: var(--db-accent);
+	--neutral: #0b1530;          /* text on the light-blue primary button */
+	--checkbox-color: var(--db-accent);
+	--sidebar-select-color: #1f2f57;
+}
+
+[data-rkbg-theme="dark-blue"][data-theme="dark"] .es-button {
+	--bt-solid-bg: var(--db-accent);
+	--bt-solid-bg-hover: var(--db-accent-hover);
+	--bt-solid-bg-active: #6a8ff0;
+	--bt-solid-fg: #0b1530;
+}
+
+[data-rkbg-theme="dark-blue"][data-theme="dark"] .btn.btn-primary:hover {
+	background-color: var(--db-accent-hover);
+}

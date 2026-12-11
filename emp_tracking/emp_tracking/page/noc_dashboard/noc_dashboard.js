@@ -47,6 +47,10 @@
 //               hidden with their own labels; a changed colour is drawn on the map too (idx()).
 //   2026-11-28  Hover boxes of complaints, routes, buildings and enclosers from EVision Settings >
 //               Maps > Map hover (hover(); user: "settings for what is visible on hover").
+//   2026-12-02  Side panel of a clicked complaint: rows, their order and labels (and the node /
+//               routes box) from the same settings, point "Side panel (clicked complaint)".
+//   2026-12-03  "Open in new tab" button group: each NOC report in a new browser tab with the
+//               Performance dates and team (user: "option for all summary to open in new tab").
 
 // 2026-11-30: the hover helpers live in public/js/evision.js; if that file is not loaded (or is an
 // older copy) the map still shows its hover boxes as they were before (main site: "nothing on hover")
@@ -407,6 +411,10 @@ class NocDashboard {
 		page.add_inner_button(__('View Complaints'), () => frappe.set_route('List', 'Complaint Information'));
 		NOC_REPORTS.forEach((r) => {
 			page.add_inner_button(__(r[1]), () => this.openReport(r[0]), __('NOC Reports'));
+		});
+		// 2026-12-03: the same reports in a new browser tab (user: "option to open in new tab")
+		NOC_REPORTS.forEach((r) => {
+			page.add_inner_button(__(r[1]), () => this.openReport(r[0], true), __('Open in new tab'));
 		});
 
 		this.slot('overview').html('<div class="noc-loading">' + __('Loading…') + '</div>');
@@ -782,33 +790,45 @@ class NocDashboard {
 			? '<span class="noc-pill ' + (p.overdue ? 'late' : 'open') + '">' + noc_esc(p.state) + '</span>'
 			: '<span class="noc-pill ' + (p.sla === 'In' ? 'ok' : 'done') + '">' + noc_esc(p.state) + (p.sla ? ' · SLA ' + noc_esc(p.sla) : '') + '</span>';
 		var when = (v) => (v ? frappe.datetime.str_to_user(v) : '');
-		var rows = [
-			[__('Operator'), [p.operator, p.type].filter(Boolean).join(' · ')],
-			[__('Received'), when(p.received)],
-			[__('Open for'), p.open && p.age ? this.ageText(p.age) : ''],
-			[__('Restored'), when(p.closed)],
-			[__('MTTR'), p.mttr ? this.hours(p.mttr) + ' h' : ''],
-			[__('Link status'), p.link_status],
-			[__('Priority'), p.priority],
-			[__('Team'), p.team],
-			[__('Vendor'), p.vendor],
-			[__('Splicer'), p.splicer],
-			[__('Rider'), p.rider],
-			[__('Area'), p.area],
-			[__('Site'), p.site],
-			[__('LINKID'), p.linkid],
-			[__('Link'), p.link],
-			[__('Complaint code'), p.code],
-			[__('Unique cut'), p.cut],
-			[__('Airtel INC'), p.inc],
-			[__('Map position'), p.source],
-		].filter((r) => r[1]);
+		// 2026-12-02: [key, default label, value]; the keys are the settings' field keys
+		var all = [
+			['operator', __('Operator'), [p.operator, p.type].filter(Boolean).join(' · ')],
+			['received', __('Received'), when(p.received)],
+			['age', __('Open for'), p.open && p.age ? this.ageText(p.age) : ''],
+			['closed', __('Restored'), when(p.closed)],
+			['mttr', __('MTTR'), p.mttr ? this.hours(p.mttr) + ' h' : ''],
+			['link_status', __('Link status'), p.link_status],
+			['priority', __('Priority'), p.priority],
+			['team', __('Team'), p.team],
+			['vendor', __('Vendor'), p.vendor],
+			['splicer', __('Splicer'), p.splicer],
+			['rider', __('Rider'), p.rider],
+			['area', __('Area'), p.area],
+			['site', __('Site'), p.site],
+			['linkid', __('LINKID'), p.linkid],
+			['link', __('Link'), p.link],
+			['code', __('Complaint code'), p.code],
+			['cut', __('Unique cut'), p.cut],
+			['inc', __('Airtel INC'), p.inc],
+			['source', __('Map position'), p.source],
+		];
+		// Settings (RKBG Settings > Maps, or the map's settings button): the ticked rows in their
+		// order and with their labels. Without saved settings every row shows, as before.
+		var cfg = ((this.nocIndex || {}).hover || {}).panel;
+		var byKey = {};
+		all.forEach((r) => { byKey[r[0]] = r; });
+		var chosen = cfg ? cfg.filter((c) => byKey[c[0]]).map((c) => [c[1] || byKey[c[0]][1], byKey[c[0]][2]])
+			: all.map((r) => [r[1], r[2]]);
+		var rows = chosen.filter((r) => r[1]);
+		var showRoutes = !cfg || cfg.some((c) => c[0] === 'node_routes');
 		this.slot('map-side').html(
 			'<div class="t">' + noc_esc(p.site || p.link || p.name) + '</div>' +
 			'<div class="s">' + noc_esc(p.name) + '</div>' + pill +
 			'<dl style="margin-top:12px">' + rows.map((r) => '<dt>' + r[0] + '</dt><dd>' + noc_esc(r[1]) + '</dd>').join('') + '</dl>' +
 			// 2026-11-26: node and its fibre routes (filled by drawRoute)
-			'<div class="noc-route" data-route>' + __('Loading the node route…') + '</div>' +
+			// 2026-12-02: hidden (still filled) when unticked in the settings
+			'<div class="noc-route" data-route' + (showRoutes ? '' : ' style="display:none"') + '>' +
+				__('Loading the node route…') + '</div>' +
 			'<button class="btn btn-primary btn-sm" data-open>' + __('Open complaint') + '</button>' +
 			// 2026-11-26: back to the list of open complaints
 			(this.openList && this.openList.open.length
@@ -925,10 +945,17 @@ class NocDashboard {
 	}
 
 	// Opens a NOC report with the section's dates and team
-	openReport(name) {
+	// 2026-12-03: newTab opens it in a new browser tab; the filters go in the URL, which Frappe's
+	// router turns into route_options there
+	openReport(name, newTab) {
 		var f = this.perfFilters();
-		frappe.route_options = { from_date: f.from_date, to_date: f.to_date };
-		if (f.team) frappe.route_options.team = f.team;
+		var opts = { from_date: f.from_date, to_date: f.to_date };
+		if (f.team) opts.team = f.team;
+		if (newTab) {
+			window.open('/app/query-report/' + encodeURIComponent(name) + '?' + new URLSearchParams(opts), '_blank', 'noopener');
+			return;
+		}
+		frappe.route_options = opts;
 		frappe.set_route('query-report', name);
 	}
 

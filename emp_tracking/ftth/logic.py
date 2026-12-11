@@ -10,6 +10,36 @@ Change log
               AT & HOTO by Project Head -> Billing by Accounts -> Closed ("RFS Done" stage removed).
   2026-10-29  hoto_values(): Billing tab values (HOTO No / Date / AT and signature status) from the
               Link Register's HOTO rows; final_amount() = base + GST.
+  2026-12-02  Site aging (user: no 180-day clock; aging from PO receipt = WO Received Date till
+              today, until the site is closed financially and finally): closure_dates(),
+              aging_days(), derive() fills financial / final closure dates and both agings.
+              pending_bucket() / aging_band(): the stage-wise pending report's buckets.
+  2026-12-02  Issue type "B End Not Evisions" renamed "B End Not RKBG" (EVision -> RKBG).
+  2026-12-02  b_end_building(): B Point text without its ODF words, to find the B End in the master.
+  2026-12-02  b_end_pin_names(): the B End's encloser pin names ("<Building> Encloser", "<GIS> Encloser").
+  2026-12-02  Distance Issue is its own tick; it also needs the B End approval (compute_stage).
+              ROW pending also when A / B End Permission Received is not ticked (permissions_pending).
+  2026-12-02  route_map_geojson(): + planned route line B end -> A end (PLANNED_LINE).
+  2026-12-02  derive(): RFS Date = Handover (HO) Date (one date on the form); HO Date filled from
+              RFS / Work Completed Date on old rows.
+  2026-12-04  A / B End Permission are Yes / No (were ticks). compute_stage(): a surveyed work order
+              (created since PERMISSION_TICKS_FROM) stays at Survey until A End Permission is Yes
+              (user: "if A end permission not received, no need to proceed further").
+  2026-12-04  b_end_from_odf(): B End Location from Nearest ODF ("kindly connect from Exiting RFS ODF
+              COOPERS ARCADE S6F07" -> "Coopers Arcade").
+  2026-12-04  route_map_geojson(): road route (OpenRouteService, ROAD_LINE) instead of the straight
+              planned line when the work order has one.
+  2026-12-04  compute_stage(): work orders created since PROOF_FILES_FROM need the Route Video to
+              finish Fiber Work and both Splicing Snaps to finish Splicing (fiber_work_done,
+              splicing_done); derive() ticks Route Video Taken / Splicing Snaps from the files.
+  2026-12-10  Save first, then send (user: "before sending any data or stage forward ... first give
+              save button and then sent to whoever"): STAGE_OWNERS / needs_send() say when a stage
+              change hands the work order to someone else; derive(keep_stage=) keeps the saved stage
+              on a plain Save, so only the form's "Send to ..." button moves it on.
+  2026-12-10  A End Permission "No" stops the work order (user: "if said No permission for A end then
+              stop further process"): a_end_refused(); compute_stage() keeps it at Survey whatever
+              else is filled (only Cancelled goes past), for every work order, surveyed or not, old or
+              new. A blank answer still holds only new surveyed work orders (a_end_blocked, as before).
 
 Nothing in this module imports frappe, so it can be unit-tested anywhere and is
 shared by the DocType controller and the zip importer.
@@ -33,7 +63,7 @@ ISSUE_RULES = (
 	("OLT Pending", r"\bolt\b"),
 	("Site Location Not Received", r"location not rec"),
 	("Details Not Received", r"details? not rec"),
-	("B End Not Evisions", r"not belong"),
+	("B End Not RKBG", r"not belong"),
 	("Wrong WO", r"wrong wo"),
 	("Access Issue", r"access"),
 	("WIP", r"\bwip\b|work in progress"),
@@ -42,7 +72,7 @@ ISSUE_RULES = (
 )
 BLOCKING_ISSUES = {
 	"Permission Issue A End", "Permission Issue B End", "Permission Issue", "Mail Approval Required",
-	"OLT Pending", "Site Location Not Received", "Details Not Received", "B End Not Evisions",
+	"OLT Pending", "Site Location Not Received", "Details Not Received", "B End Not RKBG",
 	"Wrong WO", "Access Issue", "Local Issue", "Other",
 }
 
@@ -100,6 +130,43 @@ def norm(value):
 
 def same(a, b):
 	return norm(a) == norm(b)
+
+
+# Date: 2026-12-02
+# B Point text in the MWO names the building plus its ODF ("Vitthal Seva Sadan-Plan ODF",
+# "Siddhivinayak Heights ODF-1", "Connect from VIMAL VILLA ( New ODF Plan using IP1 Cable )").
+# The master lists the building alone, so the ODF words are dropped before looking it up.
+# 2026-12-02: also "Exiting / Existing / Exsting / Old ODF (of)" ("S6F07-Exiting ODF",
+# "Connect from exiting ODF of HOTEL KETAN").
+_B_END_NOISE = re.compile(
+	r"\b(?:(?:new|old|existing|exiting|exsting|plan(?:ned)?)\s+)*odf(?:\s*plan)?(?:\s*[-#]?\s*\d+)?(?:\s+of)?\b", re.I)
+
+
+def b_end_building(text):
+	"""Building name of a B Point text without the ODF words, or None when nothing is left."""
+	s = re.sub(r"\([^)]*\)?", " ", str(text or ""))  # "( New ODF Plan ... )"
+	s = re.sub(r"^\s*(?:kindly\s+)?connect(?:ed)?\s+from\s+", "", s, flags=re.I)
+	s = _B_END_NOISE.sub(" ", s)
+	s = re.sub(r"\s+", " ", s).strip(" -_,.:/")
+	return s or None
+
+
+# Date: 2026-12-02
+# KMZ pins for an ODF are the building's encloser: "<Building> Encloser" ("Ambadi Apartment
+# Encloser"), or for a node ODF code "<GIS><nn>" ("S6F07") the node's own "<GIS> Encloser".
+_ODF_CODE = re.compile(r"^([0-9A-Z]{3})\d{1,2}$", re.I)
+
+
+def b_end_pin_names(building):
+	"""KMZ pin names to try for a B End building, best first (user: the encloser should come)."""
+	if not building:
+		return []
+	names = [building, f"{building} Encloser", f"{building} Enclosure"]
+	code = _ODF_CODE.match(building)
+	if code:
+		gis = code.group(1).upper()
+		names += [f"{gis} Encloser", f"{gis} Enclosure"]
+	return names
 
 
 def as_text_number(value):
@@ -268,6 +335,34 @@ STAGES = (STAGE_SURVEY, STAGE_B_END_APPROVAL, STAGE_FIBER_TEAM, STAGE_FIBER_WORK
 # Payment statuses that end the Billing stage (same as New Project's PAYMENT_DONE).
 PAYMENT_DONE = ("Fully Received", "Cancelled/ Written Off")
 
+# 2026-12-10: who acts at each stage (same as STAGE_OWNERS in ftth_work_order.js)
+STAGE_OWNERS = {
+	STAGE_SURVEY: "Area Manager",
+	STAGE_B_END_APPROVAL: "Project Head",
+	STAGE_FIBER_TEAM: "Area Manager",
+	STAGE_FIBER_WORK: "Fiber Team",
+	STAGE_SPLICER: "Area Manager",
+	STAGE_SPLICING: "Splicing Team",
+	STAGE_FINAL: "Project Head",
+	STAGE_AT_HOTO: "Project Head",
+	STAGE_BILLING: "Accounts",
+	STAGE_CLOSED: None,
+	STAGE_CANCELLED: None,
+}
+
+
+# Date: 2026-12-10
+def needs_send(saved_stage, next_stage):
+	"""True when moving from saved_stage to next_stage must wait for the "Send to ..." button: the
+	work order goes to someone else, or is cancelled / closed / marked RFS Done. A move within the
+	same person's steps (e.g. Survey -> Fiber Team Assignment, both the Area Manager) happens on Save.
+	Same rule as the form's send_label() (ftth_work_order.js)."""
+	if not saved_stage or not next_stage or saved_stage == next_stage:
+		return False
+	if next_stage in (STAGE_CANCELLED, STAGE_CLOSED) or saved_stage == STAGE_FINAL:
+		return True
+	return STAGE_OWNERS.get(next_stage) != STAGE_OWNERS.get(saved_stage)
+
 
 # Date: 2026-10-29
 def compute_stage(d):
@@ -277,25 +372,177 @@ def compute_stage(d):
 	issue = d.get("issue_type")
 	if issue == "Cancelled":
 		return STAGE_CANCELLED
+	if a_end_refused(d):  # 2026-12-10: A End Permission "No" stops everything at Survey
+		return STAGE_SURVEY
 	if d.get("rfs_date") or d.get("work_completed_date") or issue == "Completed":
 		if not (d.get("at_status") == "Done" and d.get("hoto_date")):
 			return STAGE_AT_HOTO
 		if d.get("payment_status") not in PAYMENT_DONE:
 			return STAGE_BILLING
 		return STAGE_CLOSED
-	if d.get("b_end_issue") and not d.get("approval_date"):
+	# 2026-12-02: B End Issue and Distance Issue are separate ticks; either needs the approval
+	if (d.get("b_end_issue") or d.get("distance_issue")) and not d.get("approval_date"):
 		return STAGE_B_END_APPROVAL
 	if not d.get("survey_distance"):
 		return STAGE_SURVEY
+	if a_end_blocked(d):  # 2026-12-04: no A End permission yet -> stays with the Area Manager
+		return STAGE_SURVEY
 	if not d.get("fiber_team"):
 		return STAGE_FIBER_TEAM
-	if not (d.get("fiber_id") or (d.get("reading_a_snap") and d.get("reading_b_snap"))):
+	# 2026-12-04: + Route Video (fiber_work_done) and both splicing photos (splicing_done) on new work orders
+	if not fiber_work_done(d):
 		return STAGE_FIBER_WORK
 	if not d.get("splicer"):
 		return STAGE_SPLICER
-	if not (d.get("splicing_snaps_done") or (d.get("splicing_snap_a") and d.get("splicing_snap_b"))):
+	if not splicing_done(d):
 		return STAGE_SPLICING
 	return STAGE_FINAL
+
+
+# ------------------------------------------------------------------ site aging (2026-12-02)
+# Aging runs from the WO Received Date (the PO receipt; the Billing tab's PO Date is not used,
+# user's choice 2026-12-02) and stops on the closure date. Two closures, shown separately:
+#   financial closure = payment Fully Received / Written Off (PAYMENT_DONE)
+#   final closure     = stage Closed (AT & HOTO done and payment done)
+# Cancelled sites have no aging.
+def closure_dates(d, stage, today):
+	"""(financial_closure_date, final_closure_date): the stored date is kept while the site stays
+	closed, today's date is set when it closes, and the date is cleared if it opens again."""
+	paid = d.get("payment_status") in PAYMENT_DONE
+	financial = (d.get("financial_closure_date") or today) if paid else None
+	final = (d.get("final_closure_date") or today) if stage == STAGE_CLOSED else None
+	return financial, final
+
+
+def aging_days(start, end):
+	"""Whole days from start to end, None without a start or when the start is after the end
+	(wrong dates such as a received date in 2066 give no aging instead of a negative one)."""
+	if not isinstance(start, dt.date) or not isinstance(end, dt.date) or start > end:
+		return None
+	return (end - start).days
+
+
+# Stage-wise pending buckets (user's report request 2026-12-02). Each open site is in exactly one,
+# checked in this order, so the counts add up to all open sites.
+BUCKET_YTS = "YTS - Yet to Start"
+BUCKET_ROW = "ROW Application Pending"
+BUCKET_WIP = "WIP - Work in Progress"
+BUCKET_SURVEY = "Survey Pending"
+BUCKET_ON_HOLD = "On Hold - Other Issue"
+BUCKET_KMZ = "KMZ Pending"
+BUCKET_HOTO_BILLING = "AT / HOTO & Billing Pending"
+BUCKETS = (BUCKET_YTS, BUCKET_ROW, BUCKET_WIP, BUCKET_SURVEY, BUCKET_ON_HOLD, BUCKET_KMZ, BUCKET_HOTO_BILLING)
+ROW_ISSUES = ("Permission Issue A End", "Permission Issue B End", "Permission Issue")
+# 2026-12-02: A / B End Permission Received ticks (Area Manager) count for work orders created from
+# this date on; older ones never had the ticks, so they would all look ROW pending (user's choice).
+PERMISSION_TICKS_FROM = dt.date(2026, 12, 2)
+
+
+def permissions_pending(d):
+	"""True when a surveyed site (created since PERMISSION_TICKS_FROM) lacks A or B End permission."""
+	created = d.get("creation")
+	if isinstance(created, str):  # "2026-12-02 17:00:00.123" on a document not saved yet
+		try:
+			created = dt.date.fromisoformat(created[:10])
+		except ValueError:
+			created = None
+	created = created.date() if isinstance(created, dt.datetime) else created
+	if not isinstance(created, dt.date) or created < PERMISSION_TICKS_FROM or not d.get("survey_distance"):
+		return False
+	# 2026-12-04: Yes / No selects (were ticks); only "Yes" counts as received
+	return not (d.get("a_end_permission") == "Yes" and d.get("b_end_permission") == "Yes")
+
+
+def created_since(d, since):
+	"""True for a work order created on / after the date `since` (or not saved yet)."""
+	created = d.get("creation")
+	if not created:
+		return True  # a new work order
+	if isinstance(created, str):
+		try:
+			created = dt.date.fromisoformat(created[:10])
+		except ValueError:
+			return False
+	created = created.date() if isinstance(created, dt.datetime) else created
+	return isinstance(created, dt.date) and created >= since
+
+
+def created_since_permission_ticks(d):
+	"""True for a work order created on / after PERMISSION_TICKS_FROM (or not saved yet)."""
+	return created_since(d, PERMISSION_TICKS_FROM)
+
+
+# Date: 2026-12-10
+def a_end_refused(d):
+	"""A End Permission answered "No": the work order is stopped until it is changed to Yes."""
+	return d.get("a_end_permission") == "No"
+
+
+def a_end_blocked(d):
+	"""2026-12-04: a surveyed work order without A End Permission "Yes" goes no further (the Area
+	Manager has to get the permission first). Work orders older than the permission field are not held.
+	2026-12-10: an explicit "No" blocks every work order, surveyed or not, old or new (a_end_refused)."""
+	if a_end_refused(d):
+		return True
+	return bool(d.get("survey_distance")) and d.get("a_end_permission") != "Yes" and created_since_permission_ticks(d)
+
+
+# 2026-12-04 (user: "Route Video should be uploaded by Fiber team"; "if no photo uploaded by Assistant
+# Splicer and Splicer they cannot move to next stage"): work orders created from this date need the
+# Route Video to finish Fiber Work and both Splicing Snaps (A and B) to finish Splicing - a tick alone
+# no longer counts. Older work orders, and rows from an FTTH Import (sheets have ticks only), keep
+# the old rule.
+PROOF_FILES_FROM = dt.date(2026, 12, 4)
+
+
+def proof_files_required(d):
+	return not d.get("ftth_import") and created_since(d, PROOF_FILES_FROM)
+
+
+def fiber_work_done(d):
+	"""Fiber ID or both reading snaps; plus the Route Video when proof files are required."""
+	done = bool(d.get("fiber_id") or (d.get("reading_a_snap") and d.get("reading_b_snap")))
+	return done and bool(d.get("route_video") or not proof_files_required(d))
+
+
+def splicing_done(d):
+	"""Both splicing photos; on older work orders the "Splicing Snaps A & B" tick also counts."""
+	photos = bool(d.get("splicing_snap_a") and d.get("splicing_snap_b"))
+	return photos or (bool(d.get("splicing_snaps_done")) and not proof_files_required(d))
+# Aging bands, (label, highest day in the band); the last band has no upper end.
+AGING_BANDS = (("0-30", 30), ("31-60", 60), ("61-90", 90), ("91-180", 180), ("181-365", 365), ("365+", None))
+
+
+def pending_bucket(d, stage):
+	"""Bucket of an open site, None when the site is Closed or Cancelled.
+	Before RFS: Yet to Start -> ROW (permission issues) -> WIP (issue WIP, or fiber team already
+	given) -> Survey pending (no survey distance) -> On Hold (any other blocking issue) -> WIP.
+	After RFS: KMZ pending until KMZ Done is ticked, then AT / HOTO & Billing."""
+	if stage in (STAGE_CLOSED, STAGE_CANCELLED):
+		return None
+	issue = d.get("issue_type")
+	if d.get("rfs_date") or d.get("work_completed_date") or issue == "Completed":
+		return BUCKET_HOTO_BILLING if d.get("kmz_done") else BUCKET_KMZ
+	if issue == "Yet to Start":
+		return BUCKET_YTS
+	if issue in ROW_ISSUES or permissions_pending(d):  # 2026-12-02: + permission ticks
+		return BUCKET_ROW
+	if issue == "WIP" or d.get("fiber_team"):
+		return BUCKET_WIP
+	if not d.get("survey_distance"):
+		return BUCKET_SURVEY
+	if issue in BLOCKING_ISSUES:
+		return BUCKET_ON_HOLD
+	return BUCKET_WIP
+
+
+def aging_band(days):
+	"""Label of the aging band for a number of days, None without aging."""
+	if days is None:
+		return None
+	for label, upto in AGING_BANDS:
+		if upto is None or days <= upto:
+			return label
 
 
 # Date: 2026-10-29
@@ -370,16 +617,26 @@ def compute_warnings(d, survey_diff_pct=50, kmz_diff_pct=30):
 	return w
 
 
-def derive(d, survey_diff_pct=50, kmz_diff_pct=30):
+def derive(d, survey_diff_pct=50, kmz_diff_pct=30, keep_stage=None):
 	"""Fill every automatic field of a work order. `d` is a dict (or dict-like) of values;
-	returns a dict of field -> value to apply."""
+	returns a dict of field -> value to apply.
+	2026-12-10: keep_stage = the stage as saved; when the new stage would hand the work order to
+	someone else (needs_send), the saved stage is kept and out["next_stage"] says where it is going."""
 	out = {}
 	out.update(parse_wo_number(d.get("wo_number")))
 	out["latitude"], out["longitude"] = parse_lat_long(d.get("end_lat_long"))
 	out["b_end_latitude"], out["b_end_longitude"] = parse_lat_long(d.get("b_end_lat_long"))
 	out["final_b_end"] = d.get("new_b_end") or d.get("b_end")
-	if not d.get("rfs_date") and d.get("work_completed_date"):
-		out["rfs_date"] = d.get("work_completed_date")
+	# 2026-12-02: Handover (HO) Date and RFS Date are the same day (user: "keep only handover date").
+	# HO Date is the one on the form; RFS Date (hidden) follows it, so stage, status, aging and the
+	# reports keep using rfs_date. Old rows with only an RFS / Work Completed date get it as HO Date.
+	# A date before 2000 (e.g. 1900-01-18 from an Excel blank) is not a real handover.
+	ho = d.get("ho_date")
+	if isinstance(ho, dt.date) and ho.year < 2000:
+		ho = None
+	rfs = ho or d.get("rfs_date") or d.get("work_completed_date")
+	if rfs or d.get("ho_date"):
+		out["rfs_date"] = out["ho_date"] = rfs
 	if d.get("fiber_type"):
 		out["fiber_type"] = fiber_type(d.get("fiber_type"))
 	s, f, sh = effective_distances(to_float(d.get("planning_distance")), to_float(d.get("survey_distance")),
@@ -393,21 +650,80 @@ def derive(d, survey_diff_pct=50, kmz_diff_pct=30):
 	out["days_to_rfs"] = (rfs - recv).days if isinstance(rfs, dt.date) and isinstance(recv, dt.date) and rfs >= recv else None
 	if d.get("splicing_snap_a") and d.get("splicing_snap_b"):
 		out["splicing_snaps_done"] = 1
+	elif proof_files_required(d):
+		out["splicing_snaps_done"] = 0  # 2026-12-04: new work orders tick only with both photos
+	if d.get("route_video"):
+		out["route_video_done"] = 1  # 2026-12-04: the Fiber Team's uploaded video ticks it
+	elif proof_files_required(d):
+		out["route_video_done"] = 0
 	merged = {**dict(d), **out}
 	out["status"] = merged["status"] = compute_status(merged)
 	out["stage"] = compute_stage(merged)  # 2026-10-29
+	# 2026-12-10: a plain Save does not hand the work order on; closure dates follow the kept stage
+	if keep_stage and needs_send(keep_stage, out["stage"]):
+		out["next_stage"], out["stage"] = out["stage"], keep_stage
+	# 2026-12-02: closure dates and site aging ("today" can be passed in for tests)
+	today = d.get("today") or dt.date.today()
+	financial, final = closure_dates(d, out["stage"], today)
+	out["financial_closure_date"], out["final_closure_date"] = financial, final
+	cancelled = out["stage"] == STAGE_CANCELLED
+	out["aging_financial"] = None if cancelled else aging_days(recv, financial or today)
+	out["aging_final"] = None if cancelled else aging_days(recv, final or today)
 	warnings = compute_warnings(merged, survey_diff_pct, kmz_diff_pct)
 	out["warnings"] = "\n".join(warnings) or None
 	out["has_warnings"] = 1 if warnings else 0
 	return out
 
 
-def route_map_geojson(d, route_coords=None, route_name=None):
+# Name of the A end -> B end line; the form draws it dashed and labels it (ftth_work_order.js).
+PLANNED_LINE = "Planned route (A end to B end)"
+# 2026-12-04: the planned route along the roads (OpenRouteService), drawn instead of the straight line
+ROAD_LINE = "Road route (B end to A end)"
+
+
+def route_map_geojson(d, route_coords=None, route_name=None, road_coords=None):
 	feats = []
-	if d.get("latitude") and d.get("longitude"):
-		feats.append(point_feature(d["latitude"], d["longitude"], d.get("end_location") or "End"))
-	if d.get("b_end_latitude") and d.get("b_end_longitude"):
-		feats.append(point_feature(d["b_end_latitude"], d["b_end_longitude"], d.get("final_b_end") or "B End"))
+	a = (d.get("latitude"), d.get("longitude"))
+	b = (d.get("b_end_latitude"), d.get("b_end_longitude"))
+	if a[0] and a[1]:
+		feats.append(point_feature(a[0], a[1], d.get("end_location") or "End"))
+	if b[0] and b[1]:
+		feats.append(point_feature(b[0], b[1], d.get("final_b_end") or "B End"))
+	# 2026-12-02: planned route = straight line B end -> A end (user's choice), under the KMZ route
+	# 2026-12-04: along the roads when a road route was found ([lon, lat] points), else straight
+	if road_coords and len(road_coords) >= 2:
+		feats.append(line_feature(road_coords, ROAD_LINE))
+	elif a[0] and a[1] and b[0] and b[1]:
+		feats.append(line_feature([(b[1], b[0]), (a[1], a[0])], PLANNED_LINE))
 	if route_coords and len(route_coords) >= 2:
 		feats.append(line_feature(route_coords, route_name))
 	return feature_collection(feats) if feats else None
+
+
+# ------------------------------------------------------------------ B end from Nearest ODF (2026-12-04)
+# Words around the building name in Nearest ODF / JC ("NO:- kindly connect from Exiting RFS ODF
+# COOPERS ARCADE S6F07", "Matoshree Apt ODF", "GREENVILLE Encloser", "ODF SWAMI SANKUL").
+ODF_FILLER = re.compile(
+	r"\b(no|kindly|please|pls|connect(ed)?|from|exi?sting|exiting|exisiting|rfs|odf|jc|"
+	r"encl?oser|enclosure|node)\b|[:()\[\]\-/]+", re.I)
+# an ODF / node code such as S6F07, S9I, R1M, 1KZ: letters and digits mixed, up to 6 characters
+ODF_CODE = re.compile(r"^(?=.*\d)[A-Za-z0-9]{2,6}$")
+
+
+def b_end_from_odf(text):
+	"""Building name for the B End Location from Nearest ODF: instructions, the words ODF / JC /
+	Encloser and the ODF code are dropped ("kindly connect from Exiting RFS ODF COOPERS ARCADE
+	S6F07" -> "Coopers Arcade"). Numbers (coordinates) are dropped too. Text that is only a code
+	("S9I") is kept as it is. All-capital names are put in title case, except short words such as
+	"ASM"; mixed case is kept as typed."""
+	text = (text or "").strip()
+	if not text:
+		return ""
+	words = [w for w in ODF_FILLER.sub(" ", text).split()
+			 if not ODF_CODE.match(w) and not re.fullmatch(r"[\d.,]+", w)]
+	name = " ".join(words).strip(" ,.-")
+	if not name:
+		return text
+	if not name.isupper():
+		return name
+	return " ".join(w if len(w) <= 3 else w.title() for w in name.split())

@@ -28,6 +28,6 @@ class NetworkLink(Document):
 			self.area = frappe.db.get_value("GIS Node", self.node_id.strip().upper(), "team_area") or self.area
 		if not self.maintenance_team and not self.mapped_vendor and is_team_area(self.area):
 			self.maintenance_team = frappe.db.get_value("Maintenance Team",
-				{"area": self.area, "team_type": "EVisions", "status": "Active"}, "name")
+				{"area": self.area, "team_type": "RKBG", "status": "Active"}, "name")
 			if self.maintenance_team and not self.maintenance_responsibility:
-				self.maintenance_responsibility = "EVisions"
+				self.maintenance_responsibility = "RKBG"

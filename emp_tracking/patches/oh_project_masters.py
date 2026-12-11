@@ -108,7 +108,7 @@ def make_teams():
 		frappe.get_doc({
 			"doctype": "Maintenance Team",
 			"team_name": team,
-			"team_type": "EVisions",
+			"team_type": "RKBG",
 			"team_leader": frappe.db.get_value("Employee", {"employee_name": leader}, "name") if leader else None,
 			"team_leader_name": leader,
 			"manager_name": manager,

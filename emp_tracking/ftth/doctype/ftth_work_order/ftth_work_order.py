@@ -9,14 +9,70 @@
 #   2026-10-29  set_area_manager_user(): Area Manager (Login) filled from the Area Manager name.
 #   2026-10-29  set_billing_values(): Billing tab filled from the Link Register's HOTO rows (only
 #               empty fields), and Final Amount = Base + GST.
+#   2026-12-02  Site aging: Financial / Final Closure Date and the two agings come from
+#               logic.derive(); update_site_aging() refreshes the agings daily (hooks.py).
+#   2026-12-02  Area Manager editable: changing it looks up Area Manager (Login) again.
+#   2026-12-02  B End Lat, Long from the master when empty, ignoring the ODF words of the B Point
+#               (b_end_location / find_b_end_location).
+#   2026-12-04  Logins node-wise (user: "area manager assigned node wise, add manager also"): Area
+#               Manager (Login) and the new Manager (Login) come from the GIS Node's person via
+#               Field Staff > Employee > User (login_of), else a user with that full name.
+#   2026-12-04  Section Name shown on the Billing tab too: virtual read-only billing_section_name_view
+#               (user: "keep section name in billing tab also").
+#   2026-12-04  B End Location from Nearest ODF / JC (set_b_end_from_odf, logic.b_end_from_odf);
+#               b_end_choices() for its dropdown. A Fiber Team cannot be given while A End
+#               Permission is not Yes (check_a_end_permission). Road route B end -> A end from
+#               OpenRouteService (update_road_route), drawn on the Route Map instead of a straight line.
+#   2026-12-04  Splicing teams 1-4 (Splicer + Assistant Splicer, was "Rider"); onload() passes FTTH
+#               Settings' team count to the form; validate_people() checks teams 3 / 4 too.
+#   2026-12-10  Save first, then send (user: "before sending any data or stage forward ... first give
+#               save button and then sent to whoever"): a plain Save keeps the saved Stage when the
+#               new one would go to someone else (logic.needs_send); send_to_next_stage() (the form's
+#               "Send to ..." button) moves it on. A new work order is saved unsent (stage_sent = 0):
+#               no notification / new work order mail until it is sent (ftth_stages.on_update).
+#   2026-12-10  Area Manager node-wise (user: "is area manager assigned node wise in OH project" -> "do
+#               both"): a new work order, or one whose GIS changed, takes its GIS Node's Area Manager
+#               and number whenever the node has one (set_area_manager_from_node; was only when empty,
+#               so imported sheet names such as "Shyam Morale" stayed). A name typed by hand in the same
+#               save is kept. Patch wo_area_manager_from_node refreshed the open work orders.
+#   2026-12-10  A End Permission "No" stops the work order (user: "if said No permission for A end then
+#               stop further process"): check_a_end_permission() refuses every later-stage field
+#               (PROGRESS_FIELDS, was only Fiber Team) while blocked; send_to_next_stage() refuses to send.
+#   2026-12-10  Road route from OpenStreetMap: road_route() uses the public OSRM routing servers (no key)
+#               by default, OpenRouteService only when chosen in OH Settings with a key (user: "to show
+#               route roadwise can we use openstreetmap api" -> "build OSRM").
+#   2026-12-10  KMZ route drawn on the form's map (user: "give option to map point on map and already have
+#               start and end point on it"): save_drawn_route() stores the A end -> checkpoints -> B end
+#               line as this work order's KMZ Route; drawn_route() gives it back for editing.
+#   2026-12-10  nearby_kmz_points(): KMZ Points around the two ends with their KMZ Map pin type, for the
+#               drawing map's Index (trees, enclosers, poles ...).
+#   2026-12-10  Checkpoints snapped to a KMZ Point stay linked to it: saved in the route's "checkpoints"
+#               property, placed at the point's current position when reopened (drawn_route,
+#               kmz_point_info), listed in the new Route Via field (route_via_text).
+#   2026-12-10  approve_kmz(): Project Head's "Approve KMZ" (from Final Details on) sets KMZ Approved Date /
+#               By, KMZ Done and the Work Completed Date (user: "when Project Head will approve KMZ that
+#               date will be counted as work order completion date"). save_drawn_route saves with
+#               ignore_permissions after the write check, so the KMZ Route link is kept for any editor.
+#   2026-12-10  Section Name = "<A end> to <B end>" (set_section_name, section_name_of): A end new, B end
+#               existing; filled when empty and kept in step while automatic. HOTO Distance field (Billing).
+
+import json
+import math
+import re
 
 import frappe
+import requests
 from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cint, flt, getdate
 
+from emp_tracking.ftth.doctype.ftth_settings.ftth_settings import SPLICING_TEAM_FIELDS, splicing_team_count
 from emp_tracking.ftth.linking import Matcher
 from emp_tracking.ftth.logic import (
+	a_end_blocked,
+	b_end_building,
+	b_end_from_odf,
+	b_end_pin_names,
 	derive,
 	final_amount,
 	haversine_m,
@@ -28,6 +84,9 @@ from emp_tracking.ftth.logic import (
 )
 
 MAX_KMZ_MATCH_DISTANCE_M = 500
+# 2026-12-10: data of the stages after Survey; refused while A End Permission blocks the work order
+PROGRESS_FIELDS = ["fiber_team", "fiber_id", "route_video", "splicer", "splicer_2", "splicer_3", "splicer_4",
+				   "splicing_snap_a", "splicing_snap_b", "ho_date", "rfs_date", "work_completed_date", "hoto_date"]
 
 
 class FTTHWorkOrder(Document):
@@ -37,14 +96,54 @@ class FTTHWorkOrder(Document):
 		self.unique_id = (self.unique_id or "").strip().upper() or None
 		if not self.wo_received_date:
 			self.wo_received_date = parse_wo_number(self.wo_number).get("wo_date") or getdate()
+		self.set_b_end_from_odf()  # 2026-12-04: before the B end coordinates are looked up
 		self.connect_link_register()
 		self.connect_kmz_pins()
 		self.match_kmz_route()
 		self.apply_derived_values()
+		self.set_section_name()  # 2026-12-10: after derive (final B end), before the HOTO billing values
+		self.set_stage_sent()  # 2026-12-10
 		self.check_duplicate_wo()
+		self.check_a_end_permission()  # 2026-12-04
 		self.validate_people()
+		self.set_area_manager_from_node()  # 2026-12-10: before the login is looked up
 		self.set_area_manager_user()
+		self.set_manager_user()  # 2026-12-04
 		self.set_billing_values()
+
+	# Date: 2026-12-04
+	def set_b_end_from_odf(self):
+		"""B End Location = the building in Nearest ODF / JC (user: "B end location should come from
+		Nearest ODF"), when Nearest ODF is given or changed and the B End was not also changed by hand
+		in the same save (picked from its dropdown), or when the B End is still empty."""
+		if not self.nearest_odf:
+			return
+		odf_changed = self.is_new() or self.has_value_changed("nearest_odf")
+		b_end_by_hand = not self.is_new() and self.has_value_changed("b_end")
+		if (odf_changed and not b_end_by_hand) or not self.b_end:
+			name = b_end_from_odf(self.nearest_odf)
+			if name:
+				self.b_end = name
+
+	# Date: 2026-12-04
+	def check_a_end_permission(self):
+		"""No Fiber Team while A End Permission is not Yes on a surveyed work order (user: "if A end
+		permission not received, no need to proceed further"). Only when the Fiber Team is being given,
+		so older work orders that already have one still save.
+		2026-12-10 (user: "if said No permission for A end then stop further process"): while blocked,
+		none of the later-stage data (PROGRESS_FIELDS) may be entered or changed; values already there
+		are left alone, so an older work order set to No still saves."""
+		if self.is_bulk_save() or not a_end_blocked(self.as_dict()):
+			return
+		changed = [f for f in PROGRESS_FIELDS if self.get(f) and (self.is_new() or self.has_value_changed(f))]
+		if changed:
+			labels = ", ".join(_(self.meta.get_label(f)) for f in changed)
+			frappe.throw(
+				_("A End Permission is {0}: the work order is stopped, so {1} cannot be entered. Set it to "
+				  "Yes once the A end permission is received.").format(
+					frappe.bold(_("No") if self.a_end_permission == "No" else _("not Yes yet")), labels),
+				title=_("A End permission pending"),
+			)
 
 	# Date: 2026-10-29
 	def set_billing_values(self):
@@ -58,15 +157,49 @@ class FTTHWorkOrder(Document):
 					self.set(field, value)
 		self.final_amount = final_amount(self.base_amount, self.gst_amount)
 
+	# Date: 2026-12-04
+	@property
+	def billing_section_name_view(self):
+		"""Virtual field on the Billing tab: the Section Name kept on the Details tab."""
+		return self.get("billing_section_name")
+
 	# Date: 2026-10-29
+	# Date: 2026-12-10
+	def set_area_manager_from_node(self):
+		"""The Area Manager is node-wise: a new work order, or one moved to another GIS Node, takes the
+		node's Area Manager and number when the node has one. On an existing work order a name changed
+		by hand in the same save is kept; a node without an Area Manager leaves the work order's as is."""
+		if not self.gis or not (self.is_new() or self.has_value_changed("gis")):
+			return
+		if not self.is_new() and self.has_value_changed("area_manager"):
+			return
+		node = frappe.db.get_value("GIS Node", self.gis, ["area_manager", "area_manager_no"], as_dict=True)
+		if node and node.area_manager:
+			self.area_manager = node.area_manager
+			self.area_manager_no = node.area_manager_no or self.area_manager_no
+
 	def set_area_manager_user(self):
-		"""Area Manager (Login) from the Area Manager name, when exactly one enabled user has that
-		full name. Left alone when already chosen by hand."""
+		"""Area Manager (Login) from the Area Manager name (2026-12-04: login_of - Field Staff >
+		Employee > User, else the one user with that full name). Left alone when chosen by hand."""
+		# 2026-12-02: Area Manager can now be typed over; a changed name looks the login up again,
+		# unless the login was also changed by hand in the same save.
+		if (not self.is_new() and self.has_value_changed("area_manager")
+				and not self.has_value_changed("area_manager_user")):
+			self.area_manager_user = None
 		if self.area_manager_user or not self.area_manager:
 			return
-		users = frappe.get_all("User", filters={"full_name": self.area_manager.strip(), "enabled": 1}, pluck="name")
-		if len(users) == 1:
-			self.area_manager_user = users[0]
+		self.area_manager_user = login_of(self.area_manager)
+
+	# Date: 2026-12-04
+	def set_manager_user(self):
+		"""Manager (Login) from the Manager (GIS Node), like Area Manager (Login); a changed Manager
+		looks it up again unless the login was also changed by hand in the same save."""
+		if (not self.is_new() and self.has_value_changed("manager")
+				and not self.has_value_changed("manager_user")):
+			self.manager_user = None
+		if self.manager_user or not self.manager:
+			return
+		self.manager_user = login_of(self.manager)
 
 	def check_duplicate_wo(self):
 		if not self.wo_id:
@@ -108,7 +241,14 @@ class FTTHWorkOrder(Document):
 		"""Find the KMZ pins for the A end and B end; use their coordinates when none were typed."""
 		for name, ll_field, point_field in ((self.end_location, "end_lat_long", "end_point"),
 											(self.new_b_end or self.b_end, "b_end_lat_long", "b_end_point")):
-			if not name or self.get(point_field):
+			# 2026-12-02: a pin chosen by hand fills an empty Lat, Long from the pin (user's request)
+			if self.get(point_field):
+				if parse_lat_long(self.get(ll_field))[0] is None:
+					ll = frappe.db.get_value("KMZ Point", self.get(point_field), ["latitude", "longitude"])
+					if ll and ll[0] and ll[1]:
+						self.set(ll_field, f"{ll[0]:.7f}, {ll[1]:.7f}")
+				continue
+			if not name:
 				continue
 			m = Matcher()
 			for p in frappe.get_all("KMZ Point", filters={"point_name": name.strip()},
@@ -120,6 +260,15 @@ class FTTHWorkOrder(Document):
 				self.set(point_field, pin[0])
 				if not near[0]:
 					self.set(ll_field, f"{pin[1]:.7f}, {pin[2]:.7f}")
+		# 2026-12-02: B End still without coordinates -> look the building up without its ODF words
+		# ("Vitthal Seva Sadan-Plan ODF" -> "Vitthal Seva Sadan") in KMZ pins, FTTH Master Data and
+		# other work orders (user's request: "b end lat long from master ignoring odf").
+		if (self.new_b_end or self.b_end) and parse_lat_long(self.b_end_lat_long)[0] is None:
+			found = b_end_location(self.new_b_end or self.b_end, self.gis, self.name)
+			if found:
+				self.b_end_lat_long = found["lat_long"]
+				if found.get("point") and not self.b_end_point:
+					self.b_end_point = found["point"]
 
 	def match_kmz_route(self):
 		"""Link the KMZ route named '<End Location> to …'. When several share the name, take the one
@@ -152,29 +301,101 @@ class FTTHWorkOrder(Document):
 	def apply_derived_values(self):
 		settings = frappe.get_cached_doc("FTTH Settings")
 		values = self.as_dict()
-		for key in ("rfs_date", "wo_received_date", "work_completed_date"):
+		# 2026-12-02: + the closure dates, which logic.derive() keeps for the site aging, and the
+		# Handover (HO) Date, which now sets the RFS Date
+		for key in ("rfs_date", "wo_received_date", "work_completed_date", "financial_closure_date",
+					"final_closure_date", "ho_date"):
 			values[key] = getdate(values[key]) if values.get(key) else None
 		if self.kmz_route and not self.kmz_route_length:
 			self.kmz_route_length = frappe.db.get_value("KMZ Route", self.kmz_route, "length_m")
 			values["kmz_route_length"] = self.kmz_route_length
-		derived = derive(values, flt(settings.survey_diff_pct) or 50, flt(settings.kmz_diff_pct) or 30)
+		# 2026-12-10: a plain Save keeps the saved Stage when the work order would go to someone else;
+		# only send_to_next_stage() (flags.send_stage) and imports / patches move it on directly.
+		keep = None
+		if not self.is_new() and not self.flags.send_stage and not self.is_bulk_save():
+			keep = frappe.db.get_value(self.doctype, self.name, "stage")
+		derived = derive(values, flt(settings.survey_diff_pct) or 50, flt(settings.kmz_diff_pct) or 30,
+						 keep_stage=keep)
+		self.flags.next_stage = derived.pop("next_stage", None)
 		for field, value in derived.items():
 			if self.meta.has_field(field):
 				self.set(field, value)
 		route_coords = None
 		if self.kmz_route:
 			route_coords = line_from_geojson(frappe.db.get_value("KMZ Route", self.kmz_route, "location"))
-		self.route_map = route_map_geojson(self.as_dict(), route_coords, self.kmz_route)
+		self.update_road_route()  # 2026-12-04
+		road = json.loads(self.road_route) if self.road_route else None
+		self.route_map = route_map_geojson(self.as_dict(), route_coords, self.kmz_route, road)
+
+	# Date: 2026-12-10
+	def set_section_name(self):
+		"""Section Name = "<A end> to <B end>" (user: "in section name it should be A end and B end, A end is
+		new and B end is existing"): the End Location (new building) and the B End Location (existing
+		building). Filled when empty, and kept in step while it still is the automatic name, so a changed
+		end updates it; a name typed by hand or taken from the HOTO sheet is never overwritten."""
+		auto = section_name_of(self)
+		if not auto:
+			return
+		before = self.get_doc_before_save()
+		if not self.billing_section_name or (before and self.billing_section_name == section_name_of(before)):
+			self.billing_section_name = auto
+
+	# Date: 2026-12-10
+	def is_bulk_save(self):
+		"""Saved by an FTTH Import, a data import or a patch: stages move on directly, nobody is told."""
+		return bool(self.flags.from_ftth_import or frappe.flags.in_import or frappe.flags.in_patch)
+
+	# Date: 2026-12-10
+	def set_stage_sent(self):
+		"""stage_sent = the people at the current Stage have been told. A new work order typed on the
+		form starts unsent (its creator still checks it and then presses Send); the Send button sets it.
+		Imports keep the field's default 1, as they never notify anyone."""
+		if self.flags.send_stage:
+			self.stage_sent = 1
+		elif self.is_new() and not self.is_bulk_save():
+			self.stage_sent = 0
+
+	# Date: 2026-12-04
+	def update_road_route(self):
+		"""Road route B end -> A end from OpenRouteService (FTTH Settings key), asked only when the two
+		ends' coordinates changed, so ordinary saves do not use the daily quota. Imports never ask.
+		No key, an end missing or a failed request: no road route (the map shows the straight line)."""
+		a = (self.get("latitude"), self.get("longitude"))
+		b = (self.get("b_end_latitude"), self.get("b_end_longitude"))
+		if not (a[0] and a[1] and b[0] and b[1]):
+			self.road_route = self.road_route_for = None
+			self.road_distance = 0
+			return
+		key = f"{flt(b[0], 6)},{flt(b[1], 6)}>{flt(a[0], 6)},{flt(a[1], 6)}"
+		if key == self.road_route_for or self.flags.from_ftth_import or frappe.flags.in_import or frappe.flags.in_patch:
+			return
+		found = road_route((b[0], b[1]), (a[0], a[1]))
+		if found is None:
+			return  # not configured or failed: keep what there was; tried again on the next save
+		coords, metres = found
+		self.road_route = json.dumps(coords)
+		self.road_distance = metres
+		self.road_route_for = key
+
+	# Date: 2026-12-04
+	def onload(self):
+		"""The form shows as many Splicer + Assistant Splicer teams as FTTH Settings says."""
+		self.set_onload("splicing_teams", splicing_team_count())
 
 	def validate_people(self):
-		for field, expected in (("splicer", "Splicer"), ("assistant_splicer", "Assistant Splicer"),
-								("rider_1", "Rider"), ("rider_2", "Rider")):
+		# 2026-12-04: "Rider" is called Assistant Splicer now (user); Field Staff typed Rider still fit.
+		# Teams 3 and 4 added (FTTH Settings > Splicing Teams per Work Order).
+		splicer, assistant = ("Splicer",), ("Assistant Splicer", "Rider")
+		checks = [("assistant_splicer", assistant)]
+		for s_field, a_field in SPLICING_TEAM_FIELDS:
+			checks += [(s_field, splicer), (a_field, assistant)]
+		for field, expected in checks:
 			name = self.get(field)
 			if name and self.flags.get("from_ftth_import") is not True:
 				kind = frappe.db.get_value("Field Staff", name, "staff_type")
-				if kind and kind != expected:
+				if kind and kind not in expected:
 					frappe.msgprint(
-						_("{0} is registered as {1}, not {2}.").format(frappe.bold(name), kind, expected),
+						_("{0} is registered as {1}, not {2}.").format(frappe.bold(name), kind, _(expected[0])),
 						indicator="orange", alert=True,
 					)
 
@@ -195,9 +416,407 @@ class FTTHWorkOrder(Document):
 								update_modified=False)
 
 
+# Date: 2026-12-10
+@frappe.whitelist()
+def drawn_route(name):
+	"""For the form's route drawing map: the points of the KMZ Route drawn earlier on this work order,
+	[[lat, lon, kmz point info or None], ...] including both ends, or [] when none was drawn here.
+	2026-12-10: a checkpoint snapped to a KMZ Point comes back linked to it ({name, title, type, colour})
+	and at that point's current position, so a corrected point moves the route with it."""
+	frappe.get_doc("FTTH Work Order", name).check_permission("read")
+	location = frappe.db.get_value("KMZ Route", {"dedupe_key": drawn_route_key(name)}, "location")
+	if not location:
+		return []
+	coords = line_from_geojson(location)
+	links = {}
+	try:
+		for c in json.loads(location)["features"][0]["properties"].get("checkpoints") or []:
+			links[cint(c.get("index"))] = c.get("kmz_point")
+	except (ValueError, KeyError, IndexError, TypeError):
+		pass  # a route without the checkpoint list: plain points
+	types = kmz_pin_types()
+	out = []
+	for i, (lon, lat) in enumerate(coords):
+		info = kmz_point_info(links.get(i), types) if links.get(i) else None
+		out.append([info["lat"], info["lon"], info] if info else [lat, lon, None])
+	return out
+
+
+# Date: 2026-12-10
+def kmz_point_info(point, types=None):
+	"""Name, title, pin type, colour and position of a KMZ Point, or None when it no longer exists."""
+	row = frappe.db.get_value("KMZ Point", point, ["name", "point_name", "latitude", "longitude"], as_dict=True)
+	if not row or not (flt(row.latitude) and flt(row.longitude)):
+		return None
+	types = types or kmz_pin_types()
+	t = types[pin_type_index(types, row.point_name)]
+	return {"name": row.name, "title": row.point_name or row.name, "type": t["label"], "colour": t["colour"],
+			"lat": flt(row.latitude), "lon": flt(row.longitude)}
+
+
+def drawn_route_key(name):
+	return f"wo-drawn|{name}"
+
+
+# Date: 2026-12-10
+NEARBY_KMZ_PAD_M = 300  # how far around the two ends the drawing map shows KMZ points
+NEARBY_KMZ_LIMIT = 3000
+
+
+@frappe.whitelist()
+def nearby_kmz_points(name):
+	"""For the route drawing map's Index (user: "on top right add that map ka index so they can see the
+	actual points, tree hai, encloser hai"): the KMZ Points within NEARBY_KMZ_PAD_M of the work order's
+	two ends, each with its pin type from KMZ Map Settings (same rules as the KMZ Map page).
+	Returns {"types": [{label, colour}], "points": [[name, title, lat, lon, type index]], "limit_hit"}."""
+	doc = frappe.get_doc("FTTH Work Order", name)
+	doc.check_permission("read")
+	ends = [(flt(doc.latitude), flt(doc.longitude)), (flt(doc.b_end_latitude), flt(doc.b_end_longitude))]
+	ends = [e for e in ends if e[0] and e[1]]
+	if not ends:
+		return {"types": [], "points": [], "limit_hit": False}
+	pad_lat = NEARBY_KMZ_PAD_M / 110570
+	pad_lon = NEARBY_KMZ_PAD_M / (111320 * max(0.1, abs(math.cos(math.radians(ends[0][0])))))
+	rows = frappe.db.sql(
+		"""select name, point_name, latitude, longitude from `tabKMZ Point`
+		where latitude between %s and %s and longitude between %s and %s limit %s""",
+		(min(e[0] for e in ends) - pad_lat, max(e[0] for e in ends) + pad_lat,
+		 min(e[1] for e in ends) - pad_lon, max(e[1] for e in ends) + pad_lon, NEARBY_KMZ_LIMIT + 1),
+	)
+	types = kmz_pin_types()
+	points = [[r[0], r[1] or "", round(flt(r[2]), 7), round(flt(r[3]), 7), pin_type_index(types, r[1])]
+		for r in rows[:NEARBY_KMZ_LIMIT]]
+	return {"types": [{"label": t["label"], "colour": t["colour"]} for t in types], "points": points,
+			"limit_hit": len(rows) > NEARBY_KMZ_LIMIT}
+
+
+def kmz_pin_types():
+	"""Pin types from KMZ Map Settings, as the KMZ Map page reads them (kmz_map.js km_apply_settings):
+	"Name has word" matches whole words (a word ending in * matches any ending), "Short code" matches
+	codes such as 1PZ21, "Everything else" matches the rest. Falls back to one "Point" type."""
+	types = []
+	for r in frappe.get_single("KMZ Map Settings").get("pin_types") or []:
+		if r.match_type == "Short code (e.g. 1PZ21)":
+			test = re.compile(r"^(?=.*\d)[a-z0-9:-]{2,8}$", re.I)
+		elif r.match_type == "Everything else":
+			test = re.compile(r"^")
+		else:
+			words = [w.strip().lower() for w in (r.keywords or "").split(",") if w.strip()]
+			parts = [rf"\b{re.escape(w[:-1])}\w*" if w.endswith("*") else rf"\b{re.escape(w)}\b" for w in words]
+			test = re.compile("|".join(parts), re.I) if parts else re.compile(r"(?!)")
+		types.append({"label": r.label, "colour": r.colour or "#7c3aed", "test": test})
+	return types or [{"label": _("Point"), "colour": "#7c3aed", "test": re.compile(r"^")}]
+
+
+def pin_type_index(types, title):
+	t = (title or "").strip()
+	return next((i for i, ty in enumerate(types) if ty["test"].search(t)), len(types) - 1)
+
+
+# Date: 2026-12-10
+@frappe.whitelist(methods=["POST"])
+def save_drawn_route(name, points, links=None):
+	"""Save the route drawn on the form's map (user: "give option to map point on map and already have
+	start and end point on it"): points = [[lat, lon], ...] from the A end through the checkpoints to the
+	B end. It is stored as a KMZ Route named "<End Location> to <B end>" (one per work order, updated
+	when drawn again) and becomes this work order's KMZ Route; its length is the KMZ Route Length.
+	2026-12-10 (user: "if I connect to an already existing checkpoint it will be the same point, right?"
+	-> "add all three"): links = the KMZ Point name for each point snapped to one (None otherwise). Such a
+	checkpoint takes the KMZ Point's own position, is listed in the route's "checkpoints" property
+	(index, kmz_point, title, type), and the work order's Route Via lists them."""
+	doc = frappe.get_doc("FTTH Work Order", name)
+	doc.check_permission("write")
+	points = frappe.parse_json(points) if isinstance(points, str) else points
+	links = (frappe.parse_json(links) if isinstance(links, str) else links) or []
+	types = kmz_pin_types()
+	coords, checkpoints = [], []
+	for i, p in enumerate(points or []):
+		lat, lon = flt(p[0]), flt(p[1])
+		if not (-90 <= lat <= 90 and -180 <= lon <= 180) or not (lat or lon):
+			frappe.throw(_("A point on the route is not a valid position."))
+		# the two ends are the work order's own positions, never a KMZ Point
+		info = kmz_point_info(links[i], types) if 0 < i < len(points) - 1 and i < len(links) and links[i] else None
+		if info:
+			lat, lon = info["lat"], info["lon"]
+			checkpoints.append({"index": i, "kmz_point": info["name"], "title": info["title"], "type": info["type"]})
+		coords.append([lon, lat])  # GeoJSON order
+	if len(coords) < 2:
+		frappe.throw(_("The route needs at least its two ends."))
+	b_end = doc.get("final_b_end") or doc.get("new_b_end") or doc.get("b_end") or _("B end")
+	route_name = f"{(doc.end_location or doc.name).strip()} to {b_end}"[:140]
+	location = json.dumps({"type": "FeatureCollection", "features": [{"type": "Feature",
+		"properties": {"name": route_name, "checkpoints": checkpoints},
+		"geometry": {"type": "LineString", "coordinates": coords}}]})
+	doc.route_via = route_via_text(checkpoints, len(coords) - 2)
+	key = drawn_route_key(doc.name)
+	existing = frappe.db.get_value("KMZ Route", {"dedupe_key": key})
+	route = frappe.get_doc("KMZ Route", existing) if existing else frappe.new_doc("KMZ Route")
+	route.update({"route_name": route_name, "a_end": doc.end_location, "b_end": b_end, "gis": doc.gis,
+		"location": location, "source_file": _("Drawn on work order {0}").format(doc.name), "dedupe_key": key})
+	# the user may edit this work order; KMZ Route itself is often read-only for field roles
+	route.save(ignore_permissions=True)
+	doc.kmz_route = route.name
+	doc.kmz_route_length = route.length_m
+	# 2026-12-10: write permission on this work order was checked above; KMZ Route is on the Project Head's
+	# permission level, so a normal save would quietly drop the link for an Area Manager who drew the route
+	doc.save(ignore_permissions=True)
+	return {"kmz_route": route.name, "length_m": route.length_m, "via": len(checkpoints)}
+
+
+# Date: 2026-12-10
+def route_via_text(checkpoints, total):
+	"""Route Via on the work order: counts per pin type, then the order of the KMZ points, e.g.
+	"Tree 2 · Encloser / JC 1 (3 of 5 checkpoints on KMZ points)" and
+	"A end → Festival apt encloser (Encloser / JC) → Tree (Tree) → … → B end"."""
+	if not checkpoints:
+		return _("No checkpoint on a KMZ point ({0} checkpoints drawn).").format(total) if total else None
+	counts = {}
+	for c in checkpoints:
+		counts[c["type"]] = counts.get(c["type"], 0) + 1
+	head = " · ".join(f"{t} {n}" for t, n in counts.items())
+	head += " " + _("({0} of {1} checkpoints on KMZ points)").format(len(checkpoints), total)
+	names = " → ".join(f"{c['title']} ({c['type']})" if c["title"] != c["type"] else c["title"] for c in checkpoints)
+	return f"{head}\n{_('A end')} → {names} → {_('B end')}"
+
+
+# Date: 2026-12-10
+def section_name_of(doc):
+	"""Automatic Section Name: "<End Location> to <B end>", or None while either end is missing."""
+	a = " ".join((doc.get("end_location") or "").split())
+	b = " ".join((doc.get("final_b_end") or doc.get("new_b_end") or doc.get("b_end") or "").split())
+	return f"{a} to {b}"[:140] if a and b else None
+
+
+# Date: 2026-12-10
+# Stages at which the work is physically done (fiber work and splicing finished), so the KMZ can be approved
+KMZ_APPROVAL_STAGES = ("Final Details by Project Head", "AT & HOTO by Project Head", "Billing by Accounts")
+KMZ_APPROVER_ROLES = ("Project Head", "System Manager")
+
+
+@frappe.whitelist(methods=["POST"])
+def approve_kmz(name):
+	"""The form's "Approve KMZ" button (user: "when Project Head will approve KMZ that date will be
+	counted as work order completion date"). Only the Project Head (or System Manager), only with a KMZ
+	Route or KMZ File, and only once fiber work and splicing are done (KMZ_APPROVAL_STAGES), so an early
+	approval cannot skip those stages. Sets KMZ Approved Date / By, ticks KMZ Done and makes the approval
+	date the Work Completed Date (which, as before, also fills an empty Handover Date and lets the work
+	order go on to AT & HOTO with "Mark RFS Done")."""
+	if not set(KMZ_APPROVER_ROLES) & set(frappe.get_roles()):
+		frappe.throw(_("Only the Project Head can approve the KMZ."), frappe.PermissionError)
+	doc = frappe.get_doc("FTTH Work Order", name)
+	doc.check_permission("write")
+	if doc.kmz_approved_date:
+		frappe.throw(_("The KMZ was already approved on {0}.").format(frappe.format(doc.kmz_approved_date, {"fieldtype": "Date"})))
+	if not (doc.kmz_route or doc.kmz_file):
+		frappe.throw(_("Attach the KMZ File or draw / pick the KMZ Route first."))
+	if doc.stage not in KMZ_APPROVAL_STAGES:
+		frappe.throw(_("The KMZ can be approved once fiber work and splicing are done (stage {0}). Now: {1}.").format(
+			frappe.bold(_("Final Details by Project Head")), frappe.bold(doc.stage)))
+	today = getdate()
+	doc.kmz_approved_date = today
+	doc.kmz_approved_by = frappe.session.user
+	doc.kmz_done = 1
+	doc.work_completed_date = today  # the approval day counts as the work order's completion
+	doc.save()
+	doc.add_comment("Info", _("KMZ approved; Work Completed Date set to {0}").format(frappe.format(today, {"fieldtype": "Date"})))
+	return {"date": str(today), "stage": doc.stage}
+
+
+@frappe.whitelist()
+def send_to_next_stage(name):
+	"""2026-12-10: the form's "Send to ..." button. The work order is already saved; this moves it to the
+	stage its data allows and marks it sent, so ftth_stages.on_update tells whoever acts next."""
+	doc = frappe.get_doc("FTTH Work Order", name)
+	doc.check_permission("write")
+	# 2026-12-10: A End Permission "No" stops the work order: nothing is sent to anyone
+	if doc.a_end_permission == "No" and doc.issue_type != "Cancelled":
+		frappe.throw(_("A End Permission is No: the work order is stopped and cannot be sent. Set it to Yes "
+					   "once the A end permission is received."), title=_("A End permission refused"))
+	before = (doc.stage, cint(doc.stage_sent))
+	doc.flags.send_stage = True
+	doc.save()
+	if (doc.stage, cint(doc.stage_sent)) == before:
+		frappe.msgprint(_("Nothing new to send: the work order is still at {0}.").format(frappe.bold(doc.stage)),
+						indicator="orange")
+	return doc.stage
+
+
 @frappe.whitelist()
 def preview_wo_number(wo_number):
 	"""Used by the form to show WO ID / date / segment while typing."""
 	info = parse_wo_number(wo_number)
 	info["existing"] = frappe.db.get_value("FTTH Work Order", {"wo_id": info["wo_id"]}) if info["wo_id"] else None
 	return info
+
+
+# Date: 2026-12-02
+def b_end_location(b_end, gis=None, exclude=None):
+	"""Coordinates of the B End building: {"building", "lat_long", "source", "point"} or None.
+	The ODF words are dropped first (logic.b_end_building). Looked up by exact building name (case
+	does not matter) in KMZ Point, then FTTH Master Data (End Location Name), then other FTTH Work
+	Orders (End Location); within each, a row on the work order's GIS wins."""
+	building = b_end_building(b_end)
+	if not building:
+		return None
+	gis = (gis or "").strip().upper()
+
+	def pick(rows):
+		rows = [r for r in rows if r.lat is not None]
+		on_gis = [r for r in rows if gis and (r.gis or "").strip().upper() == gis]
+		return (on_gis or rows or [None])[0]
+
+	# 2026-12-02: the building's pin, else its encloser pin ("<Building> Encloser"; for an ODF code
+	# like "S6F07" the node's "S6F Encloser"), tried in that order (logic.b_end_pin_names).
+	for pin_name in b_end_pin_names(building):
+		pins = frappe.get_all("KMZ Point", filters={"point_name": pin_name},
+							  fields=["name", "point_name", "latitude as lat", "longitude as lon", "gis"], limit=50)
+		best = pick([frappe._dict(r, lat=r.lat if r.lat and r.lon else None) for r in pins])
+		if best:
+			return {"building": best.point_name, "lat_long": f"{best.lat:.7f}, {best.lon:.7f}",
+					"source": "KMZ Point", "point": best.name}
+
+	sources = (("FTTH Master Data", "end_location_name", "end_location_lat_long"),
+			   ("FTTH Work Order", "end_location", "end_lat_long"))
+	for doctype, name_field, ll_field in sources:
+		filters = {name_field: building, ll_field: ["is", "set"]}
+		if doctype == "FTTH Work Order" and exclude:
+			filters["name"] = ["!=", exclude]
+		rows = frappe.get_all(doctype, filters=filters, fields=["name", f"{ll_field} as ll", "gis"], limit=50)
+		for r in rows:
+			r.lat, r.lon = parse_lat_long(r.ll)
+		best = pick(rows)
+		if best:
+			return {"building": building, "lat_long": f"{best.lat}, {best.lon}", "source": doctype}
+	return None
+
+
+@frappe.whitelist()
+def find_b_end_location(b_end, gis=None, name=None):
+	"""Form: B End coordinates right after Extract & Fill / typing the B End (same as on save)."""
+	frappe.has_permission("FTTH Work Order", "read", throw=True)
+	return b_end_location(b_end, gis, name)
+
+
+# Date: 2026-12-02
+def update_site_aging():
+	"""Daily (hooks.py scheduler) and once from a patch: refresh both site agings of every work order
+	in one SQL update, without touching 'modified'. Same rule as logic.derive(): days from the WO
+	Received Date to the closure date, or to today while the site is open; none for cancelled sites
+	or a received date after the end date (stored as 0: Int columns cannot be NULL)."""
+	for column, closure in (("aging_financial", "financial_closure_date"), ("aging_final", "final_closure_date")):
+		frappe.db.sql(f"""
+			update `tabFTTH Work Order`
+			set `{column}` = case
+				when `stage` = 'Cancelled' or `wo_received_date` is null
+					or `wo_received_date` > coalesce(`{closure}`, curdate()) then 0
+				else datediff(coalesce(`{closure}`, curdate()), `wo_received_date`)
+			end""")
+	frappe.db.commit()
+
+
+# Date: 2026-12-04
+def login_of(person):
+	"""Login of a person named on the GIS Node (Field Staff name): the Field Staff's Employee's User
+	ID, else the one enabled user with that full name (the rule used since 2026-10-29), else None."""
+	person = (person or "").strip()
+	if not person:
+		return None
+	employee = frappe.db.get_value("Field Staff", person, "employee")
+	user = frappe.db.get_value("Employee", employee, "user_id") if employee else None
+	if user and frappe.db.get_value("User", user, "enabled"):
+		return user
+	users = frappe.get_all("User", filters={"full_name": person, "enabled": 1}, pluck="name")
+	return users[0] if len(users) == 1 else None
+
+
+# 2026-12-10: "Route Along" profile -> server of the public OpenStreetMap routing (routing.openstreetmap.de,
+# the router behind "Directions" on openstreetmap.org; fair use, no key)
+OSRM_SERVERS = {"foot-walking": "routed-foot", "driving-car": "routed-car", "cycling-regular": "routed-bike"}
+OSRM_URL = "https://routing.openstreetmap.de/{server}/route/v1/driving/{a};{b}"
+OSM_PROVIDER, ORS_PROVIDER = "OpenStreetMap (OSRM)", "OpenRouteService"
+
+
+# Date: 2026-12-04 (2026-12-10: provider choice, OpenStreetMap OSRM by default)
+def road_route(start, end):
+	"""([[lon, lat], ...], metres) of the way from start to end (lat, lon) along the roads, with the
+	FTTH Settings (OH Settings) provider and profile: OpenRouteService when chosen and its key is set,
+	else the public OpenStreetMap OSRM routing (no key; also used when OpenRouteService fails).
+	None when the request fails (logged in Error Log, never stops the save)."""
+	settings = frappe.get_cached_doc("FTTH Settings")
+	profile = settings.get("road_route_profile") or "foot-walking"
+	if (settings.get("road_route_provider") or OSM_PROVIDER) == ORS_PROVIDER and settings.get("ors_api_key"):
+		found = ors_road_route(settings, profile, start, end)
+		if found:
+			return found
+	return osrm_road_route(profile, start, end)
+
+
+# Date: 2026-12-10
+def osrm_road_route(profile, start, end):
+	"""Route from the public OpenStreetMap OSRM servers. They ask for a User-Agent naming the app and
+	at most about one request a second; the work order asks only when its ends change, so this is
+	a few requests a day."""
+	server = OSRM_SERVERS.get(profile, "routed-foot")
+	a = f"{flt(start[1], 6)},{flt(start[0], 6)}"  # OSRM takes lon,lat
+	b = f"{flt(end[1], 6)},{flt(end[0], 6)}"
+	try:
+		r = requests.get(
+			OSRM_URL.format(server=server, a=a, b=b),
+			params={"overview": "full", "geometries": "geojson"},
+			headers={"User-Agent": "emp_tracking-ftth-road-route/1.0 (Frappe app)"},
+			timeout=15,
+		)
+		r.raise_for_status()
+		data = r.json()
+		if data.get("code") != "Ok" or not data.get("routes"):
+			return None  # no road between the two ends (e.g. a point off the map)
+		route = data["routes"][0]
+		return route["geometry"]["coordinates"], round(flt(route.get("distance")))
+	except Exception:
+		frappe.log_error(title="FTTH road route (OpenStreetMap OSRM) failed")
+		return None
+
+
+# Date: 2026-12-04 (body of the former road_route, 2026-12-10 split out)
+def ors_road_route(settings, profile, start, end):
+	"""Route from OpenRouteService's directions API with the settings' key."""
+	api_key = settings.get_password("ors_api_key", raise_exception=False)
+	if not api_key:
+		return None
+	try:
+		r = requests.post(
+			f"https://api.openrouteservice.org/v2/directions/{profile}/geojson",
+			json={"coordinates": [[flt(start[1]), flt(start[0])], [flt(end[1]), flt(end[0])]]},
+			headers={"Authorization": api_key, "Content-Type": "application/json"},
+			timeout=15,
+		)
+		r.raise_for_status()
+		feature = r.json()["features"][0]
+		coords = feature["geometry"]["coordinates"]
+		metres = flt(feature["properties"]["summary"].get("distance"))
+		return coords, round(metres)
+	except Exception:
+		frappe.log_error(title="FTTH road route (OpenRouteService) failed")
+		return None
+
+
+# Date: 2026-12-04
+@frappe.whitelist()
+def b_end_choices(txt=None):
+	"""B End Location dropdown: buildings of work orders already RFS (an existing RFS ODF) and B ends
+	used before, matching what is typed (up to 20)."""
+	frappe.has_permission("FTTH Work Order", "read", throw=True)
+	like = f"%{(txt or '').strip()}%"
+	rfs = frappe.get_all("FTTH Work Order", filters=[["end_location", "like", like], ["rfs_date", "is", "set"]],
+						 pluck="end_location", distinct=True, order_by="end_location asc", limit=20)
+	used = frappe.get_all("FTTH Work Order", filters=[["b_end", "like", like]], pluck="b_end", distinct=True,
+						  order_by="b_end asc", limit=20)
+	names = list(dict.fromkeys(n.strip() for n in rfs + used if n and n.strip()))
+	return names[:20]
+
+
+# Date: 2026-12-04
+@frappe.whitelist()
+def b_end_from_nearest_odf(nearest_odf=None):
+	"""The building name the form puts in B End Location when Nearest ODF / JC is typed."""
+	return b_end_from_odf(nearest_odf)

@@ -10,6 +10,7 @@
   "team_name",
   "series_no",
   "contact_no",
+  "team_login",
   "team_area",
   "is_active",
   "sec_areas",
@@ -44,13 +45,20 @@
    "label": "Contact No"
   },
   {
+   "fieldname": "team_login",
+   "fieldtype": "Link",
+   "options": "User",
+   "label": "Team Login",
+   "description": "This user sees only this team's work orders and gets the Fiber Work notifications. Gets the Fiber Team role on save."
+  },
+  {
    "fieldname": "team_area",
    "fieldtype": "Link",
    "options": "Area",
    "label": "Team Area",
    "in_list_view": 1,
    "in_standard_filter": 1,
-   "description": "The EVision team area (Area 1-6) this fiber team works in."
+   "description": "The RKBG team area (Area 1-6) this fiber team works in."
   },
   {
    "default": "1",
@@ -80,7 +88,7 @@
    "link_fieldname": "fiber_team"
   }
  ],
- "modified": "2026-11-30 12:00:00.000000",
+ "modified": "2026-12-02 21:00:00.000000",
  "modified_by": "Administrator",
  "module": "FTTH",
  "name": "Fiber Team",
@@ -128,5 +136,5 @@
  "sort_order": "ASC",
  "states": [],
  "track_changes": 1,
- "search_fields": "series_no"
+ "search_fields": "series_no,team_area"
 }

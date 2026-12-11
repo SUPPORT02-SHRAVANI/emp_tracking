@@ -7,6 +7,51 @@
 //   2026-10-29  Route Map shows the route length in metres on the line and under the map.
 //   2026-10-29  Save button named after the next owner, as on New Project ("Send to Area Manager",
 //               "Send to Project Head", "Send to Fiber Team", "Mark RFS Done", "Close Project").
+//   2026-12-02  Extract & Fill also takes the vendor / IBD Team from "Hi <vendor> team,", the Area
+//               and CORE (Fiber Type) from the MWO message.
+//   2026-12-02  Company Engineer (No) and Area Manager (No) editable; refilled from a changed GIS.
+//   2026-12-02  B End Lat, Long filled from the master when the B End is set (ODF words ignored).
+//   2026-12-02  Picking an End / B End KMZ Pin fills that end's Lat, Long from the pin.
+//   2026-12-02  Distance Issue split from B End Issue; either needs the B End approval (get_next_stage).
+//   2026-12-02  Route Map: planned route (B end -> A end line) dashed orange with its own label.
+//   2026-12-02  Route Map zooms to 22 (ftth.deep_zoom).
+//   2026-12-02  Handover (HO) Date is the RFS date too (RFS Date field hidden); get_next_stage uses it.
+//   2026-12-02  Extract & Fill runs once per click (messages were shown twice) and offers to
+//               create a vendor missing from the IBD Team master.
+//   2026-12-04  A / B End Permission Yes / No: a surveyed work order without A End "Yes" stays at Survey
+//               (get_next_stage, red notice). B End Location: filled from Nearest ODF / JC, dropdown of
+//               RFS buildings / earlier B ends (typing a new one still works). Route Map: the road
+//               route (OpenRouteService) drawn solid blue with its length (ROAD_LINE).
+//   2026-12-04  Splicing teams: as many Splicer + Assistant Splicer (was "Rider") teams as FTTH Settings
+//               says (show_splicing_teams, 1-4). New work orders need the Route Video (Fiber Team) to
+//               finish Fiber Work and both splicing photos to finish Splicing (get_next_stage, notice).
+//   2026-12-10  Save first, then send: the primary button is always "Save" (stores the data only); a
+//               separate "Send to ..." / "Mark RFS Done" / "Close Work Order" button on the saved form
+//               moves the work order on and tells the next person (send_label, send_work_order).
+//   2026-12-10  After a new work order's first save the form asks "Send this work order by mail?"
+//               (mail_dialog): addresses suggested from FTTH Settings, more can be added. "Mail Work
+//               Order" button opens it any time.
+//   2026-12-10  A End Permission "No" stops the work order for good: stays at Survey (get_next_stage),
+//               no Send button (send_label), red notice even without a survey distance (refresh).
+//   2026-12-10  "Draw Route on Map" (KMZ section): map with A / B end pinned, click to add checkpoints,
+//               saved as the work order's KMZ Route (draw_route_dialog).
+//   2026-12-10  Drawing map: Index top right with the KMZ points nearby by pin type (tree, encloser,
+//               pole ...; hide / show per type); clicking a point puts a checkpoint on it.
+//   2026-12-10  A checkpoint put on a KMZ point stays linked to it (cp(...).kmz, sent as "links"): drawn
+//               in that type's colour with its name, saved with the route, listed in Route Via; dragged
+//               away it becomes a plain checkpoint; the same point cannot be added twice.
+//   2026-12-10  "Approve KMZ" button (Project Head, from Final Details on): approval date = Work Completed Date.
+
+// Same name as logic.PLANNED_LINE (the planned A end -> B end line on the Route Map).
+const PLANNED_LINE = "Planned route (A end to B end)";
+// 2026-12-04: same name as logic.ROAD_LINE (the planned route along the roads)
+const ROAD_LINE = "Road route (B end to A end)";
+// 2026-12-04: logic.PERMISSION_TICKS_FROM: work orders created before it are not held by A End permission
+const PERMISSION_FROM = "2026-12-02";
+// 2026-12-04: logic.PROOF_FILES_FROM: from this date Route Video / splicing photos are needed to move on
+const PROOF_FROM = "2026-12-04";
+// 2026-12-04: (splicer, assistant splicer) per team, as ftth_settings.SPLICING_TEAM_FIELDS
+const SPLICING_TEAM_FIELDS = [["splicer", "rider_1"], ["splicer_2", "rider_2"], ["splicer_3", "rider_3"], ["splicer_4", "rider_4"]];
 
 const ftth = {
 	parse_lat_long(text) {
@@ -29,6 +74,20 @@ const ftth = {
 		for (let i = 1; i < pts.length; i++) total += pts[i - 1].distanceTo(pts[i]);
 		return total;
 	},
+	// Date: 2026-12-02
+	// Zoom past 18 (user: "zoom in more"): Frappe's tile layers set no maxZoom, so Leaflet stops at
+	// 18. Allow 22 and stretch the last real tiles (level 19) beyond it, as the NOC map does.
+	deep_zoom(ctrl) {
+		if (ctrl.__deep_zoom) return;
+		ctrl.__deep_zoom = true;
+		ctrl.map.setMaxZoom(22);
+		[ctrl.streetLayer, ctrl.satelliteLayer, ctrl.labelsLayer, ctrl.terrainLayer].forEach((layer) => {
+			if (!layer || !layer.options) return;
+			layer.options.maxZoom = 22;
+			layer.options.maxNativeZoom = 19;
+			if (ctrl.map.hasLayer(layer)) layer.redraw();
+		});
+	},
 	// Date: 2026-10-29
 	// Put "<n> m" on every route line of the Route Map and a summary under the map.
 	// The Geolocation control draws the map after refresh, so this retries a few times.
@@ -39,12 +98,34 @@ const ftth = {
 			if (tries < 10) setTimeout(() => ftth.show_route_distance(frm, tries + 1), 300);
 			return;
 		}
+		ftth.deep_zoom(ctrl);
 		let route_m = 0;
 		ctrl.editableLayers.eachLayer((layer) => {
 			if (!(layer instanceof L.Polyline) || layer instanceof L.Polygon) return;
 			const m = ftth.line_length_m(layer);
-			route_m += m;
 			layer.unbindTooltip();
+			// 2026-12-02: the planned route (straight B end -> A end line, logic.PLANNED_LINE) is drawn
+			// dashed orange with its own label and is not counted as route covered.
+			// 2026-12-04: the road route (OpenRouteService): solid blue, its length on hover; not counted
+			// as route covered (it is the plan, not laid fiber)
+			if (layer.feature?.properties?.name === ROAD_LINE) {
+				layer.setStyle({ color: "#2563eb", weight: 4, opacity: 0.8 });
+				layer.bindTooltip(__("Road route {0} m", [Math.round(frm.doc.road_distance || m)]), { sticky: true });
+				return;
+			}
+			if (layer.feature?.properties?.name === PLANNED_LINE) {
+				layer.setStyle({ color: "#f59e0b", weight: 3, dashArray: "8 6" });
+				// 2026-12-02: worded so the pin-to-pin distance is not read as the cable length
+				// (user: "why 17 m if planning is 90 m?")
+				const plan = frm.doc.planning_distance
+					? __(" · planned cable {0} m", [Math.round(frm.doc.planning_distance)]) : "";
+				// 2026-12-02: shown on hover only (user: "hover karne pe hi info dikhao"); a wider
+				// weight makes the thin dashed line easier to hover
+				layer.setStyle({ weight: 4 });
+				layer.bindTooltip(__("Straight line {0} m{1}", [Math.round(m), plan]), { sticky: true });
+				return;
+			}
+			route_m += m;
 			layer.bindTooltip(`${Math.round(m)} m`, { permanent: true, direction: "center" });
 		});
 		const parts = [];
@@ -55,6 +136,8 @@ const ftth = {
 			);
 			parts.push(__("A end to B end straight line: {0} m", [Math.round(straight)]));
 		}
+		// 2026-12-04: the way along the roads (OpenRouteService), when found
+		if (frm.doc.road_distance) parts.push(__("Road route: {0} m", [Math.round(frm.doc.road_distance)]));
 		const $desc = $(ctrl.wrapper).find(".route-distance");
 		const html = parts.length ? `<b>${parts.join(" &nbsp;|&nbsp; ")}</b>` : "";
 		if ($desc.length) $desc.html(html);
@@ -88,7 +171,32 @@ const MESSAGE_FIELD_MAP = {
 	pincode: "pincode",
 	rsu: "rsu",
 	remarks: "remarks",
+	// 2026-12-02: "Area:- Pimple Gurav" and "CORE:- 24F" (user's sample MWO message)
+	area: "area",
+	core: "fiber_type",
 };
+const FIBER_TYPES = ["12F", "24F", "48F", "96F"];
+
+// Date: 2026-12-02
+// Vendor / IBD team from the greeting: "Hi NILAM ENTERPRISES team," -> "NILAM ENTERPRISES".
+function get_vendor(text) {
+	const match = text.match(/^\W*(?:hi|hello|dear)\s+(.+?)\s+team\b/im);
+	return match ? match[1].trim() : null;
+}
+
+// Date: 2026-12-02
+// The IBD Team record for a vendor name: same name (case does not matter), else the only active
+// team whose name starts with it (the master has spellings like "... ENTERPRISESS").
+async function find_ibd_team(vendor) {
+	const exact = await frappe.db.get_value("IBD Team", { team_name: vendor }, "name");
+	if (exact.message && exact.message.name) return exact.message.name;
+	const like = await frappe.db.get_list("IBD Team", {
+		filters: { team_name: ["like", `${vendor}%`], is_active: 1 },
+		pluck: "name",
+		limit: 2,
+	});
+	return like.length === 1 ? like[0] : null;
+}
 // Message values that go into number fields: "160 mtrs" -> 160.
 const NUMBER_FIELDS = ["planning_distance", "hp"];
 const SHORT_MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
@@ -135,6 +243,25 @@ function get_city(wo) {
 	return part.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+// Date: 2026-12-02
+// Vendor named in the MWO but not in the IBD Team master: ask to create it (and fill it in), for
+// users allowed to create IBD Teams; others get it listed under "Not found in master".
+function ask_create_ibd_team(frm, vendor, not_found) {
+	const name = frappe.utils.escape_html(vendor).bold();
+	if (!frappe.model.can_create("IBD Team")) {
+		not_found.push(__("IBD Team / Vendor {0}", [name]));
+		return;
+	}
+	frappe.confirm(
+		__("IBD Team / Vendor {0} is not in the master. Create it now?", [name]),
+		async () => {
+			const doc = await frappe.db.insert({ doctype: "IBD Team", team_name: vendor, is_active: 1 });
+			await frm.set_value("ibd_team", doc.name);
+			frappe.show_alert({ message: __("IBD Team {0} created", [name]), indicator: "green" });
+		}
+	);
+}
+
 // Date: 2026-10-29
 // "Extract & Fill": parse the pasted message, fill the work order and report what was not found.
 // Setting WO Number and the lat/long fields runs their own handlers below (WO ID / date, coordinates).
@@ -164,12 +291,27 @@ async function extract_and_fill(frm) {
 			delete values.gis;
 		}
 	}
+	// 2026-12-02: CORE "24F" / "24" -> Fiber Type option; anything else is left out.
+	if (values.fiber_type) {
+		const core = `${(values.fiber_type.match(/\d+/) || [""])[0]}F`;
+		if (FIBER_TYPES.includes(core)) values.fiber_type = core;
+		else delete values.fiber_type;
+	}
+	// 2026-12-02: vendor (IBD Team) from the "Hi <vendor> team," greeting; kept when already chosen.
+	// A vendor missing from the master is offered for creation after filling (ask_create_ibd_team).
+	const vendor = get_vendor(text);
+	let missing_vendor = null;
+	if (vendor && !frm.doc.ibd_team) {
+		const team = await find_ibd_team(vendor);
+		if (team) values.ibd_team = team;
+		else missing_vendor = vendor;
+	}
 	const city = get_city(values.wo_number);
 	if (city && !frm.doc.city) values.city = city;
 	const released = get_released_date(text);
 	if (released && !frm.doc.wo_received_date) values.wo_received_date = released;
 
-	if (!Object.keys(values).length) {
+	if (!Object.keys(values).length && !missing_vendor) {
 		frappe.msgprint(__("Could not find any data in the message. Please check the pasted text."));
 		return;
 	}
@@ -178,6 +320,7 @@ async function extract_and_fill(frm) {
 		message: __("{0} fields filled from the message", [Object.keys(values).length]),
 		indicator: "green",
 	});
+	if (missing_vendor) ask_create_ibd_team(frm, missing_vendor, not_found);
 	if (not_found.length) {
 		frappe.msgprint({
 			title: __("Not found in master"),
@@ -185,19 +328,55 @@ async function extract_and_fill(frm) {
 			message: __("These were not filled because no matching record exists: {0}", [not_found.join(", ")]),
 		});
 	}
-	// The work is ours only when Evision is the feeder partner (same check as New Project).
-	if (data.feederpartner && !/e\s*vision/i.test(data.feederpartner)) {
+	// The work is ours only when we are the feeder partner (same check as New Project).
+	// 2026-12-02: our name is RKBG (e.g. "RKBG IPTECH PRIVATE LIMITED"), no longer Evision (user's request).
+	if (data.feederpartner && !/r\s*k\s*b\s*g/i.test(data.feederpartner)) {
 		frappe.msgprint({
 			title: __("Check Feeder Partner"),
 			indicator: "red",
-			message: __("Feeder Partner in this WO is {0}, not Evision. Please confirm before going ahead.", [
+			message: __("Feeder Partner in this WO is {0}, not RKBG. Please confirm before going ahead.", [
 				frappe.utils.escape_html(data.feederpartner).bold(),
 			]),
 		});
 	}
 }
 
-// Who acts at each Stage (same as New Project); the Save button is named after them.
+// Date: 2026-12-02
+// B End Lat, Long (only when empty) from KMZ pins / FTTH Master Data / other work orders, found by
+// the B End building name without its ODF words ("Vitthal Seva Sadan-Plan ODF" -> "Vitthal Seva Sadan").
+async function fill_b_end_lat_long(frm) {
+	const b_end = frm.doc.new_b_end || frm.doc.b_end;
+	if (!b_end || ftth.parse_lat_long(frm.doc.b_end_lat_long)[0] !== null) return;
+	const found = await frappe.xcall(
+		"emp_tracking.ftth.doctype.ftth_work_order.ftth_work_order.find_b_end_location",
+		{ b_end, gis: frm.doc.gis, name: frm.is_new() ? null : frm.doc.name }
+	);
+	if (!found) return;
+	const values = { b_end_lat_long: found.lat_long };
+	if (found.point && !frm.doc.b_end_point) values.b_end_point = found.point;
+	await frm.set_value(values);
+	frappe.show_alert({
+		message: __("B End Lat, Long of {0} from {1}", [frappe.utils.escape_html(found.building).bold(), __(found.source)]),
+		indicator: "green",
+	});
+}
+
+// Date: 2026-12-02
+// Lat, Long from the chosen KMZ pin. The pin was picked on purpose, so it replaces what was there.
+async function fill_from_pin(frm, point_field, ll_field) {
+	const pin = frm.doc[point_field];
+	if (!pin) return;
+	const { message: p } = await frappe.db.get_value("KMZ Point", pin, ["latitude", "longitude"]);
+	if (p && p.latitude && p.longitude) {
+		await frm.set_value(ll_field, `${flt(p.latitude, 7).toFixed(7)}, ${flt(p.longitude, 7).toFixed(7)}`);
+	}
+}
+
+// 2026-12-10: same as ftth_work_order.KMZ_APPROVAL_STAGES / KMZ_APPROVER_ROLES (Approve KMZ button)
+const KMZ_APPROVAL_STAGES = ["Final Details by Project Head", "AT & HOTO by Project Head", "Billing by Accounts"];
+const KMZ_APPROVER_ROLES = ["Project Head", "System Manager"];
+
+// Who acts at each Stage (same as New Project and logic.STAGE_OWNERS); the Send button is named after them.
 const STAGE_OWNERS = {
 	"Survey by Area Manager": "Area Manager",
 	"B End Approval by Project Head": "Project Head",
@@ -218,59 +397,421 @@ const PAYMENT_DONE = ["Fully Received", "Cancelled/ Written Off"];
 // The Stage the work order will be at once saved. Same rules as compute_stage() in logic.py.
 function get_next_stage(doc) {
 	if (doc.issue_type === "Cancelled") return "Cancelled";
-	if (doc.rfs_date || doc.work_completed_date || doc.issue_type === "Completed") {
+	// 2026-12-10: A End Permission "No" stops everything at Survey (logic.a_end_refused)
+	if (doc.a_end_permission === "No") return "Survey by Area Manager";
+	// 2026-12-02: + Handover (HO) Date, which sets the (hidden) RFS Date on save
+	if (doc.ho_date || doc.rfs_date || doc.work_completed_date || doc.issue_type === "Completed") {
 		if (!(doc.at_status === "Done" && doc.hoto_date)) return "AT & HOTO by Project Head";
 		if (!PAYMENT_DONE.includes(doc.payment_status)) return "Billing by Accounts";
 		return "Closed";
 	}
-	if (doc.b_end_issue && !doc.approval_date) return "B End Approval by Project Head";
+	// 2026-12-02: B End Issue or Distance Issue (separate ticks) both need the approval
+	if ((doc.b_end_issue || doc.distance_issue) && !doc.approval_date) return "B End Approval by Project Head";
 	if (!doc.survey_distance) return "Survey by Area Manager";
+	// 2026-12-04: no A End permission yet -> stays with the Area Manager (logic.a_end_blocked)
+	if (a_end_blocked(doc)) return "Survey by Area Manager";
 	if (!doc.fiber_team) return "Fiber Team Assignment by Area Manager";
-	if (!(doc.fiber_id || (doc.reading_a_snap && doc.reading_b_snap))) return "Fiber Work by Fiber Team";
+	// 2026-12-04: + Route Video and both splicing photos on new work orders (logic.fiber_work_done / splicing_done)
+	if (!fiber_work_done(doc)) return "Fiber Work by Fiber Team";
 	if (!doc.splicer) return "Splicer Assignment by Area Manager";
-	if (!(doc.splicing_snaps_done || (doc.splicing_snap_a && doc.splicing_snap_b))) return "Splicing by Splicing Team";
+	if (!splicing_done(doc)) return "Splicing by Splicing Team";
 	return "Final Details by Project Head";
 }
 
-// Date: 2026-10-29
-// Names the Save button after whoever gets the work order next (copied from New Project).
-// It stays "Save" while the same owner keeps working.
+// Date: 2026-12-04
+// Same rules as logic.proof_files_required / fiber_work_done / splicing_done: work orders created since
+// PROOF_FROM (not from an FTTH Import) need the Route Video and both splicing photos; a tick is not enough.
+function proof_files_required(doc) {
+	const created = (doc.creation || frappe.datetime.now_datetime()).slice(0, 10);
+	return !doc.ftth_import && created >= PROOF_FROM;
+}
+function fiber_work_done(doc) {
+	const done = !!(doc.fiber_id || (doc.reading_a_snap && doc.reading_b_snap));
+	return done && !!(doc.route_video || !proof_files_required(doc));
+}
+function splicing_done(doc) {
+	const photos = !!(doc.splicing_snap_a && doc.splicing_snap_b);
+	return photos || (!!doc.splicing_snaps_done && !proof_files_required(doc));
+}
+
+// Date: 2026-12-04
+// Shows the number of Splicer + Assistant Splicer teams set in FTTH Settings (sent by the controller's
+// onload); a team that already has someone stays visible even when the setting is lower.
+function show_splicing_teams(frm) {
+	const teams = cint((frm.doc.__onload || {}).splicing_teams) || 2;
+	SPLICING_TEAM_FIELDS.forEach(([s, a], i) => {
+		const show = i < teams || !!(frm.doc[s] || frm.doc[a]);
+		frm.toggle_display([s, a], show);
+	});
+}
+
+// Date: 2026-12-04
+// Red notice for the files still missing at Fiber Work / Splicing (new work orders only).
+function proof_files_notice(frm) {
+	const doc = frm.doc;
+	if (!proof_files_required(doc)) return;
+	if (doc.stage === "Fiber Work by Fiber Team" && !doc.route_video && (doc.fiber_id || (doc.reading_a_snap && doc.reading_b_snap))) {
+		frm.set_intro(__("Upload the Route Video (Fiber Team) to finish Fiber Work."), "red");
+	} else if (doc.stage === "Splicing by Splicing Team" && !(doc.splicing_snap_a && doc.splicing_snap_b)) {
+		frm.set_intro(__("Upload both splicing photos (A End and B End) to finish Splicing."), "red");
+	}
+}
+
+// Date: 2026-12-04
+// Same rule as logic.a_end_blocked: surveyed, A End Permission not "Yes", created since PERMISSION_FROM
+function a_end_blocked(doc) {
+	if (doc.a_end_permission === "No") return true;  // 2026-12-10: "No" blocks every work order
+	const created = (doc.creation || frappe.datetime.now_datetime()).slice(0, 10);
+	return !!doc.survey_distance && doc.a_end_permission !== "Yes" && created >= PERMISSION_FROM;
+}
+
+// Date: 2026-12-10 (was the renamed Save button of 2026-10-29)
+// Save first, then send (user: "first give save button and then sent to whoever"). Save only stores
+// the data; the work order goes to the next person with a separate "Send to ..." button, shown on a
+// saved work order without unsaved changes. Same rule as logic.needs_send: a move within the same
+// person's steps happens on Save and needs no button. Returns the button label, or null.
+function send_label(doc) {
+	// 2026-12-10: A End Permission "No": stopped, nothing to send (cancelling still goes through)
+	if (doc.a_end_permission === "No" && doc.issue_type !== "Cancelled") return null;
+	const saved = doc.stage;
+	const next = get_next_stage(doc);
+	if (next === saved) {
+		// a new work order is saved unsent: the first Send tells the people at its stage
+		const owner = STAGE_OWNERS[saved];
+		return !doc.stage_sent && owner ? __("Send to {0}", [__(owner)]) : null;
+	}
+	if (next === "Cancelled") return __("Cancel Work Order");
+	if (next === "Closed") return __("Close Work Order");
+	if (saved === "Final Details by Project Head") return __("Mark RFS Done");
+	const owner = STAGE_OWNERS[next];
+	return owner && owner !== STAGE_OWNERS[saved] ? __("Send to {0}", [__(owner)]) : null;
+}
+
 function set_send_button(frm) {
-	const btn = frm.page.btn_primary;
-	if (!btn || frm.toolbar?.current_status !== "Save") return;
-	const current_owner = frm.is_new() ? "Project Head" : STAGE_OWNERS[frm.doc.stage];
-	const next_stage = get_next_stage(frm.doc);
-	const next_owner = STAGE_OWNERS[next_stage];
-	const changes = next_stage !== frm.doc.stage;
-	let label = __("Save");
-	if (changes && next_stage === "Cancelled") label = __("Cancel Work Order");
-	else if (changes && next_stage === "Closed") label = __("Close Work Order");
-	else if (changes && frm.doc.stage === "Final Details by Project Head") label = __("Mark RFS Done");
-	else if (next_owner && next_owner !== current_owner) label = __("Send to {0}", [__(next_owner)]);
-	btn.html(label).attr("data-label", label);
+	if (frm.__send_label) {
+		frm.remove_custom_button(frm.__send_label);
+		frm.__send_label = null;
+	}
+	if (frm.is_new() || frm.is_dirty() || !frm.doc.stage) return;
+	const label = send_label(frm.doc);
+	if (!label) return;
+	frm.__send_label = label;
+	frm.add_custom_button(label, () => send_work_order(frm)).addClass("btn-primary");
+}
+
+// Date: 2026-12-10
+// Moves the saved work order to its next stage on the server (send_to_next_stage), which tells the
+// next person (bell / WhatsApp, and the new work order mail on the first Send).
+async function send_work_order(frm) {
+	if (frm.is_dirty()) {
+		frappe.msgprint(__("Save your changes first, then send."));
+		return;
+	}
+	const stage = await frappe.xcall(
+		"emp_tracking.ftth.doctype.ftth_work_order.ftth_work_order.send_to_next_stage",
+		{ name: frm.doc.name },
+		{ freeze: true }
+	);
+	await frm.reload_doc();
+	frappe.show_alert({ message: __("Sent. Stage: {0}", [__(stage)]), indicator: "green" });
+}
+
+// Date: 2026-12-10
+// "Draw Route on Map" (KMZ section; user: "give option to map point on map and already have start and
+// end point on it"). A map opens with the A end (green) and B end (red) pinned. Each click adds a
+// checkpoint, put into the part of the line where it adds the least length, so points can be added
+// anywhere along the way; a checkpoint can be dragged, and clicked to remove it. The road route and
+// an existing KMZ route show faintly as guides. "Save Route" stores it as this work order's KMZ Route
+// (ftth_work_order.save_drawn_route); drawing again later starts from the saved checkpoints.
+async function draw_route_dialog(frm) {
+	const d0 = frm.doc;
+	if (frm.is_dirty()) {
+		frappe.msgprint(__("Save the work order first, then draw the route."));
+		return;
+	}
+	if (!(d0.latitude && d0.longitude && d0.b_end_latitude && d0.b_end_longitude)) {
+		frappe.msgprint(__("Fill the End Lat, Long (A end) and B End Lat, Long first: the route is drawn between them."));
+		return;
+	}
+	await Promise.all([frappe.require("leaflet.bundle.js"), frappe.require("leaflet.bundle.css")]);
+	const saved = await frappe.xcall("emp_tracking.ftth.doctype.ftth_work_order.ftth_work_order.drawn_route", { name: d0.name });
+	const a_end = L.latLng(d0.latitude, d0.longitude);
+	const b_end = L.latLng(d0.b_end_latitude, d0.b_end_longitude);
+	// a checkpoint is a LatLng; .kmz = {name, title, type, colour} when it is snapped to a KMZ Point (2026-12-10)
+	const cp = (lat, lng, kmz) => Object.assign(L.latLng(lat, lng), { kmz: kmz || null });
+	// checkpoints between the ends (the saved route's middle points, when it was drawn here before;
+	// linked ones come back at their KMZ Point's current position)
+	let checkpoints = saved.length > 2 ? saved.slice(1, -1).map((p) => cp(p[0], p[1], p[2])) : [];
+
+	const dialog = new frappe.ui.Dialog({
+		title: __("Draw Route: {0}", [d0.end_location || d0.name]),
+		size: "extra-large",
+		fields: [{ fieldtype: "HTML", fieldname: "map_html" }],
+		primary_action_label: __("Save Route"),
+		async primary_action() {
+			const points = [a_end, ...checkpoints, b_end].map((p) => [p.lat, p.lng]);
+			// 2026-12-10: the KMZ Point of each snapped checkpoint (null for the ends and plain checkpoints)
+			const links = [null, ...checkpoints.map((p) => (p.kmz ? p.kmz.name : null)), null];
+			const r = await frappe.xcall("emp_tracking.ftth.doctype.ftth_work_order.ftth_work_order.save_drawn_route",
+				{ name: d0.name, points, links }, { freeze: true });
+			dialog.hide();
+			await frm.reload_doc();
+			frappe.show_alert({ message: __("KMZ Route saved: {0} m, {1} checkpoints on KMZ points",
+				[Math.round(r.length_m), r.via]), indicator: "green" });
+		},
+		secondary_action_label: __("Remove all checkpoints"),
+		secondary_action() {
+			checkpoints = [];
+			redraw();
+		},
+	});
+	const $wrap = dialog.fields_dict.map_html.$wrapper;
+	$wrap.html(`<div class="text-muted small" style="margin-bottom:6px">${__(
+		"Click on the map to add a checkpoint. Drag a checkpoint to move it; click it to remove it. Green = A end, red = B end.")}
+		<a class="wo-draw-fit" style="margin-left:8px;cursor:pointer">${__("Show A & B ends")}</a></div>
+		<div class="wo-draw-map" style="height:65vh;border-radius:8px"></div>
+		<div class="wo-draw-info" style="margin-top:6px;font-weight:600"></div>`);
+	dialog.show();
+
+	const md = frappe.utils.map_defaults;
+	L.Icon.Default.imagePath = md.image_path;
+	const map_div = $wrap.find(".wo-draw-map")[0];
+	// a view from the start (centre of the two ends), so nothing is drawn against an unset view
+	const map = L.map(map_div, { maxZoom: 22 }).setView(L.latLngBounds([a_end, b_end]).getCenter(), 17);
+	const deep = (o) => ({ ...o, maxZoom: 22, maxNativeZoom: 19 });
+	const street = L.tileLayer(md.tiles.default_tile.url, deep(md.tiles.default_tile.options)).addTo(map);
+	const satellite = L.tileLayer(md.tiles.satellite_tile.url, deep(md.tiles.satellite_tile.options));
+	// street / satellite switch top left: the top right holds the Index (2026-12-10)
+	L.control.layers({ [__("Street")]: street, [__("Satellite")]: satellite }, null, { position: "topleft" }).addTo(map);
+
+	// guides: the road route (OpenStreetMap) and the KMZ route already linked, if any
+	const guides = L.featureGroup().addTo(map);
+	try {
+		const road = d0.road_route ? JSON.parse(d0.road_route) : null;
+		if (road && road.length) {
+			L.polyline(road.map((c) => [c[1], c[0]]), { color: "#2563eb", weight: 3, opacity: 0.35 })
+				.bindTooltip(__("Road route (guide)")).addTo(guides);
+		}
+	} catch (e) {
+		// a broken road route only means no guide line
+	}
+	if (d0.kmz_route && !saved.length) {
+		frappe.db.get_value("KMZ Route", d0.kmz_route, "location").then(({ message: v }) => {
+			if (v && v.location) {
+				L.geoJSON(JSON.parse(v.location), { style: { color: "#6b7280", weight: 3, opacity: 0.5, dashArray: "4 6" } })
+					.bindTooltip(__("Current KMZ Route (guide)")).addTo(guides);
+			}
+		});
+	}
+
+	// 2026-12-10: bigger end pins with labels always shown (user could not find them on the map)
+	const end_icon = (colour) => L.divIcon({ className: "", iconSize: [24, 24], iconAnchor: [12, 12],
+		html: `<div style="width:24px;height:24px;border-radius:50%;background:${colour};border:3px solid #fff;box-shadow:0 0 4px #000a"></div>` });
+	const end_pin = (latlng, colour, label) => L.marker(latlng, { icon: end_icon(colour), zIndexOffset: 1000 })
+		.bindTooltip(label, { permanent: true, direction: "top", offset: [0, -12] }).addTo(map);
+	end_pin(a_end, "#16a34a", __("A end: {0}", [d0.end_location || ""]));
+	end_pin(b_end, "#dc2626", __("B end: {0}", [d0.final_b_end || d0.b_end || ""]));
+
+	const line = L.polyline([], { color: "#f97316", weight: 4 }).addTo(map);
+	const points_layer = L.layerGroup().addTo(map);
+	const cp_icon = L.divIcon({ className: "", iconSize: [14, 14], iconAnchor: [7, 7],
+		html: '<div style="width:14px;height:14px;border-radius:50%;background:#f97316;border:2px solid #fff;box-shadow:0 0 3px #0008"></div>' });
+	// 2026-12-10: a checkpoint on a KMZ Point: bigger, in its pin type's colour, with an orange ring
+	const kmz_cp_icon = (colour) => L.divIcon({ className: "", iconSize: [18, 18], iconAnchor: [9, 9],
+		html: `<div style="width:18px;height:18px;border-radius:50%;background:${colour};border:3px solid #f97316;box-shadow:0 0 3px #0008"></div>` });
+
+	function redraw() {
+		const all = [a_end, ...checkpoints, b_end];
+		line.setLatLngs(all);
+		points_layer.clearLayers();
+		checkpoints.forEach((p, i) => {
+			const label = p.kmz
+				? `${__("Checkpoint {0}", [i + 1])}: ${frappe.utils.escape_html(p.kmz.title)} <span class="text-muted">· ${frappe.utils.escape_html(p.kmz.type)}</span>`
+				: __("Checkpoint {0}", [i + 1]);
+			const m = L.marker(p, { icon: p.kmz ? kmz_cp_icon(p.kmz.colour) : cp_icon, draggable: true }).bindTooltip(label);
+			// dragging a checkpoint off its KMZ Point makes it a plain checkpoint again
+			m.on("drag", (e) => { checkpoints[i] = cp(e.target.getLatLng().lat, e.target.getLatLng().lng); line.setLatLngs([a_end, ...checkpoints, b_end]); });
+			m.on("dragend", redraw);
+			m.on("click", () => { checkpoints.splice(i, 1); redraw(); });
+			m.addTo(points_layer);
+		});
+		let total = 0;
+		for (let i = 1; i < all.length; i++) total += all[i - 1].distanceTo(all[i]);
+		const on_kmz = checkpoints.filter((p) => p.kmz).length;
+		$wrap.find(".wo-draw-info").text(__("{0} checkpoints ({1} on KMZ points) · route length {2} m",
+			[checkpoints.length, on_kmz, Math.round(total)]));
+	}
+
+	// a new checkpoint goes between the two points where it lengthens the line least
+	// (2026-12-10: also used when a KMZ point is clicked, so the checkpoint sits exactly on it)
+	function add_checkpoint(latlng, kmz) {
+		// 2026-12-10: the same KMZ Point twice would be one point listed twice: ignore the second click
+		if (kmz && checkpoints.some((p) => p.kmz && p.kmz.name === kmz.name)) {
+			frappe.show_alert({ message: __("{0} is already a checkpoint", [kmz.title]), indicator: "orange" });
+			return;
+		}
+		const all = [a_end, ...checkpoints, b_end];
+		let best = 0, best_added = Infinity;
+		for (let i = 1; i < all.length; i++) {
+			const added = all[i - 1].distanceTo(latlng) + latlng.distanceTo(all[i]) - all[i - 1].distanceTo(all[i]);
+			if (added < best_added) { best_added = added; best = i - 1; }
+		}
+		checkpoints.splice(best, 0, cp(latlng.lat, latlng.lng, kmz));
+		redraw();
+	}
+	map.on("click", (e) => add_checkpoint(e.latlng));
+
+	redraw();
+
+	// 2026-12-10: Index, top right (user: "on top right add that map ka index so they can see the actual
+	// points, tree hai, encloser hai"). The KMZ Points around the two ends, coloured by their KMZ Map pin
+	// type (KMZ Map Settings); a row hides / shows that type. Clicking a point adds a checkpoint on it.
+	const kmz_layers = [];
+	const index = L.control({ position: "topright" });
+	index.onAdd = () => {
+		const div = L.DomUtil.create("div", "wo-draw-index");
+		div.style.cssText = "background:var(--card-bg);color:var(--text-color);border:1px solid var(--border-color);"
+			+ "border-radius:8px;padding:6px 10px;font-size:12px;min-width:170px;max-height:55vh;overflow:auto;box-shadow:0 1px 4px #0003";
+		L.DomEvent.disableClickPropagation(div);  // clicks in the Index never add checkpoints
+		L.DomEvent.disableScrollPropagation(div);
+		return div;
+	};
+	index.addTo(map);
+	const $index = $(index.getContainer());
+	const dot = (c, round = true) => `<span style="width:11px;height:11px;border-radius:${round ? "50%" : "2px"};`
+		+ `background:${c};display:inline-block;flex:none;border:1.5px solid #fff;box-shadow:0 0 2px #0006"></span>`;
+	const row = (sw, label, extra = "") => `<div ${extra} style="display:flex;align-items:center;gap:7px;padding:2px 0">${sw}<span>${label}</span></div>`;
+	function draw_index(data) {
+		const counts = {};
+		(data.points || []).forEach((p) => { counts[p[4]] = (counts[p[4]] || 0) + 1; });
+		const types = (data.types || []).map((t, i) => counts[i] ? row(dot(t.colour),
+			`${frappe.utils.escape_html(t.label)} <span class="text-muted">${counts[i]}</span>`,
+			`class="wo-type" data-i="${i}" style="cursor:pointer;display:flex;align-items:center;gap:7px;padding:2px 0;`
+			+ `${kmz_layers[i] && map.hasLayer(kmz_layers[i]) ? "" : "opacity:.4;text-decoration:line-through;"}"`) : "").join("");
+		$index.html(`<div style="font-weight:600;margin-bottom:4px">${__("Index")}</div>
+			${row(dot("#16a34a"), __("A end"))}${row(dot("#dc2626"), __("B end"))}${row(dot("#f97316"), __("Checkpoint"))}
+			${row('<span style="width:13px;height:13px;border-radius:50%;background:#9ca3af;border:3px solid #f97316;flex:none"></span>',
+				__("Checkpoint on a KMZ point"))}
+			${row('<span style="width:18px;height:4px;background:#f97316;border-radius:2px;flex:none"></span>', __("Route being drawn"))}
+			${row('<span style="width:18px;height:4px;background:#2563eb;opacity:.4;border-radius:2px;flex:none"></span>', __("Road route (guide)"))}
+			<div class="text-muted" style="margin-top:6px;font-size:11px;font-weight:600;text-transform:uppercase">${__("KMZ points nearby")}</div>
+			${types || `<div class="text-muted">${__("None within {0} m", [300])}</div>`}
+			${data.limit_hit ? `<div class="text-muted" style="font-size:11px">${__("Showing the first {0}", [data.points.length])}</div>` : ""}
+			<div class="text-muted" style="font-size:11px;margin-top:4px">${__("Click a row to hide / show. Click a point to put a checkpoint on it.")}</div>`);
+		$index.find(".wo-type").on("click", function () {
+			const layer = kmz_layers[$(this).data("i")];
+			if (layer) map.hasLayer(layer) ? map.removeLayer(layer) : map.addLayer(layer);
+			draw_index(data);
+		});
+	}
+	draw_index({ types: [], points: [] });
+	frappe.xcall("emp_tracking.ftth.doctype.ftth_work_order.ftth_work_order.nearby_kmz_points", { name: d0.name })
+		.then((data) => {
+			(data.types || []).forEach((t, i) => { kmz_layers[i] = L.layerGroup().addTo(map); });
+			(data.points || []).forEach(([point, title, lat, lon, ti]) => {
+				const t = data.types[ti] || { colour: "#7c3aed", label: "" };
+				L.circleMarker([lat, lon], { radius: 5, color: "#fff", weight: 1.5, fillColor: t.colour, fillOpacity: 0.95,
+					bubblingMouseEvents: false })  // its click must not also add a checkpoint where the map was clicked
+					.bindTooltip(`${frappe.utils.escape_html(title || "")} <span class="text-muted">· ${frappe.utils.escape_html(t.label)}</span>`)
+					// 2026-12-10: the checkpoint stays linked to this KMZ Point (saved with the route)
+					.on("click", () => add_checkpoint(L.latLng(lat, lon),
+						{ name: point, title: title || point, type: t.label, colour: t.colour }))
+					.addTo(kmz_layers[ti]);
+			});
+			// keep the route and pins above the KMZ points
+			line.bringToFront();
+			draw_index(data);
+		});
+
+	// 2026-12-10: the dialog animates open, so the map box changes size after it is made. Fit the two
+	// ends (and checkpoints) once the dialog is fully shown, again a moment later as a fallback, and
+	// re-measure whenever the box changes size; the link above fits again on demand.
+	const fit = () => {
+		map.invalidateSize();
+		map.fitBounds(L.latLngBounds([a_end, b_end, ...checkpoints]).pad(0.25), { maxZoom: 19 });
+	};
+	dialog.$wrapper.one("shown.bs.modal", fit);
+	setTimeout(fit, 700);
+	if (window.ResizeObserver) {
+		const ro = new ResizeObserver(() => map.invalidateSize());
+		ro.observe(map_div);
+		dialog.$wrapper.one("hidden.bs.modal", () => ro.disconnect());
+	}
+	$wrap.find(".wo-draw-fit").on("click", fit);
+}
+
+// Date: 2026-12-10
+// Mail the work order (user: "after saving the WO for first it should ask should i send it into mail
+// to someone"). after_first_save: opened by itself, only when FTTH Settings says to ask. The To box
+// starts with the settings' people (ftth_mail.mail_suggestions); addresses can be added or removed.
+async function mail_dialog(frm, after_first_save) {
+	const s = await frappe.xcall("emp_tracking.ftth_mail.mail_suggestions", { name: frm.doc.name });
+	if (after_first_save && !s.ask) return;
+	const d = new frappe.ui.Dialog({
+		title: after_first_save ? __("Send this work order by mail?") : __("Mail Work Order"),
+		fields: [
+			{
+				fieldtype: "Small Text",
+				fieldname: "recipients",
+				label: __("To"),
+				reqd: 1,
+				default: (s.recipients || []).join("\n"),
+				description: __("Suggested from OH Settings. Add more addresses (comma or one per line) or remove any."),
+			},
+			{ fieldtype: "Data", fieldname: "subject", label: __("Subject"), default: s.subject, read_only: 1 },
+		],
+		primary_action_label: __("Send Mail"),
+		async primary_action(values) {
+			const sent = await frappe.xcall("emp_tracking.ftth_mail.send_work_order_mail", {
+				name: frm.doc.name,
+				recipients: values.recipients,
+			});
+			d.hide();
+			frappe.show_alert({ message: __("Mail sent to {0}", [sent.join(", ")]), indicator: "green" });
+			frm.reload_doc();  // shows the "mailed to" note in the timeline
+		},
+		secondary_action_label: after_first_save ? __("Not now") : __("Cancel"),
+		secondary_action() {
+			d.hide();
+		},
+	});
+	d.show();
 }
 
 frappe.ui.form.on("FTTH Work Order", {
 	setup(frm) {
-		// 2026-10-29: Frappe redraws the Save button on each change; rename it after that redraw.
+		// 2026-12-10: an unsaved change hides the Send button until the work order is saved again
 		$(frm.wrapper).on("dirty", () => setTimeout(() => set_send_button(frm), 0));
 		frm.set_query("gis", () => ({ filters: { is_active: 1 } }));
 		frm.set_query("ibd_team", () => ({ filters: { is_active: 1 } }));
 		frm.set_query("fiber_team", () => ({ filters: { is_active: 1 } }));
 		const staff = (types) => () => ({ filters: { is_active: 1, staff_type: ["in", types] } });
-		frm.set_query("splicer", staff(["Splicer", "Assistant Splicer"]));
-		frm.set_query("splicer_2", staff(["Splicer", "Assistant Splicer"]));
 		frm.set_query("assistant_splicer", staff(["Assistant Splicer", "Splicer"]));
-		frm.set_query("rider_1", staff(["Rider"]));
-		frm.set_query("rider_2", staff(["Rider"]));
+		// 2026-12-04: teams 1-4; "Rider" is called Assistant Splicer now (Field Staff typed Rider still listed)
+		SPLICING_TEAM_FIELDS.forEach(([s, a]) => {
+			frm.set_query(s, staff(["Splicer", "Assistant Splicer"]));
+			frm.set_query(a, staff(["Assistant Splicer", "Rider"]));
+		});
 		frm.set_query("end_point", () => ({ filters: frm.doc.gis ? { gis: ["in", [frm.doc.gis, ""]] } : {} }));
 		frm.set_query("b_end_point", () => ({ filters: frm.doc.gis ? { gis: ["in", [frm.doc.gis, ""]] } : {} }));
 		frm.set_query("kmz_route", () =>
 			frm.doc.gis ? { filters: [["KMZ Route", "gis", "in", [frm.doc.gis, ""]]] } : {}
 		);
+		// 2026-12-04: B End Location suggestions while typing; any other name may still be typed
+		frm.set_query("b_end", () => ({ query: "emp_tracking.ftth.doctype.ftth_work_order.ftth_work_order.b_end_choices" }));
+		if (frm.fields_dict.b_end) frm.fields_dict.b_end.df.ignore_validation = 1;
 	},
 
 	refresh(frm) {
+		// 2026-12-04: work held until the A end permission is Yes
+		if (frm.doc.a_end_permission === "No") {
+			// 2026-12-10: "No" stops the work order (user: "if said No permission for A end then stop further process")
+			frm.set_intro(__("A End Permission is No: this work order is stopped. It cannot be sent, and no fiber, splicing or handover details can be entered until it is Yes."), "red");
+		} else if (a_end_blocked(frm.doc)) {
+			frm.set_intro(__("A End Permission is not answered: this work order goes no further until it is Yes."), "red");
+		}
+		proof_files_notice(frm);  // 2026-12-04
+		show_splicing_teams(frm);  // 2026-12-04
 		if (frm.doc.has_warnings && frm.doc.warnings) {
 			const items = frm.doc.warnings
 				.split("\n")
@@ -294,6 +835,13 @@ frappe.ui.form.on("FTTH Work Order", {
 		}
 		ftth.show_route_distance(frm);
 		set_send_button(frm);
+		// 2026-12-10: mail the work order to anyone, any time
+		if (!frm.is_new()) frm.add_custom_button(__("Mail Work Order"), () => mail_dialog(frm, false));
+		// 2026-12-10: "Approve KMZ" only for the Project Head, with a KMZ, from Final Details on, once
+		// (same rules as ftth_work_order.approve_kmz)
+		const d = frm.doc;
+		frm.toggle_display("approve_kmz", !frm.is_new() && !d.kmz_approved_date && !!(d.kmz_route || d.kmz_file)
+			&& KMZ_APPROVAL_STAGES.includes(d.stage) && KMZ_APPROVER_ROLES.some((r) => frappe.user.has_role(r)));
 		const go = (label, doctype, name) =>
 			name && frm.add_custom_button(label, () => frappe.set_route("Form", doctype, name), __("Connected"));
 		if (!frm.is_new()) {
@@ -307,8 +855,25 @@ frappe.ui.form.on("FTTH Work Order", {
 	},
 
 	// 2026-10-29: "Extract & Fill" button under the pasted WO message.
-	extract_data(frm) {
-		extract_and_fill(frm);
+	// 2026-12-02: one run at a time; a second click while the master lookups were still running
+	// filled the form twice and showed every message twice.
+	async extract_data(frm) {
+		if (frm.__extracting) return;
+		frm.__extracting = true;
+		try {
+			await extract_and_fill(frm);
+		} finally {
+			frm.__extracting = false;
+		}
+	},
+
+	// 2026-12-02: Company Engineer / Area Manager can be typed over (fetch only if empty), so a
+	// changed GIS refills them here from the new GIS Node.
+	async gis(frm) {
+		if (!frm.doc.gis) return;
+		const fields = ["company_engineer", "company_engineer_no", "area_manager", "area_manager_no"];
+		const { message: v } = await frappe.db.get_value("GIS Node", frm.doc.gis, fields);
+		if (v) await frm.set_value(Object.fromEntries(fields.map((f) => [f, v[f] || ""])));
 	},
 
 	wo_number(frm) {
@@ -349,13 +914,84 @@ frappe.ui.form.on("FTTH Work Order", {
 		frm.set_value({ b_end_latitude: lat, b_end_longitude: lon });
 	},
 
+	// 2026-12-02: a KMZ pin picked on the form puts its coordinates in the Lat, Long right away
+	end_point(frm) {
+		fill_from_pin(frm, "end_point", "end_lat_long");
+	},
+	b_end_point(frm) {
+		fill_from_pin(frm, "b_end_point", "b_end_lat_long");
+	},
+
+	// 2026-12-02: B End typed / extracted -> its coordinates from the master (ODF words ignored)
+	b_end(frm) {
+		fill_b_end_lat_long(frm);
+	},
+	new_b_end(frm) {
+		fill_b_end_lat_long(frm);
+	},
+
 	b_end_issue(frm) {
 		frm.toggle_reqd("new_b_end", frm.doc.b_end_issue);
+	},
+
+	// 2026-12-04: Nearest ODF / JC typed -> its building is the B End Location (can be changed after)
+	async nearest_odf(frm) {
+		if (!frm.doc.nearest_odf) return;
+		const name = await frappe.xcall(
+			"emp_tracking.ftth.doctype.ftth_work_order.ftth_work_order.b_end_from_nearest_odf",
+			{ nearest_odf: frm.doc.nearest_odf }
+		);
+		if (name && name !== frm.doc.b_end) {
+			await frm.set_value("b_end", name);
+			frappe.show_alert({ message: __("B End Location: {0} (from Nearest ODF)", [frappe.utils.escape_html(name).bold()]), indicator: "blue" });
+		}
+	},
+	// 2026-12-10: KMZ section button: draw the route between the A end and B end on a map
+	draw_kmz_route(frm) {
+		draw_route_dialog(frm);
+	},
+
+	// 2026-12-10: Project Head approves the KMZ; the approval date becomes the Work Completed Date
+	approve_kmz(frm) {
+		if (frm.is_dirty()) {
+			frappe.msgprint(__("Save the work order first, then approve the KMZ."));
+			return;
+		}
+		frappe.confirm(
+			__("Approve the KMZ? Today ({0}) becomes the KMZ Approved Date and the Work Completed Date of this work order.",
+				[frappe.datetime.str_to_user(frappe.datetime.get_today())]),
+			async () => {
+				await frappe.xcall("emp_tracking.ftth.doctype.ftth_work_order.ftth_work_order.approve_kmz",
+					{ name: frm.doc.name }, { freeze: true });
+				await frm.reload_doc();
+				frappe.show_alert({ message: __("KMZ approved. Work Completed Date set."), indicator: "green" });
+			}
+		);
+	},
+
+	// 2026-12-10: remember a first save, so after_save can ask about the mail
+	before_save(frm) {
+		frm.__first_save = frm.is_new();
+	},
+	after_save(frm) {
+		if (!frm.__first_save) return;
+		frm.__first_save = false;
+		mail_dialog(frm, true);
+	},
+
+	// 2026-12-04: the Save button and the notice follow the permission answer
+	a_end_permission(frm) {
+		set_send_button(frm);
+		if (!a_end_blocked(frm.doc)) frm.set_intro("");
 	},
 
 	splicing_snap_a: (frm) => frm.trigger("auto_tick_snaps"),
 	splicing_snap_b: (frm) => frm.trigger("auto_tick_snaps"),
 	auto_tick_snaps(frm) {
 		if (frm.doc.splicing_snap_a && frm.doc.splicing_snap_b) frm.set_value("splicing_snaps_done", 1);
+	},
+	// 2026-12-04: the Fiber Team's uploaded Route Video ticks Route Video Taken (logic.derive does it on save too)
+	route_video(frm) {
+		if (frm.doc.route_video) frm.set_value("route_video_done", 1);
 	},
 });

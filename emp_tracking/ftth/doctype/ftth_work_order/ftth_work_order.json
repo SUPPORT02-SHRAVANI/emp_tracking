@@ -23,6 +23,7 @@
   "wo_id",
   "status",
   "stage",
+  "stage_sent",
   "wo_date",
   "segment",
   "building_type",
@@ -32,21 +33,16 @@
   "gis",
   "area",
   "team",
+  "billing_section_name",
   "cb_gis1",
   "company_engineer",
   "company_engineer_no",
   "manager",
+  "manager_user",
   "cb_gis2",
   "area_manager",
   "area_manager_no",
   "area_manager_user",
-  "sb_issue",
-  "site_status",
-  "issue_type",
-  "rework_required_date",
-  "cb_issue",
-  "issue_detail",
-  "next_action",
   "tab_loc",
   "sb_aend",
   "end_location",
@@ -55,6 +51,8 @@
   "latitude",
   "longitude",
   "end_point",
+  "a_end_permission",
+  "a_end_photo",
   "sb_bend",
   "b_end",
   "b_end_lat_long",
@@ -62,55 +60,8 @@
   "b_end_latitude",
   "b_end_longitude",
   "b_end_point",
-  "sb_survey",
-  "planning_distance",
-  "survey_distance",
-  "cb_survey",
-  "b_end_issue",
-  "new_b_end",
-  "final_b_end",
-  "sb_map",
-  "route_map",
-  "tab_fiber",
-  "sb_fiber",
-  "fiber_team",
-  "fiber_type",
-  "fiber_id",
-  "cb_fiber",
-  "fiber_reading_a",
-  "fiber_reading_b",
-  "fiber_used",
-  "sb_splice",
-  "splicer",
-  "assistant_splicer",
-  "route_video_done",
-  "cb_splice",
-  "rider_1",
-  "splicer_2",
-  "rider_2",
-  "splicing_snaps_done",
-  "sb_snaps",
-  "fiber_id_snap",
-  "reading_a_snap",
-  "reading_b_snap",
-  "cb_snaps",
-  "splicing_snap_a",
-  "splicing_snap_b",
-  "route_video",
-  "tab_rfs",
-  "sb_dist",
-  "final_distance",
-  "distance_shared",
-  "cb_dist",
-  "eff_survey_distance",
-  "eff_final_distance",
-  "eff_shared_distance",
-  "sb_kmz",
-  "kmz_file",
-  "kmz_done",
-  "cb_kmz",
-  "kmz_route",
-  "kmz_route_length",
+  "b_end_permission",
+  "b_end_photo",
   "sb_mail",
   "mail_to_planning_date",
   "approval_date",
@@ -125,6 +76,78 @@
   "pincode",
   "nearest_odf",
   "feeder_type",
+  "sb_survey",
+  "planning_distance",
+  "survey_distance",
+  "cb_survey",
+  "b_end_issue",
+  "distance_issue",
+  "new_b_end",
+  "final_b_end",
+  "sb_map",
+  "route_map",
+  "road_distance",
+  "road_route",
+  "road_route_for",
+  "tab_fiber",
+  "sb_fiber",
+  "fiber_team",
+  "fiber_type",
+  "fiber_id",
+  "cb_fiber",
+  "fiber_reading_a",
+  "fiber_reading_b",
+  "fiber_used",
+  "sb_snaps",
+  "fiber_id_snap",
+  "reading_a_snap",
+  "reading_b_snap",
+  "cb_snaps",
+  "route_video",
+  "route_video_done",
+  "sb_splice",
+  "splicer",
+  "rider_1",
+  "splicer_3",
+  "rider_3",
+  "assistant_splicer",
+  "cb_splice",
+  "splicer_2",
+  "rider_2",
+  "splicer_4",
+  "rider_4",
+  "sb_splice_photos",
+  "splicing_snap_a",
+  "cb_splice_photos",
+  "splicing_snap_b",
+  "splicing_snaps_done",
+  "tab_issue",
+  "sb_issue",
+  "site_status",
+  "issue_type",
+  "rework_required_date",
+  "cb_issue",
+  "issue_detail",
+  "next_action",
+  "tab_rfs",
+  "sb_dist",
+  "final_distance",
+  "distance_shared",
+  "cb_dist",
+  "eff_survey_distance",
+  "eff_final_distance",
+  "eff_shared_distance",
+  "sb_kmz",
+  "kmz_file",
+  "kmz_done",
+  "approve_kmz",
+  "kmz_approved_date",
+  "kmz_approved_by",
+  "cb_kmz",
+  "kmz_route",
+  "kmz_route_length",
+  "draw_kmz_route",
+  "route_via",
   "sb_rfs",
   "work_completed_date",
   "ho_date",
@@ -133,6 +156,10 @@
   "rfs_month",
   "rfs_year",
   "days_to_rfs",
+  "aging_final",
+  "aging_financial",
+  "final_closure_date",
+  "financial_closure_date",
   "sb_check",
   "has_warnings",
   "warnings",
@@ -149,10 +176,11 @@
   "cb_hoto1",
   "hoto_no",
   "hoto_date",
+  "hoto_distance",
   "hoto_signature_status",
   "cb_hoto2",
   "billing_year",
-  "billing_section_name",
+  "billing_section_name_view",
   "sb_billing_po",
   "billing_status",
   "po_no",
@@ -278,6 +306,16 @@
    "read_only": 1
   },
   {
+   "default": "1",
+   "description": "Ticked once the people at this Stage were sent the work order (Send button). New work orders start unticked.",
+   "fieldname": "stage_sent",
+   "fieldtype": "Check",
+   "hidden": 1,
+   "label": "Stage Sent",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
    "fieldname": "wo_date",
    "fieldtype": "Date",
    "label": "WO Date",
@@ -299,7 +337,7 @@
   {
    "fieldname": "evisions_link_id",
    "fieldtype": "Data",
-   "label": "Evisions Link ID",
+   "label": "RKBG Link ID",
    "search_index": 1
   },
   {
@@ -339,22 +377,30 @@
    "read_only": 1
   },
   {
+   "description": "A end (new building) to B end (existing building), filled automatically from End Location and B End Location; can be changed. A name typed or taken from the HOTO sheet is kept.",
+   "fieldname": "billing_section_name",
+   "fieldtype": "Data",
+   "label": "Section Name"
+  },
+  {
    "fieldname": "cb_gis1",
    "fieldtype": "Column Break"
   },
   {
+   "description": "From the GIS Node; can be changed here (a changed GIS fills it again).",
    "fetch_from": "gis.company_engineer",
+   "fetch_if_empty": 1,
    "fieldname": "company_engineer",
    "fieldtype": "Data",
-   "label": "Company Engineer",
-   "read_only": 1
+   "label": "Company Engineer"
   },
   {
+   "description": "From the GIS Node; can be changed here (a changed GIS fills it again).",
    "fetch_from": "gis.company_engineer_no",
+   "fetch_if_empty": 1,
    "fieldname": "company_engineer_no",
    "fieldtype": "Data",
-   "label": "Company Engineer No",
-   "read_only": 1
+   "label": "Company Engineer No"
   },
   {
    "fetch_from": "gis.manager",
@@ -364,70 +410,38 @@
    "read_only": 1
   },
   {
+   "description": "Gets the new work order mail. Filled from the Manager: Field Staff > Employee > User, else a user with that full name.",
+   "fieldname": "manager_user",
+   "fieldtype": "Link",
+   "label": "Manager (Login)",
+   "options": "User"
+  },
+  {
    "fieldname": "cb_gis2",
    "fieldtype": "Column Break"
   },
   {
+   "description": "From the GIS Node; can be changed here (a changed GIS fills it again).",
    "fetch_from": "gis.area_manager",
+   "fetch_if_empty": 1,
    "fieldname": "area_manager",
    "fieldtype": "Data",
-   "label": "Area Manager",
-   "read_only": 1
+   "label": "Area Manager"
   },
   {
+   "description": "From the GIS Node; can be changed here (a changed GIS fills it again).",
    "fetch_from": "gis.area_manager_no",
+   "fetch_if_empty": 1,
    "fieldname": "area_manager_no",
    "fieldtype": "Data",
-   "label": "Area Manager No",
-   "read_only": 1
+   "label": "Area Manager No"
   },
   {
-   "description": "Gets the Area Manager stage notifications. Filled from the Area Manager name when a user has that full name.",
+   "description": "Gets the Area Manager stage notifications and the new work order mail. Filled from the Area Manager: Field Staff > Employee > User, else a user with that full name.",
    "fieldname": "area_manager_user",
    "fieldtype": "Link",
    "label": "Area Manager (Login)",
    "options": "User"
-  },
-  {
-   "fieldname": "sb_issue",
-   "fieldtype": "Section Break",
-   "label": "Site status & issues"
-  },
-  {
-   "fieldname": "site_status",
-   "fieldtype": "Select",
-   "in_standard_filter": 1,
-   "label": "Site Status",
-   "options": "\nClear Site\nIssue Site"
-  },
-  {
-   "description": "What is holding the site, if anything",
-   "fieldname": "issue_type",
-   "fieldtype": "Select",
-   "in_list_view": 1,
-   "in_standard_filter": 1,
-   "label": "Issue Type",
-   "options": "\nCompleted\nWIP\nYet to Start\nPermission Issue A End\nPermission Issue B End\nPermission Issue\nMail Approval Required\nOLT Pending\nSite Location Not Received\nDetails Not Received\nB End Not Evisions\nAccess Issue\nWrong WO\nLocal Issue\nCancelled\nOther"
-  },
-  {
-   "fieldname": "rework_required_date",
-   "fieldtype": "Date",
-   "label": "Re-work Required Date"
-  },
-  {
-   "fieldname": "cb_issue",
-   "fieldtype": "Column Break"
-  },
-  {
-   "fieldname": "issue_detail",
-   "fieldtype": "Small Text",
-   "label": "Issue Detail"
-  },
-  {
-   "fieldname": "next_action",
-   "fieldtype": "Data",
-   "label": "Next Action / Suggestion",
-   "length": 255
   },
   {
    "fieldname": "tab_loc",
@@ -480,14 +494,27 @@
    "options": "KMZ Point"
   },
   {
+   "description": "Yes / No. Until it is Yes, a surveyed work order goes no further (stays at Survey, no Fiber Team can be given). Blank or No after the survey also counts as ROW Application Pending.",
+   "fieldname": "a_end_permission",
+   "fieldtype": "Select",
+   "label": "A End Permission Received?",
+   "options": "\nYes\nNo"
+  },
+  {
+   "description": "Survey photo of the A end (Area Manager).",
+   "fieldname": "a_end_photo",
+   "fieldtype": "Attach Image",
+   "label": "A End Photo"
+  },
+  {
    "fieldname": "sb_bend",
    "fieldtype": "Section Break",
    "label": "B end (from Planning)"
   },
   {
-   "description": "Survey start location received from Planning",
+   "description": "Filled from Nearest ODF / JC (building name only). Pick another from the list (buildings of RFS sites and earlier B ends) or type a new one.",
    "fieldname": "b_end",
-   "fieldtype": "Data",
+   "fieldtype": "Autocomplete",
    "label": "B End Location",
    "length": 255
   },
@@ -521,287 +548,17 @@
    "options": "KMZ Point"
   },
   {
-   "fieldname": "sb_survey",
-   "fieldtype": "Section Break",
-   "label": "Survey"
-  },
-  {
-   "fieldname": "planning_distance",
-   "fieldtype": "Float",
-   "label": "Planning Distance (m)",
-   "non_negative": 1,
-   "precision": "0"
-  },
-  {
-   "description": "Leave blank if same as Planning distance",
-   "fieldname": "survey_distance",
-   "fieldtype": "Float",
-   "label": "Survey Distance (m)",
-   "non_negative": 1,
-   "precision": "0"
-  },
-  {
-   "fieldname": "cb_survey",
-   "fieldtype": "Column Break"
-  },
-  {
-   "fieldname": "b_end_issue",
-   "fieldtype": "Check",
-   "label": "B End / Distance Issue"
-  },
-  {
-   "depends_on": "eval:doc.b_end_issue || doc.new_b_end",
-   "description": "Only if the B end changed during survey",
-   "fieldname": "new_b_end",
-   "fieldtype": "Data",
-   "label": "New B End Location",
-   "length": 255
-  },
-  {
-   "fieldname": "final_b_end",
-   "fieldtype": "Data",
-   "label": "Final B End",
-   "length": 255,
-   "read_only": 1
-  },
-  {
-   "collapsible": 1,
-   "fieldname": "sb_map",
-   "fieldtype": "Section Break",
-   "label": "Map"
-  },
-  {
-   "description": "A end, B end and the matched KMZ route",
-   "fieldname": "route_map",
-   "fieldtype": "Geolocation",
-   "label": "Route Map",
-   "read_only": 1
-  },
-  {
-   "fieldname": "tab_fiber",
-   "fieldtype": "Tab Break",
-   "label": "Fiber & Splicing"
-  },
-  {
-   "fieldname": "sb_fiber",
-   "fieldtype": "Section Break",
-   "label": "Fiber"
-  },
-  {
-   "fieldname": "fiber_team",
-   "fieldtype": "Link",
-   "in_standard_filter": 1,
-   "label": "Fiber Team",
-   "options": "Fiber Team"
-  },
-  {
-   "fieldname": "fiber_type",
+   "description": "Yes / No. Blank or No after the survey counts as ROW Application Pending.",
+   "fieldname": "b_end_permission",
    "fieldtype": "Select",
-   "label": "Fiber Type",
-   "options": "\n12F\n24F\n48F\n96F"
+   "label": "B End Permission Received?",
+   "options": "\nYes\nNo"
   },
   {
-   "fieldname": "fiber_id",
-   "fieldtype": "Data",
-   "label": "Fiber ID"
-  },
-  {
-   "fieldname": "cb_fiber",
-   "fieldtype": "Column Break"
-  },
-  {
-   "fieldname": "fiber_reading_a",
-   "fieldtype": "Float",
-   "label": "Fiber Reading A End",
-   "precision": "0"
-  },
-  {
-   "fieldname": "fiber_reading_b",
-   "fieldtype": "Float",
-   "label": "Fiber Reading B End",
-   "precision": "0"
-  },
-  {
-   "fieldname": "fiber_used",
-   "fieldtype": "Float",
-   "label": "Fiber Used (A−B)",
-   "precision": "0",
-   "read_only": 1
-  },
-  {
-   "fieldname": "sb_splice",
-   "fieldtype": "Section Break",
-   "label": "Splicing"
-  },
-  {
-   "fieldname": "splicer",
-   "fieldtype": "Link",
-   "label": "Splicer",
-   "options": "Field Staff"
-  },
-  {
-   "fieldname": "assistant_splicer",
-   "fieldtype": "Link",
-   "label": "Assistant Splicer",
-   "options": "Field Staff"
-  },
-  {
-   "fieldname": "route_video_done",
-   "fieldtype": "Check",
-   "label": "Route Video Taken"
-  },
-  {
-   "fieldname": "cb_splice",
-   "fieldtype": "Column Break"
-  },
-  {
-   "fieldname": "rider_1",
-   "fieldtype": "Link",
-   "label": "Rider 1",
-   "options": "Field Staff"
-  },
-  {
-   "fieldname": "splicer_2",
-   "fieldtype": "Link",
-   "label": "Splicer 2",
-   "options": "Field Staff"
-  },
-  {
-   "fieldname": "rider_2",
-   "fieldtype": "Link",
-   "label": "Rider 2",
-   "options": "Field Staff"
-  },
-  {
-   "description": "Power / OTDR / pigtail / splicing-completed snaps at both ends. Ticks itself when both snaps are attached.",
-   "fieldname": "splicing_snaps_done",
-   "fieldtype": "Check",
-   "label": "Splicing Snaps A & B"
-  },
-  {
-   "collapsible": 1,
-   "fieldname": "sb_snaps",
-   "fieldtype": "Section Break",
-   "label": "Proof photos"
-  },
-  {
-   "fieldname": "fiber_id_snap",
+   "description": "Survey photo of the B end (Area Manager).",
+   "fieldname": "b_end_photo",
    "fieldtype": "Attach Image",
-   "label": "Fiber ID Snap"
-  },
-  {
-   "fieldname": "reading_a_snap",
-   "fieldtype": "Attach Image",
-   "label": "Reading A End Snap"
-  },
-  {
-   "fieldname": "reading_b_snap",
-   "fieldtype": "Attach Image",
-   "label": "Reading B End Snap"
-  },
-  {
-   "fieldname": "cb_snaps",
-   "fieldtype": "Column Break"
-  },
-  {
-   "fieldname": "splicing_snap_a",
-   "fieldtype": "Attach Image",
-   "label": "Splicing Snap A End"
-  },
-  {
-   "fieldname": "splicing_snap_b",
-   "fieldtype": "Attach Image",
-   "label": "Splicing Snap B End"
-  },
-  {
-   "fieldname": "route_video",
-   "fieldtype": "Attach",
-   "label": "Route Video"
-  },
-  {
-   "fieldname": "tab_rfs",
-   "fieldtype": "Tab Break",
-   "label": "Distance & RFS"
-  },
-  {
-   "fieldname": "sb_dist",
-   "fieldtype": "Section Break",
-   "label": "Distances"
-  },
-  {
-   "description": "Leave blank if same as Survey distance",
-   "fieldname": "final_distance",
-   "fieldtype": "Float",
-   "label": "Final Distance (m)",
-   "non_negative": 1,
-   "precision": "0"
-  },
-  {
-   "description": "Leave blank if same as Final distance",
-   "fieldname": "distance_shared",
-   "fieldtype": "Float",
-   "label": "Distance Shared to Airtel (m)",
-   "non_negative": 1,
-   "precision": "0"
-  },
-  {
-   "fieldname": "cb_dist",
-   "fieldtype": "Column Break"
-  },
-  {
-   "fieldname": "eff_survey_distance",
-   "fieldtype": "Float",
-   "label": "Survey Distance Used (m)",
-   "precision": "0",
-   "read_only": 1
-  },
-  {
-   "fieldname": "eff_final_distance",
-   "fieldtype": "Float",
-   "in_list_view": 1,
-   "label": "Final Distance Used (m)",
-   "precision": "0",
-   "read_only": 1
-  },
-  {
-   "fieldname": "eff_shared_distance",
-   "fieldtype": "Float",
-   "label": "Shared Distance Used (m)",
-   "precision": "0",
-   "read_only": 1
-  },
-  {
-   "fieldname": "sb_kmz",
-   "fieldtype": "Section Break",
-   "label": "KMZ"
-  },
-  {
-   "fieldname": "kmz_file",
-   "fieldtype": "Attach",
-   "label": "KMZ File"
-  },
-  {
-   "fieldname": "kmz_done",
-   "fieldtype": "Check",
-   "label": "KMZ Done"
-  },
-  {
-   "fieldname": "cb_kmz",
-   "fieldtype": "Column Break"
-  },
-  {
-   "fieldname": "kmz_route",
-   "fieldtype": "Link",
-   "label": "KMZ Route",
-   "options": "KMZ Route"
-  },
-  {
-   "fetch_from": "kmz_route.length_m",
-   "fieldname": "kmz_route_length",
-   "fieldtype": "Float",
-   "label": "KMZ Route Length (m)",
-   "precision": "0",
-   "read_only": 1
+   "label": "B End Photo"
   },
   {
    "fieldname": "sb_mail",
@@ -876,6 +633,444 @@
    "options": "\nB2B\nMix\nPole\nUG\nOH"
   },
   {
+   "fieldname": "sb_survey",
+   "fieldtype": "Section Break",
+   "label": "Survey"
+  },
+  {
+   "fieldname": "planning_distance",
+   "fieldtype": "Float",
+   "label": "Planning Distance (m)",
+   "non_negative": 1,
+   "precision": "0"
+  },
+  {
+   "description": "Leave blank if same as Planning distance",
+   "fieldname": "survey_distance",
+   "fieldtype": "Float",
+   "label": "Survey Distance (m)",
+   "non_negative": 1,
+   "precision": "0"
+  },
+  {
+   "fieldname": "cb_survey",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "B End changes: needs Project Head / Planning approval (Approval Date).",
+   "fieldname": "b_end_issue",
+   "fieldtype": "Check",
+   "label": "B End Issue"
+  },
+  {
+   "default": "0",
+   "description": "Survey distance differs from planning: needs Project Head / Planning approval (Approval Date).",
+   "fieldname": "distance_issue",
+   "fieldtype": "Check",
+   "label": "Distance Issue"
+  },
+  {
+   "depends_on": "eval:doc.b_end_issue || doc.new_b_end",
+   "description": "Only if the B end changed during survey",
+   "fieldname": "new_b_end",
+   "fieldtype": "Data",
+   "label": "New B End Location",
+   "length": 255
+  },
+  {
+   "fieldname": "final_b_end",
+   "fieldtype": "Data",
+   "label": "Final B End",
+   "length": 255,
+   "read_only": 1
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "sb_map",
+   "fieldtype": "Section Break",
+   "label": "Map"
+  },
+  {
+   "description": "A end, B end and the matched KMZ route",
+   "fieldname": "route_map",
+   "fieldtype": "Geolocation",
+   "label": "Route Map",
+   "read_only": 1
+  },
+  {
+   "description": "Along the roads from B end to A end (OpenStreetMap OSRM or OpenRouteService, OH Settings). Blank: no road route yet, the map shows a straight line.",
+   "fieldname": "road_distance",
+   "fieldtype": "Float",
+   "label": "Road Distance (m)",
+   "precision": "0",
+   "read_only": 1
+  },
+  {
+   "fieldname": "road_route",
+   "fieldtype": "Long Text",
+   "hidden": 1,
+   "label": "Road Route (points)",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "road_route_for",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Road Route For",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "tab_fiber",
+   "fieldtype": "Tab Break",
+   "label": "Fiber & Splicing"
+  },
+  {
+   "fieldname": "sb_fiber",
+   "fieldtype": "Section Break",
+   "label": "Fiber"
+  },
+  {
+   "fieldname": "fiber_team",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Fiber Team",
+   "options": "Fiber Team"
+  },
+  {
+   "fieldname": "fiber_type",
+   "fieldtype": "Select",
+   "label": "Fiber Type",
+   "options": "\n12F\n24F\n48F\n96F"
+  },
+  {
+   "fieldname": "fiber_id",
+   "fieldtype": "Data",
+   "label": "Fiber ID"
+  },
+  {
+   "fieldname": "cb_fiber",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "fiber_reading_a",
+   "fieldtype": "Float",
+   "label": "Fiber Reading A End",
+   "precision": "0"
+  },
+  {
+   "fieldname": "fiber_reading_b",
+   "fieldtype": "Float",
+   "label": "Fiber Reading B End",
+   "precision": "0"
+  },
+  {
+   "fieldname": "fiber_used",
+   "fieldtype": "Float",
+   "label": "Fiber Used (A−B)",
+   "precision": "0",
+   "read_only": 1
+  },
+  {
+   "collapsible": 0,
+   "fieldname": "sb_snaps",
+   "fieldtype": "Section Break",
+   "label": "Fiber Team photos & route video"
+  },
+  {
+   "fieldname": "fiber_id_snap",
+   "fieldtype": "Attach Image",
+   "label": "Fiber ID Snap"
+  },
+  {
+   "fieldname": "reading_a_snap",
+   "fieldtype": "Attach Image",
+   "label": "Reading A End Snap"
+  },
+  {
+   "fieldname": "reading_b_snap",
+   "fieldtype": "Attach Image",
+   "label": "Reading B End Snap"
+  },
+  {
+   "fieldname": "cb_snaps",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Uploaded by the Fiber Team; needed before Fiber Work is done.",
+   "fieldname": "route_video",
+   "fieldtype": "Attach",
+   "label": "Route Video"
+  },
+  {
+   "description": "Ticks itself when the Route Video is uploaded.",
+   "fieldname": "route_video_done",
+   "fieldtype": "Check",
+   "label": "Route Video Taken"
+  },
+  {
+   "description": "Each team is a Splicer and an Assistant Splicer. How many teams the form shows is set in OH Settings (Splicing Teams per Work Order).",
+   "fieldname": "sb_splice",
+   "fieldtype": "Section Break",
+   "label": "Splicing teams"
+  },
+  {
+   "fieldname": "splicer",
+   "fieldtype": "Link",
+   "label": "Splicer 1",
+   "options": "Field Staff"
+  },
+  {
+   "fieldname": "rider_1",
+   "fieldtype": "Link",
+   "label": "Assistant Splicer 1",
+   "options": "Field Staff"
+  },
+  {
+   "fieldname": "splicer_3",
+   "fieldtype": "Link",
+   "label": "Splicer 3",
+   "options": "Field Staff"
+  },
+  {
+   "fieldname": "rider_3",
+   "fieldtype": "Link",
+   "label": "Assistant Splicer 3",
+   "options": "Field Staff"
+  },
+  {
+   "depends_on": "eval:doc.assistant_splicer",
+   "description": "Filled by an FTTH Import from the OH sheet.",
+   "fieldname": "assistant_splicer",
+   "fieldtype": "Link",
+   "label": "Assistant Splicer (from sheet)",
+   "options": "Field Staff"
+  },
+  {
+   "fieldname": "cb_splice",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "splicer_2",
+   "fieldtype": "Link",
+   "label": "Splicer 2",
+   "options": "Field Staff"
+  },
+  {
+   "fieldname": "rider_2",
+   "fieldtype": "Link",
+   "label": "Assistant Splicer 2",
+   "options": "Field Staff"
+  },
+  {
+   "fieldname": "splicer_4",
+   "fieldtype": "Link",
+   "label": "Splicer 4",
+   "options": "Field Staff"
+  },
+  {
+   "fieldname": "rider_4",
+   "fieldtype": "Link",
+   "label": "Assistant Splicer 4",
+   "options": "Field Staff"
+  },
+  {
+   "description": "Both photos are needed before the work order leaves Splicing.",
+   "fieldname": "sb_splice_photos",
+   "fieldtype": "Section Break",
+   "label": "Splicing photos (Splicer / Assistant Splicer)"
+  },
+  {
+   "fieldname": "splicing_snap_a",
+   "fieldtype": "Attach Image",
+   "label": "Splicing Snap A End"
+  },
+  {
+   "fieldname": "cb_splice_photos",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "splicing_snap_b",
+   "fieldtype": "Attach Image",
+   "label": "Splicing Snap B End"
+  },
+  {
+   "description": "Ticks itself when both splicing photos are uploaded (power / OTDR / pigtail / splicing-completed snaps at both ends).",
+   "fieldname": "splicing_snaps_done",
+   "fieldtype": "Check",
+   "label": "Splicing Snaps A & B"
+  },
+  {
+   "fieldname": "tab_issue",
+   "fieldtype": "Tab Break",
+   "label": "Site Status & Issues"
+  },
+  {
+   "fieldname": "sb_issue",
+   "fieldtype": "Section Break",
+   "label": "Site status & issues"
+  },
+  {
+   "fieldname": "site_status",
+   "fieldtype": "Select",
+   "in_standard_filter": 1,
+   "label": "Site Status",
+   "options": "\nClear Site\nIssue Site"
+  },
+  {
+   "description": "What is holding the site, if anything",
+   "fieldname": "issue_type",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Issue Type",
+   "options": "\nCompleted\nWIP\nYet to Start\nPermission Issue A End\nPermission Issue B End\nPermission Issue\nMail Approval Required\nOLT Pending\nSite Location Not Received\nDetails Not Received\nB End Not RKBG\nAccess Issue\nWrong WO\nLocal Issue\nCancelled\nOther"
+  },
+  {
+   "fieldname": "rework_required_date",
+   "fieldtype": "Date",
+   "label": "Re-work Required Date"
+  },
+  {
+   "fieldname": "cb_issue",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "issue_detail",
+   "fieldtype": "Small Text",
+   "label": "Issue Detail"
+  },
+  {
+   "fieldname": "next_action",
+   "fieldtype": "Data",
+   "label": "Next Action / Suggestion",
+   "length": 255
+  },
+  {
+   "fieldname": "tab_rfs",
+   "fieldtype": "Tab Break",
+   "label": "Distance & RFS"
+  },
+  {
+   "fieldname": "sb_dist",
+   "fieldtype": "Section Break",
+   "label": "Distances"
+  },
+  {
+   "description": "Leave blank if same as Survey distance",
+   "fieldname": "final_distance",
+   "fieldtype": "Float",
+   "label": "Final Distance (m)",
+   "non_negative": 1,
+   "precision": "0"
+  },
+  {
+   "description": "Leave blank if same as Final distance",
+   "fieldname": "distance_shared",
+   "fieldtype": "Float",
+   "label": "Distance Shared to Airtel (m)",
+   "non_negative": 1,
+   "precision": "0"
+  },
+  {
+   "fieldname": "cb_dist",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "eff_survey_distance",
+   "fieldtype": "Float",
+   "label": "Survey Distance Used (m)",
+   "precision": "0",
+   "read_only": 1
+  },
+  {
+   "fieldname": "eff_final_distance",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Final Distance Used (m)",
+   "precision": "0",
+   "read_only": 1
+  },
+  {
+   "fieldname": "eff_shared_distance",
+   "fieldtype": "Float",
+   "label": "Shared Distance Used (m)",
+   "precision": "0",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sb_kmz",
+   "fieldtype": "Section Break",
+   "label": "KMZ"
+  },
+  {
+   "fieldname": "kmz_file",
+   "fieldtype": "Attach",
+   "label": "KMZ File"
+  },
+  {
+   "fieldname": "kmz_done",
+   "fieldtype": "Check",
+   "label": "KMZ Done"
+  },
+  {
+   "depends_on": "eval:!doc.__islocal",
+   "description": "Project Head: approves the KMZ once fiber work and splicing are done. The approval date becomes the Work Completed Date.",
+   "fieldname": "approve_kmz",
+   "fieldtype": "Button",
+   "label": "Approve KMZ"
+  },
+  {
+   "description": "Set by Approve KMZ (Project Head); also the Work Completed Date.",
+   "fieldname": "kmz_approved_date",
+   "fieldtype": "Date",
+   "label": "KMZ Approved Date",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "kmz_approved_by",
+   "fieldtype": "Link",
+   "label": "KMZ Approved By",
+   "no_copy": 1,
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cb_kmz",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "kmz_route",
+   "fieldtype": "Link",
+   "label": "KMZ Route",
+   "options": "KMZ Route"
+  },
+  {
+   "fetch_from": "kmz_route.length_m",
+   "fieldname": "kmz_route_length",
+   "fieldtype": "Float",
+   "label": "KMZ Route Length (m)",
+   "precision": "0",
+   "read_only": 1
+  },
+  {
+   "depends_on": "eval:!doc.__islocal",
+   "description": "Opens a map with the A end and B end already pinned. Click to add checkpoints between them, then save it as this work order's KMZ Route.",
+   "fieldname": "draw_kmz_route",
+   "fieldtype": "Button",
+   "label": "Draw Route on Map"
+  },
+  {
+   "description": "The KMZ points (trees, enclosers, poles ...) the drawn route goes through, filled when the route is saved on the map.",
+   "fieldname": "route_via",
+   "fieldtype": "Small Text",
+   "label": "Route Via (KMZ points)",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
    "fieldname": "sb_rfs",
    "fieldtype": "Section Break",
    "label": "Completion & RFS"
@@ -886,6 +1081,7 @@
    "label": "Work Completed Date"
   },
   {
+   "description": "Also the RFS date (they are the same day).",
    "fieldname": "ho_date",
    "fieldtype": "Date",
    "label": "Handover (HO) Date"
@@ -895,9 +1091,10 @@
    "fieldtype": "Column Break"
   },
   {
-   "description": "Blank = Work Completed Date",
+   "description": "Same as Handover (HO) Date, set from it on save (kept for reports).",
    "fieldname": "rfs_date",
    "fieldtype": "Date",
+   "hidden": 1,
    "in_standard_filter": 1,
    "label": "RFS Date"
   },
@@ -917,6 +1114,36 @@
    "fieldname": "days_to_rfs",
    "fieldtype": "Int",
    "label": "Days WO → RFS",
+   "read_only": 1
+  },
+  {
+   "description": "Days from WO Received Date to Final Closure (stage Closed), or to today while open. Refreshed daily.",
+   "fieldname": "aging_final",
+   "fieldtype": "Int",
+   "label": "Site Aging till Final Closure (days)",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "description": "Days from WO Received Date to Financial Closure (payment Fully Received / Written Off), or to today. Refreshed daily.",
+   "fieldname": "aging_financial",
+   "fieldtype": "Int",
+   "label": "Site Aging till Financial Closure (days)",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "final_closure_date",
+   "fieldtype": "Date",
+   "label": "Final Closure Date",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "financial_closure_date",
+   "fieldtype": "Date",
+   "label": "Financial Closure Date",
+   "no_copy": 1,
    "read_only": 1
   },
   {
@@ -1012,6 +1239,13 @@
    "label": "HOTO Date"
   },
   {
+   "description": "Distance handed over in the HOTO (m).",
+   "fieldname": "hoto_distance",
+   "fieldtype": "Float",
+   "label": "HOTO Distance (m)",
+   "non_negative": 1
+  },
+  {
    "fieldname": "hoto_signature_status",
    "fieldtype": "Select",
    "label": "HOTO Signature Status",
@@ -1028,10 +1262,12 @@
    "label": "Billing Year"
   },
   {
-   "description": "Building name as written in the billing sheet",
-   "fieldname": "billing_section_name",
+   "description": "Same as Section Name on the Details tab (change it there).",
+   "fieldname": "billing_section_name_view",
    "fieldtype": "Data",
-   "label": "Section Name"
+   "is_virtual": 1,
+   "label": "Section Name",
+   "read_only": 1
   },
   {
    "fieldname": "sb_billing_po",
@@ -1147,7 +1383,7 @@
    "link_fieldname": "work_order"
   }
  ],
- "modified": "2026-11-30 12:00:00.000000",
+ "modified": "2026-12-10 13:03:45.083605",
  "modified_by": "Administrator",
  "module": "FTTH",
  "name": "FTTH Work Order",

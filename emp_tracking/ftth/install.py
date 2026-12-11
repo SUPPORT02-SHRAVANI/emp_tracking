@@ -13,7 +13,7 @@ Change log:
 import frappe
 
 ROLES = ("FTTH Manager", "FTTH User")
-SETTINGS_DEFAULTS = {"company": "Airtel", "wo_received_mode": "Telegram", "splicing_team_size": 1,
+SETTINGS_DEFAULTS = {"company": "Airtel", "wo_received_mode": "Telegram", "splicing_team_size": 2,
 	"survey_diff_pct": 50, "kmz_diff_pct": 30, "auto_match_kmz": 1}
 
 

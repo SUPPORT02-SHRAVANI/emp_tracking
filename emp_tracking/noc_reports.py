@@ -44,6 +44,13 @@
 #   2026-11-26  who_closed, shift_of, performance, team_availability, location_hours, empty_message.
 #   2026-11-26  Blank RFO counts as own fibre (RFO is filled only at closing), so new open
 #               complaints show in the reports straight away.
+#   2026-12-03  summary_board: TAT buckets per row (closed in < 1 day / 1 / 2 / 3+ days, still open)
+#               and for the tiles / chart, so NOC Summary covers the SLA / TAT Summary as well.
+#   2026-12-03  Each cut gets a readable name (place_name: Society / Building Name, else Link as
+#               Reported, else Location of its complaints) for Unique Cut Master and NOC Summary.
+#   2026-12-03  summary_board: day / night split per row (new, closed, SLA %, MTTR by the shift the
+#               item was received in) and day / night tiles, so NOC Summary covers NOC Performance
+#               (user: "night and day filter in noc summary itself instead of separate report").
 # ---------------------------------------------------------------------------------------------
 
 from collections import Counter, defaultdict
@@ -126,7 +133,7 @@ def load(f, received_from=None):
 		fields=["name", "complaint_code", "unique_cut", "complaint_date_and_time", "evision_closed_on",
 			"company_closed_on", "workflow_state", "evision_sla", "maintenance_team", "mapped_vendor", "splicer",
 			"second_splicer", "rider", "second_rider", "rfo", "operatorcustomer", "team_area", "complaint_type",
-			"incident_number", "society_name", "node_id"],
+			"incident_number", "society_name", "node_id", "link_as_reported", "location"],
 		limit_page_length=0,
 	)
 	# A finished complaint with no Team SR closed time (46 imported 2025 complaints on newsite.local)
@@ -273,8 +280,17 @@ def build_cuts(rows):
 			sla=(OUT if any(r.sla == OUT for r in srs) else IN) if all_closed else "",
 			# who closed the cut: the splicer of the SR closed last
 			closer=last.splicer_name if last else "", complaints=[r.name for r in srs],
+			# 2026-12-03: the cut's name: the different places of its complaints, in received order
+			place=", ".join(dict.fromkeys(p for p in (place_name(r) for r in srs) if p)),
 		))
 	return sorted(cuts, key=lambda c: c.first_received)
+
+
+# Date: 2026-12-03
+def place_name(r):
+	"""A complaint's place as people know it (user: "can we have name also"): Society / Building
+	Name, else Link as Reported (older imported complaints), else Location."""
+	return (r.get("society_name") or r.get("link_as_reported") or r.get("location") or "").strip()
 
 
 # Date: 2026-11-26
@@ -813,7 +829,9 @@ def summary_board(filters=None, unit="Unique cuts", period="Day", by_team=1, bus
 					g.idle[name] += 1
 
 	def item_row(i):
-		return {"id": i.cut if cuts_mode else i.name, "team": i.team, "received": str(i.received),
+		# 2026-12-03: "name" = the cut's / complaint's place (place_name)
+		return {"id": i.cut if cuts_mode else i.name, "name": i.place if cuts_mode else place_name(i),
+			"team": i.team, "received": str(i.received),
 			"closed": str(i.closed or ""), "sla": i.sla or OPEN, "closer": i.closer or "", "count": i.sr_count,
 			"complaints": i.complaints if cuts_mode else [i.name]}
 
@@ -825,6 +843,22 @@ def summary_board(filters=None, unit="Unique cuts", period="Day", by_team=1, bus
 		closing = sum(v for (_team, day), v in g.closing.items() if day == g.last)
 		if not (g.new or g.closed or opening or closing):
 			continue  # nothing received, closed or pending in this row
+		# 2026-12-03: TAT buckets (tat_bucket: received -> Team SR closed, in whole days) of the items
+		# closed in this row, so the four add up to Closed; "still open" = items received in this
+		# row and not closed by the end of the range
+		tat = Counter(tat_bucket(i) for i in g.shut)
+		still_open = sum(1 for i in g.opened if not i.end or i.end > f.to_date)
+		# 2026-12-03: day / night calls (shift_of: when the item - a cut's first SR - was received)
+		shift = {}
+		for name in (DAY, NIGHT):
+			done = [i for i in g.shut if shift_of(i.received) == name]
+			ins = sum(1 for i in done if i.sla == IN)
+			outs = sum(1 for i in done if i.sla == OUT)
+			key = name.lower()
+			shift[f"{key}_new"] = sum(1 for i in g.opened if shift_of(i.received) == name)
+			shift[f"{key}_closed"] = len(done)
+			shift[f"{key}_sla"] = sla_pct(ins, outs) if (ins + outs) else None
+			shift[f"{key}_mttr"] = round(sum((i.closed - i.received).total_seconds() for i in done) / len(done) / 3600, 1) if done else None
 		# one entry per item, even when it was received and closed in the same row
 		listed = sorted({id(i): i for i in g.opened + g.shut}.values(), key=lambda i: i.received)
 		out.append({
@@ -832,6 +866,7 @@ def summary_board(filters=None, unit="Unique cuts", period="Day", by_team=1, bus
 			"new": g.new, "opening": opening, "total": opening + g.new, "closed": g.closed, "pending": closing,
 			"in_sla": g.in_sla, "out_sla": g.out_sla,
 			"sla_pct": sla_pct(g.in_sla, g.out_sla) if (g.in_sla + g.out_sla) else None,
+			**{f"tat_{n}": tat[b] for n, b in enumerate(TAT_BUCKETS)}, "tat_open": still_open, **shift,
 			"mttr": round(sum(g.mttr) / len(g.mttr) / 3600, 1) if g.mttr else None,
 			"closed_by": with_counts(g.closers), "splicers": with_counts(g.splicers), "splicers2": with_counts(g.splicers2),
 			# different people who worked: splicers, 2nd splicers and closers (Major Outage "Working")
@@ -862,6 +897,24 @@ def summary_board(filters=None, unit="Unique cuts", period="Day", by_team=1, bus
 	in_sla, out_sla = sum(t.in_sla for t in shown), sum(t.out_sla for t in shown)
 	all_mttr = [s for (team, day), v in mttr.items() for s in v if kept(frappe._dict(team=team, date=day))]
 	busiest = max(table, key=lambda t: (t.new, t.available), default=None)
+	# 2026-12-03: closing time (TAT) x SLA of the items closed in the range (kept days only), and the
+	# items received in the range that were still open at its end
+	tat_sla = {b: [0, 0] for b in TAT_BUCKETS}
+	tat_open = 0
+	# 2026-12-03: day / night calls received in the range (kept days only), and their In / Out of SLA
+	shifts = {DAY: [0, 0, 0], NIGHT: [0, 0, 0]}  # new, in, out
+	for i in items:
+		if f.from_date <= i.start <= f.to_date and kept(frappe._dict(team=i.team, date=i.start)):
+			shifts[shift_of(i.received)][0] += 1
+		if i.end and f.from_date <= i.end <= f.to_date and kept(frappe._dict(team=i.team, date=i.end)) and i.sla in (IN, OUT):
+			shifts[shift_of(i.received)][1 if i.sla == IN else 2] += 1
+	for i in items:
+		if i.end and f.from_date <= i.end <= f.to_date and kept(frappe._dict(team=i.team, date=i.end)):
+			# a closed SR with no Actual SLA filled is in neither split (as in the In / Out tiles)
+			if i.sla in (IN, OUT):
+				tat_sla[tat_bucket(i)][0 if i.sla == IN else 1] += 1
+		if f.from_date <= i.start <= f.to_date and (not i.end or i.end > f.to_date) and kept(frappe._dict(team=i.team, date=i.start)):
+			tat_open += 1
 	all_closers = Counter()
 	for (team, day), c in closers.items():
 		if kept(frappe._dict(team=team, date=day)):
@@ -884,6 +937,10 @@ def summary_board(filters=None, unit="Unique cuts", period="Day", by_team=1, bus
 			"present_last_day": sum(1 for team in teams_by.values() for m in team if m.employee in present[f.to_date]),
 			"top_closer": next(((n, c) for n, c in all_closers.most_common() if n != NOT_RECORDED), None),
 			"sla_hours": setting("sla_hours"),
+			# [[in, out] per TAT bucket], still open (2026-12-03)
+			"tat": [tat_sla[b] for b in TAT_BUCKETS], "tat_open": tat_open,
+			# 2026-12-03: {"Day": [new, in, out], "Night": [...]} and the day hours from RKBG Settings
+			"shifts": shifts, "day_hours": [setting("day_start_hour"), setting("night_start_hour")],
 		},
 		"daily": [{"date": str(day), "new": daily[day][0], "closed": daily[day][1], "pending": daily[day][2]}
 			for day in days_between(f) if day in daily],

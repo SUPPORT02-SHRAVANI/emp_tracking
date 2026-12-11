@@ -1790,5 +1790,53 @@
   "property_type": "Text",
   "row_name": null,
   "value": "HR-EMP-\nRKBG-MID-"
+ },
+ {
+  "default_value": null,
+  "doc_type": "Employee",
+  "docstatus": 0,
+  "doctype": "Property Setter",
+  "doctype_or_field": "DocField",
+  "field_name": "date_of_birth",
+  "is_system_generated": 0,
+  "modified": "2026-12-03 12:00:00.000000",
+  "module": "Emp Tracking",
+  "name": "Employee-date_of_birth-reqd",
+  "property": "reqd",
+  "property_type": "Check",
+  "row_name": null,
+  "value": "0"
+ },
+ {
+  "default_value": null,
+  "doc_type": "Employee",
+  "docstatus": 0,
+  "doctype": "Property Setter",
+  "doctype_or_field": "DocField",
+  "field_name": "gender",
+  "is_system_generated": 0,
+  "modified": "2026-12-03 12:00:00.000000",
+  "module": "Emp Tracking",
+  "name": "Employee-gender-reqd",
+  "property": "reqd",
+  "property_type": "Check",
+  "row_name": null,
+  "value": "0"
+ },
+ {
+  "default_value": null,
+  "doc_type": "Employee",
+  "docstatus": 0,
+  "doctype": "Property Setter",
+  "doctype_or_field": "DocField",
+  "field_name": "date_of_joining",
+  "is_system_generated": 0,
+  "modified": "2026-12-03 12:00:00.000000",
+  "module": "Emp Tracking",
+  "name": "Employee-date_of_joining-reqd",
+  "property": "reqd",
+  "property_type": "Check",
+  "row_name": null,
+  "value": "0"
  }
 ]

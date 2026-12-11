@@ -29,7 +29,7 @@
 frappe.pages['workforce-dashboard'].on_page_load = function (wrapper) {
 	var page = frappe.ui.make_app_page({
 		parent: wrapper,
-		title: __('EVision Dashboards'),
+		title: __('RKBG Dashboards'),
 		single_column: true,
 	});
 	wrapper.workforce = new WorkforceDashboard(page);
@@ -803,7 +803,7 @@ var EV_SIDEBAR = 'Emp Tracking';
 // 2026-11-17: + 'EVision' (the tile with every module menu), so it stays open on this page.
 // 2026-11-26: 'NOC' -> 'NOC Helpdesk' (NOC_TILE in setup.py).
 // 2026-11-30: 'NOC Helpdesk' -> 'NOC Operations'; 'Helpdesk NOC' deleted (no "Helpdesk" on the site).
-var OH_SIDEBARS = ['Emp Tracking', 'OverHead Project', 'NOC Operations', 'EVision', 'FTTH Tracker'];
+var OH_SIDEBARS = ['Emp Tracking', 'OverHead Project', 'NOC Operations', 'RKBG', 'FTTH Tracker'];
 
 // Menu link -> the doctype it opens. Team links are for leads, HR, finance and management only:
 // employees reach their own Employee record and leave allocation through the dashboard instead.

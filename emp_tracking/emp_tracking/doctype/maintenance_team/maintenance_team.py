@@ -21,6 +21,11 @@
 #   2026-11-28  No Team Leader (user: "no TL, only area manager"): the leader fields are hidden
 #               (the stored Employees are the area managers; app_attendance still gives them the
 #               field shift); "Area Manager" (manager_name) always follows the team's Area.
+#   2026-12-02  Search fields series_no, area: every TEAM dropdown shows the team's Area under it
+#               (user: "jidhar bhi team 1 aayega, dropdown mein uske neeche area").
+#   2026-12-03  Dropdown shows only the team name again (user's screenshot: "dont add this" on the
+#               "TEAM 1, TEM-00001, Area 1" line). team_query (hooks standard_queries) still
+#               finds a team by name, series no or area but returns just the name.
 # ---------------------------------------------------------------------------------------------
 
 import frappe
@@ -38,3 +43,24 @@ class MaintenanceTeam(Document):
 			manager = frappe.db.get_value("Area", self.area, "field_manager")
 			if manager:
 				self.manager_name = frappe.db.get_value("Field Staff", manager, "staff_name") or manager
+
+
+# Date: 2026-12-03
+@frappe.whitelist()
+@frappe.validate_and_sanitize_search_inputs
+def team_query(doctype, txt, searchfield, start, page_len, filters):
+	"""Link search for Maintenance Team: matches name, series no (TEM-00001) or area, and returns
+	only the name, so the dropdown has no "TEAM 1, TEM-00001, Area 1" line under each team.
+	frappe.get_list keeps the user's permissions and any filters set by the form."""
+	like = f"%{txt or ''}%"
+	rows = frappe.get_list(
+		"Maintenance Team",
+		filters=filters or {},
+		or_filters=[["name", "like", like], ["series_no", "like", like], ["area", "like", like]],
+		fields=["name"],
+		order_by="name asc",
+		start=start,
+		page_length=page_len,
+		as_list=True,
+	)
+	return rows

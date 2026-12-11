@@ -36,7 +36,7 @@ from emp_tracking.emp_tracking.doctype.area.area import CACHE_KEY
 from emp_tracking.emp_tracking.doctype.area.area import point_in_ring
 
 SOURCE = "Evision team.kmz"
-FOLDER = "EVision Team Areas"
+FOLDER = "RKBG Team Areas"
 
 
 def execute():

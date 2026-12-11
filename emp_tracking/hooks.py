@@ -14,6 +14,10 @@ app_license = "mit"
 # so ftth_tracker is no longer a separate app and is not required.
 # required_apps = []
 
+# 2026-12-02: the app's logo. Without it Frappe 16 draws a letter icon ("E" from "Emp Tracking")
+# in the sidebar header / app switcher; user asked for RKBG there instead.
+app_logo_url = "/assets/emp_tracking/images/rkbg_group_logo.png"
+
 # Each item in the list will be shown as an app in the apps page
 # add_to_apps_screen = [
 # 	{
@@ -39,9 +43,22 @@ app_license = "mit"
 # "20261126e" NOC reports full screen; "20261126f"/"g" report chart axis options; "20261126h" fluid report tables;
 # "20261126i" SLA % colours on any _pct column; "20261126j" whole-number chart axis;
 # "20261126k" fluid tables removed; "20261128h" map hover settings (map_hover); "20261128i" one stepper after save; "20261130a" map settings button; "20261130b" List Settings for NOC Head
-EV_ASSET_VERSION = "20261130b"
-app_include_css = f"/assets/emp_tracking/css/evision.css?v={EV_ASSET_VERSION}"
-app_include_js = f"/assets/emp_tracking/js/evision.js?v={EV_ASSET_VERSION}"
+# "20261202a" map settings dialog: side panel apart from hover; "20261202b" RKBG / Dark Blue themes
+# "20261203a" NOC reports: columns widen to their longest value (no "..."); "20261203b" alternating row colours; "20261203c" report "Open in new tab"; "20261203d" new tab opens on the table
+# "20261210a" + oh_tools.js (OverHead dashboards, Export to Excel, Paste Image); "20261210b" dashboards redesigned
+EV_ASSET_VERSION = "20261210b"
+# 2026-12-02: + the RKBG desk themes (rkbg_themes.css / .js, server side emp_tracking/rkbg_theme.py)
+app_include_css = [
+	f"/assets/emp_tracking/css/evision.css?v={EV_ASSET_VERSION}",
+	f"/assets/emp_tracking/css/rkbg_themes.css?v={EV_ASSET_VERSION}",
+]
+app_include_js = [
+	f"/assets/emp_tracking/js/evision.js?v={EV_ASSET_VERSION}",
+	f"/assets/emp_tracking/js/rkbg_themes.js?v={EV_ASSET_VERSION}",
+	# 2026-12-10: OverHead Project tools: Sites / Billing dashboard renderer, "Export to Excel" on
+	# OverHead lists and reports, "Paste Image" in upload dialogs
+	f"/assets/emp_tracking/js/oh_tools.js?v={EV_ASSET_VERSION}",
+]
 
 # include js, css files in header of web template
 # web_include_css = "/assets/emp_tracking/css/emp_tracking.css"
@@ -65,13 +82,17 @@ doctype_js = {
 	"GIS Node": "public/js/gis_node.js",
 	"FTTH Work Order": "public/js/ftth_work_order.js",
 	"Employee": "public/js/employee.js",
+	# 2026-12-10: "Mark Present" (top right) approves the day's attendance (checkin_attendance.py)
+	"Employee Checkin": "public/js/employee_checkin.js",
 }
 # 2026-11-02: FTTH Work Order list: stage pipeline strip and clearer columns (extends FTTH
 # Tracker's own list settings; runs after them).
 # 2026-11-25: Shift Assignment list: "Weekly Roster" button (keeps HRMS's own list onload).
+# 2026-12-10: Employee Checkin list: Actions > "Mark Present" (keeps HRMS's own list onload).
 doctype_list_js = {
 	"FTTH Work Order": "public/js/ftth_work_order_list.js",
 	"Shift Assignment": "public/js/shift_assignment_list.js",
+	"Employee Checkin": "public/js/employee_checkin_list.js",
 }
 # doctype_tree_js = {"doctype" : "public/js/doctype_tree.js"}
 # doctype_calendar_js = {"doctype" : "public/js/doctype_calendar.js"}
@@ -164,6 +185,13 @@ after_install = "emp_tracking.ftth.install.after_install"
 # permission_query_conditions = {
 # 	"Event": "frappe.desk.doctype.event.event.get_permission_query_conditions",
 # }
+# 2026-12-02: a Fiber Team login sees only its own team's work orders (emp_tracking/ftth_access.py)
+permission_query_conditions = {
+	"FTTH Work Order": "emp_tracking.ftth_access.get_permission_query_conditions",
+}
+has_permission = {
+	"FTTH Work Order": "emp_tracking.ftth_access.has_permission",
+}
 #
 # has_permission = {
 # 	"Event": "frappe.desk.doctype.event.event.has_permission",
@@ -223,6 +251,8 @@ after_migrate = [
 	"emp_tracking.hr_setup.after_migrate",
 	# 2026-11-24: FTTH Manager / FTTH User roles (was ftth_tracker's after_migrate)
 	"emp_tracking.ftth.install.ensure_roles",
+	# 2026-12-11: Employee Checkin "Check Out" / "Hours Worked" / "Day Entry" fields + fill older days
+	"emp_tracking.checkin_merge.after_migrate",
 ]
 
 # 2026-10-26: Fiber Store stock entries: check drum readings, fill the metres the dashboard sums
@@ -230,7 +260,27 @@ doc_events = {
 	"Stock Entry": {"validate": "emp_tracking.fiber_store.stock_entry_validate"},
 	# 2026-10-29: FTTH Work Order stage changes notify the next person, like New Project
 	# 2026-10-31: the same hook makes the Network Link when the HOTO Date is entered
+	# 2026-12-04: a new work order is mailed to the people chosen in FTTH Settings (ftth_mail.py)
+	# 2026-12-10: no automatic mail any more; the form asks after the first save (after_insert removed)
 	"FTTH Work Order": {"on_update": "emp_tracking.ftth_stages.on_update"},
+	# 2026-11-30: complaint assigned to the field team -> phone notification to the Rider / Splicer
+	"Complaint Information": {"on_update": "emp_tracking.complaint_push.on_update"},
+	# 2026-12-10: OH Field app push notifications (app_push.py): leave decided -> employee; new leave /
+	# home location / regularization request -> their manager(s)
+	"Leave Application": {
+		"after_insert": "emp_tracking.app_push.leave_after_insert",
+		"on_submit": "emp_tracking.app_push.leave_on_submit",
+	},
+	"Employee Home Location": {"after_insert": "emp_tracking.app_push.home_location_after_insert"},
+	"Employee Regularization Request": {"after_insert": "emp_tracking.app_push.regularization_after_insert"},
+	# 2026-12-11: a company Holiday List saved -> its holidays copied into the employees' own lists
+	# (weekly offs from the Employee Roster page, weekly_off_roster.py)
+	"Holiday List": {"on_update": "emp_tracking.weekly_off_roster.sync_company_holidays"},
+	# 2026-12-11: check in + check out on one row per day with the hours worked (checkin_merge.py)
+	"Employee Checkin": {
+		"on_update": "emp_tracking.checkin_merge.on_checkin_change",
+		"after_delete": "emp_tracking.checkin_merge.on_checkin_change",
+	},
 	# 2026-11-20: company-wise Employee Code (IPT-####, AUT-####, INF-####) given on insert
 	# 2026-11-23: Mode of Attendance "Mobile App" sets / clears the Default Shift (app_attendance.py)
 	"Employee": {
@@ -251,6 +301,16 @@ scheduler_events = {
 	"hourly": [
 		"emp_tracking.emp_tracking.doctype.complaint_information.complaint_information.update_open_aging"
 	],
+	# 2026-12-02: FTTH site aging (WO received -> financial / final closure, or today)
+	"daily": [
+		"emp_tracking.ftth.doctype.ftth_work_order.ftth_work_order.update_site_aging"
+	],
+	# 2026-12-11: missing check-in / check-out reminders (times in EVision Settings, Office Attendance)
+	"cron": {
+		"*/15 * * * *": [
+			"emp_tracking.punch_reminders.send_due_reminders"
+		],
+	},
 }
 
 # Testing
@@ -290,6 +350,12 @@ override_whitelisted_methods = {
 # 2026-10-24: Sites and Complaints in GIS Node's Connections panel (Node merged into GIS Node)
 override_doctype_dashboards = {
 	"GIS Node": ["emp_tracking.overrides.gis_node.get_dashboard_data"],
+}
+
+# 2026-12-03: Maintenance Team dropdowns show only the team name (no series no / area line under
+# it); the search still matches series no and area (maintenance_team.team_query)
+standard_queries = {
+	"Maintenance Team": "emp_tracking.emp_tracking.doctype.maintenance_team.maintenance_team.team_query",
 }
 
 # exempt linked doctypes from being automatically cancelled

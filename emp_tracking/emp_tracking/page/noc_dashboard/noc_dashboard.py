@@ -11,6 +11,8 @@
 #   The Performance tab is served by emp_tracking/noc_reports.py (get_performance).
 #
 # Change log (creation date not recorded in this file; earlier history is in git)
+#   2026-12-01  add_location_hours: "field" also covers complaints where the employee is 2nd Rider /
+#               2nd Splicer, and complaints without coordinates use their building's KMZ pin.
 #   2026-11-27  get_complaint_route also returns each route's building (site, site_name), so the Map tab can
 #               highlight all routes of one building on hover. It also returns building points
 #               (each building's KMZ pin; Site has no coordinates) for the map.
@@ -259,13 +261,26 @@ def add_location_hours(days, employee, start, end):
 	)
 	offices = frappe.get_all("Shift Location", fields=["latitude", "longitude", "checkin_radius as radius"])
 	# Sites of the complaints this employee was sent to.
+	# 2026-12-01: also as 2nd Rider / 2nd Splicer, and a complaint without coordinates (most of
+	# them) uses its building's KMZ pin (KMZ Point.custom_site = complaint Site), so time at
+	# those buildings counts as "field" instead of "other" (user: field / home / office / other
+	# hours of each field employee; the app now sends pings every 3 minutes while punched in).
 	sites = frappe.get_all(
 		"Complaint Information",
-		or_filters={"rider": employee, "splicer": employee},
-		fields=["latitude", "longitude", "operator_latitude", "operator_longitude"],
+		or_filters={"rider": employee, "splicer": employee, "second_rider": employee, "second_splicer": employee},
+		fields=["latitude", "longitude", "operator_latitude", "operator_longitude", "site"],
 		limit_page_length=0,
 	)
-	fields = [{"latitude": s.latitude or s.operator_latitude, "longitude": s.longitude or s.operator_longitude} for s in sites]
+	fields, buildings = [], set()
+	for s in sites:
+		lat, lng = s.latitude or s.operator_latitude, s.longitude or s.operator_longitude
+		if lat and lng:
+			fields.append({"latitude": lat, "longitude": lng})
+		elif s.site:
+			buildings.add(s.site)
+	if buildings and frappe.get_meta("KMZ Point").has_field("custom_site"):
+		fields += frappe.get_all("KMZ Point", filters={"custom_site": ["in", list(buildings)]},
+			fields=["latitude", "longitude"], limit_page_length=0)
 
 	def location_type(ping):
 		if near(ping, fields):

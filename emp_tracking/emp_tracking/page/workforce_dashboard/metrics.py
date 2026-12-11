@@ -19,6 +19,7 @@ import frappe
 from frappe.utils import add_days, flt, get_datetime, get_first_day, getdate, now_datetime
 
 from emp_tracking.emp_tracking.page.workforce_dashboard.access import get_scope, team_of
+from emp_tracking.weekly_off_roster import employee_holidays
 
 PETROL = "Petrol"
 LATE_AFTER = datetime.time(9, 45)  # 09:30 shift start + 15 min grace
@@ -157,26 +158,14 @@ class Dataset:
 
 	@cached_property
 	def holidays(self):
-		company_list, lists = {}, {}
-		for e in self.employees.values():
-			hl = e.holiday_list
-			if not hl and e.company:
-				if e.company not in company_list:
-					company_list[e.company] = frappe.get_cached_value("Company", e.company, "default_holiday_list")
-				hl = company_list[e.company]
-			lists[e.name] = hl
-
-		dates = defaultdict(set)
-		names = [h for h in set(lists.values()) if h]
-		if names:
-			for h in frappe.get_all(
-				"Holiday",
-				filters={"parent": ["in", names], "holiday_date": ["between", [self.start, self.end]]},
-				fields=["parent", "holiday_date"],
-				parent_doctype="Holiday List",
-			):
-				dates[h.parent].add(getdate(h.holiday_date))
-		return {emp: dates.get(hl, set()) for emp, hl in lists.items()}
+		# CHANGE NOTE
+		# Date: 2026-12-11
+		# Change: holidays follow HRMS 16 Holiday List Assignments date by date (shared helper), with the
+		#         old Employee / Company Holiday List only as fallback.
+		# Reason: HRMS 16 no longer reads Employee.holiday_list, and a weekly off that changes every week
+		#         (Weekly Off Roster) lives in assignments; the dashboard counted the wrong days as off.
+		by_emp = employee_holidays(list(self.employees.values()), self.start, self.end)
+		return {emp: set(by_emp.get(emp, {})) for emp in self.employees}
 
 	# ---- attendance -------------------------------------------------------
 

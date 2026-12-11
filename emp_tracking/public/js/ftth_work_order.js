@@ -25,6 +25,13 @@
 //   2026-11-02  Layout the user chose: header with Stage / Status / Issue badges (no figure
 //               tiles), a "Check this work order" box for FTTH Tracker's warnings and a Network
 //               Link row (with "Create Network Link" for the Project Head) under the tracker.
+//   2026-12-02  "B End / Distance Issue" split into B End Issue and Distance Issue: the B End
+//               approval step and "Send Mail to Planning" show for either tick.
+//   2026-12-02  Area Manager view (wo_area_manager_view): an Area Manager without an office role
+//               sees only IBD Team, HP, GIS, Area, Company Engineer, Site status & issues and the
+//               Location & Survey / Fiber & Splicing tabs (user's request).
+//   2026-12-02  Fiber Team view (wo_fiber_team_view): a Fiber Team-only user sees only the
+//               Fiber & Splicing tab (user's request).
 // ---------------------------------------------------------------------------------------------
 
 // Date: 2026-11-02
@@ -50,7 +57,8 @@ const WO_STEPS = [
 function wo_stage_tracker(frm) {
 	if (!window.evision || !frm.doc.stage) return;
 	const stage = frm.doc.stage;
-	const steps = WO_STEPS.filter((s) => !s.b_end || frm.doc.b_end_issue || stage === s.key).map((s) =>
+	const approval = frm.doc.b_end_issue || frm.doc.distance_issue; // 2026-12-02: either tick
+	const steps = WO_STEPS.filter((s) => !s.b_end || approval || stage === s.key).map((s) =>
 		Object.assign({ title: s.key }, s)
 	);
 	let $body;
@@ -122,7 +130,7 @@ function wo_stage_color(stage) {
 function wo_issue_color(issue) {
 	if (issue === "Completed") return "green";
 	if (issue === "WIP") return "blue";
-	if (["B End Not Evisions", "Wrong WO", "Cancelled"].includes(issue)) return "red";
+	if (["B End Not RKBG", "Wrong WO", "Cancelled"].includes(issue)) return "red";
 	if (/Permission|Access|Local/.test(issue || "")) return "orange";
 	return "gray";
 }
@@ -157,6 +165,50 @@ function wo_is_project_head() {
 	return frappe.user.has_role(["Project Head", "System Manager"]);
 }
 
+// Date: 2026-12-02
+// What an Area Manager (without Project Head / FTTH office / System Manager) does not see. Kept:
+// IBD Team, HP, GIS, Area, Company Engineer (+ No), Site status & issues, and the Location &
+// Survey and Fiber & Splicing tabs. Only hidden on screen; the fields are still readable via API.
+const AM_HIDDEN = [
+	"sb_paste", "wo_number", "unique_id", "wo_received_date", "communication_mode", "city", "wo_id",
+	"status", "stage", "wo_date", "segment", "building_type", "evisions_link_id", "ftth_link",
+	"team", "manager", "area_manager", "area_manager_no", "area_manager_user",
+	"tab_rfs", "tab_billing",
+];
+const OFFICE_ROLES = ["Project Head", "FTTH Manager", "FTTH User", "System Manager"];
+
+function wo_area_manager_view(frm) {
+	const only_am = frappe.user.has_role("Area Manager") && !frappe.user.has_role(OFFICE_ROLES);
+	if (!only_am) return;
+	AM_HIDDEN.forEach((f) => frm.get_field(f) && frm.toggle_display(f, false));
+}
+
+// Date: 2026-12-02
+// Fiber Team view (user: "fiber team will see only fiber & splicing tab"): a user whose only work
+// role is Fiber Team (same list as emp_tracking/ftth_access.py) sees just the Fiber & Splicing tab.
+// Every section and tab outside it is hidden; Frappe then hides the empty tabs and opens this one.
+// Screen-only, like the Area Manager view.
+const FIBER_TAB = "tab_fiber";
+const NOT_FIBER_ONLY_ROLES = OFFICE_ROLES.concat(["Area Manager", "Splicing Team", "Accounts User",
+	"Accounts Manager", "Management"]);
+
+function wo_fiber_team_view(frm) {
+	if (!frappe.user.has_role("Fiber Team") || frappe.user.has_role(NOT_FIBER_ONLY_ROLES)) return;
+	let tab = null; // fields before the first Tab Break are on the first ("Details") tab
+	const hide = [];
+	frm.meta.fields.forEach((df) => {
+		if (df.fieldtype === "Tab Break") {
+			tab = df.fieldname;
+			if (tab !== FIBER_TAB) hide.push(df.fieldname);
+		} else if (tab !== FIBER_TAB && df.fieldtype === "Section Break") {
+			hide.push(df.fieldname);
+		}
+	});
+	hide.forEach((f) => frm.toggle_display(f, false));
+	const fiber = (frm.layout.tabs || []).find((t) => t.df && t.df.fieldname === FIBER_TAB);
+	if (fiber) fiber.set_active();
+}
+
 frappe.ui.form.on("FTTH Work Order", {
 	// Date: 2026-10-31
 	// Form opened or saved: add the buttons that apply to this work order right now.
@@ -164,8 +216,10 @@ frappe.ui.form.on("FTTH Work Order", {
 	refresh(frm) {
 		if (window.evision) evision.form_style(frm);
 		wo_stage_tracker(frm);
+		wo_area_manager_view(frm); // 2026-12-02
+		wo_fiber_team_view(frm); // 2026-12-02
 		if (frm.is_new() || !wo_is_project_head()) return;
-		if (frm.doc.b_end_issue) {
+		if (frm.doc.b_end_issue || frm.doc.distance_issue) { // 2026-12-02: either tick
 			frm.add_custom_button(__("Send Mail to Planning"), () => wo_send_mail_to_planning(frm), __("Project"));
 		}
 		if (frm.doc.hoto_date && !frm.doc.custom_network_link && frm.doc.issue_type !== "Cancelled") {

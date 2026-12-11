@@ -34,7 +34,7 @@ def get_team_map():
 	frappe.has_permission("Maintenance Team", "read", throw=True)
 	areas = {a.name: a for a in frappe.get_all("Area", filters={"is_team_area": 1},
 		fields=["name", "field_manager", "field_manager_no", "boundary"], order_by="name asc")}
-	team_rows = frappe.get_all("Maintenance Team", filters={"team_type": "EVisions", "area": ["in", list(areas) or [""]]},
+	team_rows = frappe.get_all("Maintenance Team", filters={"team_type": "RKBG", "area": ["in", list(areas) or [""]]},
 		fields=["name", "area", "team_colour", "team_leader_name", "status"], order_by="name asc")
 	team_of_area = {t.area: t.name for t in team_rows}
 	area_of_team = {t.name: t.area for t in team_rows}

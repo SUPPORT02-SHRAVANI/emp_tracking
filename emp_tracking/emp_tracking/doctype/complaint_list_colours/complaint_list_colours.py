@@ -35,7 +35,7 @@ DEFAULT_COLOURS = {
 		"ACCESS ISSUE - COMPANY SIDE": "Pink", "CONFIRMATION PENDING": "Yellow", "OTDR WAITED": "Yellow"},
 	"Link Type": {"FTTH": "Blue", "Backbone": "Violet", "Small Cell": "Cyan", "ILL": "Orange", "LMC": "Pink"},
 	"Area": {"Area 1": "Blue", "Area 2": "Green", "Area 3": "Orange", "Area 4": "Cyan", "Area 5": "Pink", "Area 6": "Violet"},
-	"EVisions SLA": {"In": "Green", "Out": "Red"},
+	"RKBG SLA": {"In": "Green", "Out": "Red"},
 }
 
 

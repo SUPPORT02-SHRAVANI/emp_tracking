@@ -84,7 +84,7 @@ def _responsibility(team_text, teams, vendors):
 	"""Sheet's Team column -> (maintenance_responsibility, maintenance_team, mapped_vendor)."""
 	text = (team_text or "").strip()
 	if not text:
-		return "EVisions", None, None
+		return "RKBG", None, None
 	if re.fullmatch(r"team\s*\d+", text, re.IGNORECASE):
-		return "EVisions", teams.get(re.sub(r"\s+", " ", text.lower())), None
+		return "RKBG", teams.get(re.sub(r"\s+", " ", text.lower())), None
 	return "Vendor", None, vendors.get(text.lower())

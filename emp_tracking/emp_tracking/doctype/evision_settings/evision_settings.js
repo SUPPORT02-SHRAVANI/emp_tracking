@@ -8,7 +8,9 @@
 //   2026-11-28  "Other Settings" as tabs (user: "make this into tabs"): one tab per settings page,
 //               each with a live preview of what is set there and an "Open to edit" button.
 //   2026-11-28  "Formulas" tab: how each number is calculated, with this page's values (render_formulas).
+//   2026-12-02  Form title "RKBG Settings" (EVision -> RKBG on screen).
 //   2026-11-28  Editable formulas table: the explanation shows each formula as written in it.
+//   2026-12-10  "FTTH" tab removed: those settings are "OH Settings" in the OverHead Project sidebar.
 
 const EVS_PAGES = [
 	{ key: "colours", label: "List Colours", route: ["Form", "Complaint List Colours"],
@@ -23,7 +25,6 @@ const EVS_PAGES = [
 		about: "Area managers and engineers with their phone numbers." },
 	{ key: "shifts", label: "Shift Types", route: ["List", "Shift Type"],
 		about: "Shift times and attendance thresholds (the office hours on the Office Attendance tab are kept in step)." },
-	{ key: "ftth", label: "FTTH", route: ["Form", "FTTH Settings"], about: "FTTH work order defaults." },
 	{ key: "whatsapp", label: "WhatsApp", route: ["Form", "WhatsApp Settings"], about: "WhatsApp messages." },
 ];
 
@@ -106,6 +107,9 @@ function render_formulas(frm) {
 
 frappe.ui.form.on("EVision Settings", {
 	refresh(frm) {
+		// 2026-12-02: shown as "RKBG Settings" (user: no EVision name on screen); the doctype keeps
+		// its internal name so links, permissions and code stay the same.
+		frm.page.set_title(__("RKBG Settings"));
 		render_formulas(frm);
 		// 2026-11-28: the formula list is fixed (one row per number); only the formula text is edited
 		const grid = frm.get_field("formula_table").grid;

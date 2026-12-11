@@ -186,7 +186,7 @@ def get_map_data(gis=None, area=None, source_file=None, path=None, matched_by=No
 			colour = frappe.db.get_value("Maintenance Team", {"area": area, "team_colour": ["is", "set"]}, "team_colour") or "#2563eb"
 			team = frappe.db.get_value("Maintenance Team", {"area": area}, "name")
 			out["polygons"].insert(0, [f"area-boundary-{area}", "", f"{area}{' · ' + team if team else ''}", ring, colour, colour,
-				0.06, folder("EVision Team Areas", None)])
+				0.06, folder("RKBG Team Areas", None)])
 
 	# totals and the per-node list are counted in the database, not from the capped rows
 	def per_node(doctype):

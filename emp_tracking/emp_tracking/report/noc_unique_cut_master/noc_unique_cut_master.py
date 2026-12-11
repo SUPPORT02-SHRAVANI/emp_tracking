@@ -14,6 +14,8 @@
 #   2026-11-26  Created.
 #   2026-11-26  Readable look: shorter column names, names in title case, SLA chip (.js formatter).
 #   2026-11-28  Dashboard on top: summary tiles and a chart of cuts per team (In / Out / Open).
+#   2026-12-03  "Name" column after the cut (user: "can we have name also"): Society / Building Name
+#               of its complaints, else Link as Reported / Location (noc_reports.place_name).
 # ---------------------------------------------------------------------------------------------
 
 from frappe import _
@@ -36,13 +38,15 @@ def execute(filters=None):
 	elif wanted in ("IN", "OUT"):
 		cuts = [c for c in cuts if c.sla == wanted]
 	rows = [{
-		"cut": c.cut, "first_received": c.first_received, "team": c.team.title(), "sr_count": c.sr_count,
+		"cut": c.cut, "cut_name": c.place, "first_received": c.first_received, "team": c.team.title(), "sr_count": c.sr_count,
 		"closed": c.closed, "sla": c.sla or _("Open"), "closer": c.closer.title(),
 		# the first complaint opens from the row; the rest are listed by name
 		"complaint": c.complaints[0], "others": ", ".join(c.complaints[1:]),
 	} for c in cuts]
 	columns = [
 		{"fieldname": "cut", "label": _("Unique cut"), "fieldtype": "Data", "width": 115},
+		# 2026-12-03 (user: "can we have name also"): Society / Building (or link) name of the cut
+		{"fieldname": "cut_name", "label": _("Name"), "fieldtype": "Data", "width": 220},
 		{"fieldname": "first_received", "label": _("First SR received"), "fieldtype": "Datetime", "width": 180},
 		{"fieldname": "team", "label": _("Team"), "fieldtype": "Data", "width": 95},
 		{"fieldname": "sr_count", "label": _("SRs"), "fieldtype": "Int", "width": 65},
