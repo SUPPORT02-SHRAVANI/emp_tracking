@@ -2,7 +2,14 @@
 # For license information, please see license.txt
 
 # ---------------------------------------------------------------------------------------------
-# Operations Overview page (/app/operations-overview): server side. Created 2026-12-16.
+# Areas overview for the Operations Managers, read by the mobile app's "Areas" tab. Created 2026-12-16
+# (first as the server side of a web page, page/operations_overview).
+#
+# Change log
+#   2026-12-16  Created for the web page "Operations Overview".
+#   2026-12-16  The web page is removed (user: "I don't want overview on web, it is very confusing; make
+#               it simple for the Android view"); this file moved here from the page folder, unchanged,
+#               for the app. has_areas() added so the app shows the tab only to people with areas.
 #
 # User's request: "a view for Amol and Shyam covering all their areas: complaints, SLA and crews
 # free or busy". The hierarchy (user, 2026-12-16): Splicer + Assistant Splicer = a crew -> crews in
@@ -65,6 +72,18 @@ def my_scope(manager=None):
 	if mine:
 		return mine, frappe.utils.get_fullname(user), False
 	frappe.throw(_("You are not set as the Operations Manager or Area Manager of any team area."), frappe.PermissionError)
+
+
+# Date: 2026-12-16
+@frappe.whitelist()
+def has_areas():
+	"""Whether this login sees any team area (the app shows its Areas tab only then). Never throws."""
+	try:
+		areas, label, _pick = my_scope()
+	except frappe.PermissionError:
+		frappe.clear_messages()  # the refusal is the answer here, not an error for the app to show
+		return {"ok": False}
+	return {"ok": bool(areas), "label": label}
 
 
 # Date: 2026-12-16

@@ -139,6 +139,7 @@ Change log:
 	            "remove ftth dashboard"); the workspace and its cards / charts are kept.
 	2026-12-16  Master Data (OverHead and NOC sidebars): "RFO Types" (the new RFO Type master).
 	2026-12-16  NOC > Complaints: "Operations Overview" page (Operations Managers' areas: complaints, SLA, crews).
+	2026-12-16  ...removed again the same day (user: no overview on the web; it is in the mobile app's Areas tab).
 """
 
 import json
@@ -827,8 +828,6 @@ def oh_menu():
 		NOC_TILE: {
 			"Complaints": [
 				page("NOC Dashboard", "noc-dashboard"),
-				# 2026-12-16: Operations Managers' (Amol / Shyam) view of their areas
-				page("Operations Overview", "operations-overview"),
 				doctype("Complaints", "Complaint Information"),
 			],
 			# 2026-11-26: the NOC workbook's tabs as reports (emp_tracking/noc_reports.py)

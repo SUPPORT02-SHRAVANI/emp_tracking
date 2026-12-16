@@ -213,11 +213,27 @@ after_install = "emp_tracking.ftth.install.after_install"
 # 	"Event": "frappe.desk.doctype.event.event.get_permission_query_conditions",
 # }
 # 2026-12-02: a Fiber Team login sees only its own team's work orders (emp_tracking/ftth_access.py)
+# 2026-12-16: an Area Manager login (no HR / NOC Head / Management role) sees only its own team's
+# employees and their check-ins, attendance, pings, shifts, regularizations, home locations and
+# leaves (emp_tracking/area_manager_access.py)
+_AM = "emp_tracking.area_manager_access."
 permission_query_conditions = {
 	"FTTH Work Order": "emp_tracking.ftth_access.get_permission_query_conditions",
+	"Employee": _AM + "employee_conditions",
+	"Employee Checkin": _AM + "employee_checkin_conditions",
+	"Attendance": _AM + "attendance_conditions",
+	"Location Ping": _AM + "location_ping_conditions",
+	"Shift Assignment": _AM + "shift_assignment_conditions",
+	"Employee Regularization Request": _AM + "regularization_conditions",
+	"Employee Home Location": _AM + "home_location_conditions",
+	"Leave Application": _AM + "leave_application_conditions",
 }
 has_permission = {
 	"FTTH Work Order": "emp_tracking.ftth_access.has_permission",
+	**{dt: _AM + "has_permission" for dt in (
+		"Employee", "Employee Checkin", "Attendance", "Location Ping", "Shift Assignment",
+		"Employee Regularization Request", "Employee Home Location", "Leave Application",
+	)},
 }
 #
 # has_permission = {

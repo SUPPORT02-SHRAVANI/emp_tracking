@@ -1,3 +1,4 @@
+
 {
  "actions": [],
  "allow_bulk_edit": 1,
@@ -112,7 +113,7 @@
    "fieldtype": "Link",
    "options": "Employee",
    "label": "Operations Manager",
-   "description": "The manager over this area's Area Manager (e.g. Amol Jagdale / Shyam Morale). They see this area in Operations Overview.",
+   "description": "The manager over this area's Area Manager (e.g. Amol Jagdale / Shyam Morale). They see this area in the mobile app's Areas tab.",
    "depends_on": "is_team_area",
    "search_index": 1
   },

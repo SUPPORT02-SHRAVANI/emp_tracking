@@ -548,7 +548,7 @@ def get_team_availability(day=None):
 	return team_availability(day, frappe.get_list)
 
 
-# 2026-12-16: the body of get_team_availability, also used by the Operations Overview page, which checks
+# 2026-12-16: the body of get_team_availability, also used by operations_api (the app's Areas tab), which checks
 # the user's areas itself and reads complaints with frappe.get_all (list_fn); the NOC map keeps
 # frappe.get_list (the user's own permissions)
 def team_availability(day=None, list_fn=frappe.get_all):

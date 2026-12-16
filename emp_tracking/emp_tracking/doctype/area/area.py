@@ -28,8 +28,8 @@
 #   2026-12-14  create_locality(): a new Area gets a Master Data Reminder, so the Complaint form shows
 #               a floating "fill its details" reminder with a link to the Area (user's request).
 #   2026-12-16  Team areas get an Operations Manager (Employee): the manager over the Area Manager
-#               (user: crews -> TEAM 1-6 -> Area Manager -> Amol / Shyam). Used by the Operations
-#               Overview page (page/operations_overview) to show each manager only their areas.
+#               (user: crews -> TEAM 1-6 -> Area Manager -> Amol / Shyam). Used by operations_api
+#               (the mobile app's Areas tab) to show each manager only their areas.
 # ---------------------------------------------------------------------------------------------
 
 import difflib

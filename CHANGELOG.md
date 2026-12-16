@@ -2,6 +2,52 @@ d# Changelog
 
 Created 2026-10-21. Earlier changes are recorded in git history and in the change logs inside each file.
 
+## 2026-12-16: Operations Overview moved from the web to the mobile app
+
+- **Summary:**
+  - The web page **Operations Overview** (`/app/operations-overview`) and its NOC sidebar link are removed. Migrate deletes the page record ("Removing orphan Pages").
+  - Its server code moved unchanged to **`emp_tracking/operations_api.py`**. It serves the mobile app's new **Areas** tab: `get_overview` (same data and same area rules) and new `has_areas()`. `has_areas` tells the app whether the login has any area; it never throws and leaves no error message behind.
+  - Area "Operations Manager" help text and code comments now point to the app's Areas tab. The field and its patch stay.
+- **Reason:** User, 2026-12-16: "I don't want overview on web, it is very confusing; make it simple for the Android view."
+- **Files or modules affected:**
+  - Removed: `emp_tracking/emp_tracking/page/operations_overview/`.
+  - New: `emp_tracking/operations_api.py` (moved from that folder).
+  - Changed: `emp_tracking/emp_tracking/page/workforce_dashboard/setup.py`, `emp_tracking/emp_tracking/doctype/area/area.json` / `area.py`, `emp_tracking/emp_tracking/page/noc_dashboard/noc_dashboard.py` (comments).
+  - App: Location-Tracker-Mobile-App CHANGELOG (Areas tab).
+- **Testing (newsite.local only):**
+  - `py_compile` OK; `bench migrate` OK. The page record and sidebar links are gone.
+  - `has_areas`: Administrator → ok "All areas"; Area Manager demo login → ok; a login with no area → not ok, no message left.
+  - `get_overview` as the Area Manager → Area 1, 2 open complaints.
+  - Not tested: the main site.
+- **Pending items:** the same as the entry "Operations Overview for the Operations Managers" below (Area 3's manager; logins for Amol and Shyam on the main site). They also need to sign in with **Manager login** in the app.
+
+## 2026-12-16: Area Manager sees only their own team
+
+- **Summary:**
+  - New `emp_tracking/area_manager_access.py`, registered in `hooks.py` as `permission_query_conditions` (lists, reports, link search) and `has_permission` (single records). It covers Employee, Employee Checkin, Attendance, Location Ping, Shift Assignment, Employee Regularization Request, Employee Home Location and Leave Application.
+  - Who is limited: a login with the **Area Manager** role and none of System Manager, HR Manager, HR User, NOC Head or Management. Nobody else is affected, including the app's API user.
+  - Their team:
+    1. The Areas whose Area Manager (Login) is the user give the team areas.
+    2. The Maintenance Teams of those areas give the people: members and team leader.
+    3. The manager's own Employee record is added.
+    4. A manager with no area set sees nobody.
+  - Leave Application also shows a leave whose Leave Approver is the user, even from outside the team.
+- **Reason:** The user asked to "limit area managers to their own team". The permission patch from earlier today let them read every employee.
+- **Files or modules affected:** `emp_tracking/area_manager_access.py` (new), `emp_tracking/hooks.py`.
+- **Testing (newsite, in-process, `get_list` / `has_permission` as each user):**
+  - `py_compile` OK; `bench clear-cache` run.
+  - `areamanager@demo.local` (Area 1, TEAM 1): 5 people (4 members + itself).
+    - Employee 5/124, Employee Checkin 6/500, Attendance 56/1011, none outside the team.
+    - Opening an outside Employee is refused; their own is allowed.
+  - `pune.areamanager@example.com` (Pune team, no members): only its own Employee and its 6 Shift Assignments.
+  - `fieldsupervisor@demo.local` (no area set): sees nothing.
+  - Administrator still sees all 124 employees.
+  - Not checked in the app or desk browser.
+- **Pending items:**
+  - In the desk, an Area Manager login picking a Rider / Splicer on a complaint will only find their own team's people (Employee link search follows the same rule). This affects work given to another team or a 2nd team area.
+  - Real area managers (Field Staff) have no logins, and Area.area_manager is set only for the demo users. Each real manager needs a login set on their Area before this applies to them.
+  - Main site: takes effect on deploy (no migrate needed; clear cache / restart).
+
 ## 2026-12-16: Area Manager can open the app's manager tabs (403 fixed)
 
 - **Summary:**
@@ -21,7 +67,7 @@ Created 2026-10-21. Earlier changes are recorded in git history and in the chang
   - Not checked in the app after the fix.
 - **Pending items:**
   - The approve / reject buttons write through the app's API user, so they don't depend on this.
-  - Area Manager now reads **all** employees' attendance, check-ins and locations (no per-team limit), like NOC Head.
+  - Area Manager now reads **all** employees' attendance, check-ins and locations (no per-team limit), like NOC Head. *(Later the same day: limited to their own team, see "Area Manager sees only their own team".)*
   - Main site: runs with the next `bench migrate`.
 
 ## 2026-12-16: Operations Overview for the Operations Managers; NOC Summary Excel download
