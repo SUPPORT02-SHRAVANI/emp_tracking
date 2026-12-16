@@ -40,6 +40,9 @@ Change log
               stop further process"): a_end_refused(); compute_stage() keeps it at Survey whatever
               else is filled (only Cancelled goes past), for every work order, surveyed or not, old or
               new. A blank answer still holds only new surveyed work orders (a_end_blocked, as before).
+  2026-12-14  "Plan building" is not part of the B End name (user: "it should not include plan building
+              na?" about "Plan builiding Vitthal Seva Sadan"): PLAN_BUILDING words dropped by
+              b_end_from_odf() and b_end_building(), typos included ("builiding", "bulding", "bldg").
 
 Nothing in this module imports frappe, so it can be unit-tested anywhere and is
 shared by the DocType controller and the zip importer.
@@ -140,6 +143,10 @@ def same(a, b):
 # "Connect from exiting ODF of HOTEL KETAN").
 _B_END_NOISE = re.compile(
 	r"\b(?:(?:new|old|existing|exiting|exsting|plan(?:ned)?)\s+)*odf(?:\s*plan)?(?:\s*[-#]?\s*\d+)?(?:\s+of)?\b", re.I)
+# 2026-12-14: "Plan building" / "Planned building" in front of the name, typed many ways ("Plan
+# builiding Vitthal Seva Sadan", "plan bulding", "Plan Bldg"), and a lone "Plan" / "Planned": not
+# part of the building's name. "Building" on its own stays ("Sai Building" is a real name).
+PLAN_BUILDING = re.compile(r"\bplan(?:ned)?\b(?:\s*[-:]?\s*(?:bu?[il]{1,3}d{1,2}i?ng|bldg)\b)?", re.I)
 
 
 def b_end_building(text):
@@ -147,6 +154,7 @@ def b_end_building(text):
 	s = re.sub(r"\([^)]*\)?", " ", str(text or ""))  # "( New ODF Plan ... )"
 	s = re.sub(r"^\s*(?:kindly\s+)?connect(?:ed)?\s+from\s+", "", s, flags=re.I)
 	s = _B_END_NOISE.sub(" ", s)
+	s = PLAN_BUILDING.sub(" ", s)  # 2026-12-14
 	s = re.sub(r"\s+", " ", s).strip(" -_,.:/")
 	return s or None
 
@@ -719,7 +727,8 @@ def b_end_from_odf(text):
 	text = (text or "").strip()
 	if not text:
 		return ""
-	words = [w for w in ODF_FILLER.sub(" ", text).split()
+	# 2026-12-14: "Plan building" words first (before "-" / ":" are blanked), then the ODF fillers
+	words = [w for w in ODF_FILLER.sub(" ", PLAN_BUILDING.sub(" ", text)).split()
 			 if not ODF_CODE.match(w) and not re.fullmatch(r"[\d.,]+", w)]
 	name = " ".join(words).strip(" ,.-")
 	if not name:

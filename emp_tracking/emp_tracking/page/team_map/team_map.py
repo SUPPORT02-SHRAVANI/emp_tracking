@@ -91,7 +91,7 @@ def get_team_map():
 		teams.append({
 			"name": t.name, "area": t.area, "colour": t.team_colour or "#2563eb", "status": t.status,
 			"leader": t.team_leader_name, "manager": a.field_manager, "manager_no": a.field_manager_no,
-			"splicers": roles.get(t.name, {}).get("Splicer", 0), "riders": roles.get(t.name, {}).get("Rider", 0),
+			"splicers": roles.get(t.name, {}).get("Splicer", 0), "riders": roles.get(t.name, {}).get("Assistant Splicer", 0) + roles.get(t.name, {}).get("Rider", 0),  # 2026-12-12: Rider renamed
 			"places": cint(places.get(t.area)), "links": link_count.get(t.name, 0),
 			"links_other_area": link_mismatch.get(t.name, 0), "open": open_count.get(t.name, 0),
 		})

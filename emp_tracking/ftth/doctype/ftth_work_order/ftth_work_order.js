@@ -41,6 +41,21 @@
 //               in that type's colour with its name, saved with the route, listed in Route Via; dragged
 //               away it becomes a plain checkpoint; the same point cannot be added twice.
 //   2026-12-10  "Approve KMZ" button (Project Head, from Final Details on): approval date = Work Completed Date.
+//   2026-12-14  "Check Feeder Partner" asks "Replace it with RKBG Group?": Replace rewrites the Feeder
+//               Partner line of the pasted WO Message, Keep leaves it (ask_replace_feeder_partner).
+//   2026-12-14  Section Name shown before saving (user: "before saving show data in section name"):
+//               filled as End Location / B End change and shown on opening when empty
+//               (fill_section_name, show_section_name; same rule as the server's section_name_of).
+//   2026-12-14  A End Permission "No" locks every field after it (lock_stopped_entry, stopped_fields).
+//   2026-12-14  Draw Route: clicking a checkpoint opens a menu: "Insert as ODF" / "Insert as Encloser / JC"
+//               saves it as a new KMZ Point and links it (checkpoint_menu, insert_kmz_point), or Remove.
+//   2026-12-15  "Edit KMZ route" button on the Route Map itself (Location & Survey tab), opening the same
+//               route drawing map, so the route need not be edited from the Distance & RFS tab
+//               (ftth.route_edit_button; user: "here only give option to edit kmz instead of in another tab").
+//   2026-12-15  "Draw Route on Map" button (draw_kmz_route) removed from the KMZ section, Distance & RFS tab
+//               (user: "remove the draw route button from the other tab"); lock_stopped_entry now
+//               shows / hides the Route Map button instead.
+//   2026-12-15  Send button drops btn-default, so its white label no longer vanishes on hover.
 
 // Same name as logic.PLANNED_LINE (the planned A end -> B end line on the Route Map).
 const PLANNED_LINE = "Planned route (A end to B end)";
@@ -144,6 +159,41 @@ const ftth = {
 		else $(ctrl.wrapper).find(".help-box, .control-input-wrapper").last().after(
 			`<div class="route-distance text-muted small" style="margin-top:4px">${html}</div>`
 		);
+	},
+	// Date: 2026-12-15
+	// "Edit KMZ route" button on the Route Map (Location & Survey tab), user: "here only give option to
+	// edit kmz instead of in another tab". It opens the route drawing map (draw_route_dialog; this
+	// replaced the KMZ section's "Draw Route on Map" button, removed the same day), which saves the KMZ Route and reloads the form, so the Route Map
+	// shows the new route at once. Shown with the same rule as that button (saved work order, A End
+	// Permission not "No") and only to users who may edit the work order. The map is drawn after
+	// refresh, so this retries a few times; the control is added once per map and only shown / hidden.
+	route_edit_button(frm, tries = 0) {
+		const ctrl = frm.fields_dict.route_map;
+		if (!ctrl) return;
+		if (!ctrl.map) {
+			if (tries < 10) setTimeout(() => ftth.route_edit_button(frm, tries + 1), 300);
+			return;
+		}
+		if (!ctrl.__route_edit) {
+			const Edit = L.Control.extend({
+				options: { position: "topleft" },
+				onAdd() {
+					const div = L.DomUtil.create("div", "leaflet-bar");
+					div.innerHTML = `<a href="#" role="button" title="${__("Edit the KMZ route on a map")}"
+						style="width:auto;padding:0 10px;font-size:12px;font-weight:600;white-space:nowrap">✏️ ${__("Edit KMZ route")}</a>`;
+					L.DomEvent.disableClickPropagation(div);
+					L.DomEvent.on(div.firstChild, "click", (e) => {
+						L.DomEvent.preventDefault(e);
+						draw_route_dialog(ctrl.frm || frm);  // the form the map belongs to now
+					});
+					return div;
+				},
+			});
+			ctrl.__route_edit = new Edit().addTo(ctrl.map);
+		}
+		ctrl.frm = frm;
+		const show = !frm.is_new() && frm.doc.a_end_permission !== "No" && frm.has_perm("write");
+		$(ctrl.__route_edit.getContainer()).toggle(show);
 	},
 	directions_url(frm) {
 		return (
@@ -330,15 +380,137 @@ async function extract_and_fill(frm) {
 	}
 	// The work is ours only when we are the feeder partner (same check as New Project).
 	// 2026-12-02: our name is RKBG (e.g. "RKBG IPTECH PRIVATE LIMITED"), no longer Evision (user's request).
+	// 2026-12-14: the warning asks whether to replace it with "RKBG Group" (user: "if this error ask
+	// if replace with RKBG Group"); Replace rewrites the Feeder Partner line of the pasted message.
 	if (data.feederpartner && !/r\s*k\s*b\s*g/i.test(data.feederpartner)) {
-		frappe.msgprint({
-			title: __("Check Feeder Partner"),
-			indicator: "red",
-			message: __("Feeder Partner in this WO is {0}, not RKBG. Please confirm before going ahead.", [
-				frappe.utils.escape_html(data.feederpartner).bold(),
-			]),
-		});
+		ask_replace_feeder_partner(frm, data.feederpartner);
 	}
+}
+
+// Date: 2026-12-14
+// Automatic Section Name, the same rule as section_name_of() in ftth_work_order.py:
+// "<End Location> to <B end>" (Final B End, else New B End, else B End Location), or null while
+// either end is missing. Kept in step with the server so the name shown is the name saved.
+function section_name_of(doc) {
+	const clean = (v) => String(v || "").split(/\s+/).filter(Boolean).join(" ");
+	const a = clean(doc.end_location);
+	const b = clean(doc.final_b_end || doc.new_b_end || doc.b_end);
+	return a && b ? `${a} to ${b}`.slice(0, 140) : null;
+}
+
+// Date: 2026-12-14
+// User: "before saving show data in section name". An end typed / extracted fills the Section Name
+// at once, while it is empty or still the automatic name of the previous ends (as the server does
+// on save, set_section_name); a name typed by hand or taken from the HOTO sheet is never replaced.
+function fill_section_name(frm) {
+	const auto = section_name_of(frm.doc);
+	const current = frm.doc.billing_section_name || "";
+	const was_auto = !current || current === frm.__section_auto;
+	frm.__section_auto = auto;
+	if (auto && was_auto && current !== auto) frm.set_value("billing_section_name", auto);
+}
+
+// Date: 2026-12-14
+// On opening: remember the automatic name of the current ends, and show it in an empty Section Name
+// (work orders saved before 2026-12-10 have none). A saved work order is not marked "Not Saved" for
+// it: the value is only shown, and the server sets the same name on its next save.
+function show_section_name(frm) {
+	const auto = section_name_of(frm.doc);
+	frm.__section_auto = auto;
+	if (!auto || frm.doc.billing_section_name) return;
+	if (frm.is_new()) {
+		frm.set_value("billing_section_name", auto);
+	} else {
+		frm.doc.billing_section_name = auto;
+		frm.refresh_field("billing_section_name");
+	}
+}
+
+// 2026-12-14: A End Permission "No" stops entry at that field (user: "if A end permission is no no
+// moving further we will stop entry there itself"). Every field after it is locked except these, which
+// stay open to change the answer, keep the refusal's photo and record why / cancel. Same list and rule
+// as STOPPED_OPEN_FIELDS / stopped_locked_fields() in ftth_work_order.py, which refuses changes on save.
+const STOPPED_OPEN_FIELDS = ["a_end_permission", "a_end_photo", "site_status", "issue_type",
+	"rework_required_date", "issue_detail", "next_action"];
+const STOPPED_LAYOUT = ["Section Break", "Column Break", "Tab Break", "HTML", "Heading", "Image", "Fold", "Button"];
+const STOPPED_INTRO = __("A End Permission is No: entry stops here. Every field after it is locked until it is Yes; only Site Status & Issues stays open (to record why or cancel).");
+
+// Date: 2026-12-14
+// Fields locked by a "No": after A End Permission, editable by design (meta not read-only / hidden /
+// virtual), not layout, not STOPPED_OPEN_FIELDS. The meta is the doctype's own, so the original
+// read-only state is known and Yes gives back exactly what was editable before.
+function stopped_fields(frm) {
+	const fields = frm.meta.fields;
+	const start = fields.findIndex((df) => df.fieldname === "a_end_permission");
+	if (start < 0) return [];
+	return fields.slice(start + 1).filter((df) => !STOPPED_LAYOUT.includes(df.fieldtype)
+		&& !STOPPED_OPEN_FIELDS.includes(df.fieldname) && !df.read_only && !df.hidden && !df.is_virtual);
+}
+
+// Date: 2026-12-14
+// "Approve KMZ" only for the Project Head, with a KMZ, from Final Details on, once (moved from refresh;
+// same rules as ftth_work_order.approve_kmz)
+function approve_kmz_visible(frm) {
+	const d = frm.doc;
+	return !frm.is_new() && !d.kmz_approved_date && !!(d.kmz_route || d.kmz_file)
+		&& KMZ_APPROVAL_STAGES.includes(d.stage) && KMZ_APPROVER_ROLES.some((r) => frappe.user.has_role(r));
+}
+
+// Date: 2026-12-14
+// Lock / unlock the fields after A End Permission, and hide the KMZ buttons while it is "No".
+function lock_stopped_entry(frm) {
+	const stopped = frm.doc.a_end_permission === "No";
+	stopped_fields(frm).forEach((df) => frm.set_df_property(df.fieldname, "read_only", stopped ? 1 : 0));
+	// 2026-12-15: the Route Map's "Edit KMZ route" button replaces draw_kmz_route; it is shown / hidden in
+	// ftth.route_edit_button (same rule), so refresh it here too when A End Permission changes.
+	ftth.route_edit_button(frm);
+	frm.toggle_display("approve_kmz", !stopped && approve_kmz_visible(frm));
+}
+
+// Our company name written into the message when NOC chooses to replace the feeder partner.
+const OUR_FEEDER_PARTNER = "RKBG Group";
+
+// Date: 2026-12-14
+// Feeder Partner in the WO is someone else (e.g. Evision): ask before replacing it with RKBG Group.
+function ask_replace_feeder_partner(frm, partner) {
+	const esc = frappe.utils.escape_html;
+	const d = new frappe.ui.Dialog({
+		title: __("Check Feeder Partner"),
+		indicator: "red",
+		fields: [{
+			fieldtype: "HTML",
+			fieldname: "msg",
+			options: `<p>${__("Feeder Partner in this WO is {0}, not RKBG.", [esc(partner).bold()])}</p>
+				<p>${__("Replace it with {0}?", [esc(OUR_FEEDER_PARTNER).bold()])}</p>`,
+		}],
+		primary_action_label: __("Replace with {0}", [OUR_FEEDER_PARTNER]),
+		primary_action: async () => {
+			d.hide();
+			const text = replace_feeder_partner(frm.doc.wo_message || "", OUR_FEEDER_PARTNER);
+			if (text !== frm.doc.wo_message) await frm.set_value("wo_message", text);
+			frappe.show_alert({
+				message: __("Feeder Partner replaced: {0} → {1}", [esc(partner), OUR_FEEDER_PARTNER]),
+				indicator: "green",
+			});
+		},
+		secondary_action_label: __("Keep {0}", [partner]),
+		secondary_action: () => d.hide(),
+	});
+	d.show();
+}
+
+// Date: 2026-12-14
+// The pasted message with the value of its "Feeder Partner" line(s) replaced; every other line and
+// the line's own label / separator ("→ Feeder Partner:- ") stay exactly as pasted. Labels are
+// matched as parse_message() reads them (normalise_key), so spacing / case do not matter.
+function replace_feeder_partner(text, partner) {
+	return text
+		.split(/(\r?\n)/)
+		.map((line) => {
+			const match = line.match(/^([^A-Za-z0-9]*([^:]+?)\s*:-?\s*)(.*)$/);
+			return match && normalise_key(match[2]) === "feederpartner" ? match[1] + partner : line;
+		})
+		.join("");
 }
 
 // Date: 2026-12-02
@@ -496,7 +668,9 @@ function set_send_button(frm) {
 	const label = send_label(frm.doc);
 	if (!label) return;
 	frm.__send_label = label;
-	frm.add_custom_button(label, () => send_work_order(frm)).addClass("btn-primary");
+	// 2026-12-15: drop Frappe's btn-default too; with both classes the hover turned the button light
+	// grey under white text, so the label vanished.
+	frm.add_custom_button(label, () => send_work_order(frm)).removeClass("btn-default").addClass("btn-primary");
 }
 
 // Date: 2026-12-10
@@ -567,7 +741,7 @@ async function draw_route_dialog(frm) {
 	});
 	const $wrap = dialog.fields_dict.map_html.$wrapper;
 	$wrap.html(`<div class="text-muted small" style="margin-bottom:6px">${__(
-		"Click on the map to add a checkpoint. Drag a checkpoint to move it; click it to remove it. Green = A end, red = B end.")}
+		"Click on the map to add a checkpoint. Drag a checkpoint to move it; click it to insert it as an ODF / Encloser or remove it. Green = A end, red = B end.")}
 		<a class="wo-draw-fit" style="margin-left:8px;cursor:pointer">${__("Show A & B ends")}</a></div>
 		<div class="wo-draw-map" style="height:65vh;border-radius:8px"></div>
 		<div class="wo-draw-info" style="margin-top:6px;font-weight:600"></div>`);
@@ -632,7 +806,10 @@ async function draw_route_dialog(frm) {
 			// dragging a checkpoint off its KMZ Point makes it a plain checkpoint again
 			m.on("drag", (e) => { checkpoints[i] = cp(e.target.getLatLng().lat, e.target.getLatLng().lng); line.setLatLngs([a_end, ...checkpoints, b_end]); });
 			m.on("dragend", redraw);
-			m.on("click", () => { checkpoints.splice(i, 1); redraw(); });
+			// 2026-12-14: a click opens a small menu: insert a plain checkpoint as a new ODF / Encloser
+			// KMZ point (user: "checkpoint 2 odf ya encloser hoga toh vo insert ka bhi option de do"), or
+			// remove it (a click used to remove it straight away)
+			m.on("click", () => checkpoint_menu(i));
 			m.addTo(points_layer);
 		});
 		let total = 0;
@@ -640,6 +817,65 @@ async function draw_route_dialog(frm) {
 		const on_kmz = checkpoints.filter((p) => p.kmz).length;
 		$wrap.find(".wo-draw-info").text(__("{0} checkpoints ({1} on KMZ points) · route length {2} m",
 			[checkpoints.length, on_kmz, Math.round(total)]));
+	}
+
+	// Date: 2026-12-14
+	// Menu of checkpoint i (a Leaflet popup on its marker): "Insert as ODF" / "Insert as Encloser / JC"
+	// for a plain checkpoint, and "Remove checkpoint" for every checkpoint.
+	function checkpoint_menu(i) {
+		const p = checkpoints[i];
+		const btn = (act, label, cls = "btn-default") =>
+			`<button class="btn btn-xs ${cls}" data-act="${act}" style="display:block;width:100%;margin-top:4px">${label}</button>`;
+		const $menu = $(`<div style="min-width:170px">
+			<div style="font-weight:600">${__("Checkpoint {0}", [i + 1])}</div>
+			${p.kmz ? `<div class="text-muted small">${frappe.utils.escape_html(p.kmz.title)} · ${frappe.utils.escape_html(p.kmz.type)}</div>`
+				: btn("ODF", __("Insert as ODF")) + btn("Encloser", __("Insert as Encloser / JC"))}
+			${btn("remove", __("Remove checkpoint"), "btn-danger")}
+		</div>`);
+		$menu.find("button").on("click", function () {
+			const act = $(this).data("act");
+			map.closePopup();
+			if (act === "remove") {
+				checkpoints.splice(i, 1);
+				redraw();
+			} else {
+				insert_kmz_point(p, act);
+			}
+		});
+		L.popup({ offset: [0, -6] }).setLatLng(p).setContent($menu[0]).openOn(map);
+	}
+
+	// Date: 2026-12-14
+	// Saves a plain checkpoint as a new ODF / Encloser KMZ Point (server: add_checkpoint_kmz_point) and
+	// links the checkpoint to it, so it is saved with the route like a checkpoint put on a KMZ point.
+	function insert_kmz_point(p, kind) {
+		const label = kind === "ODF" ? __("ODF") : __("Encloser / JC");
+		frappe.prompt(
+			[{
+				fieldtype: "Data", fieldname: "point_name", reqd: 1, label: __("Name"),
+				description: __("Building or place, e.g. Shree Heights. \"{0}\" is added when the name does not have it, so the map shows it as {1}.",
+					[kind === "ODF" ? "ODF" : "Encloser", label]),
+			}],
+			async (v) => {
+				const point = await frappe.xcall(
+					"emp_tracking.ftth.doctype.ftth_work_order.ftth_work_order.add_checkpoint_kmz_point",
+					{ name: d0.name, point_name: v.point_name, kind, lat: p.lat, lon: p.lng }
+				);
+				// the checkpoint may have moved in the list meanwhile: find it again by position
+				const at = checkpoints.findIndex((c) => c === p || (c.lat === p.lat && c.lng === p.lng));
+				if (at < 0) return;
+				if (checkpoints.some((c, j) => j !== at && c.kmz && c.kmz.name === point.name)) {
+					frappe.show_alert({ message: __("{0} is already a checkpoint", [point.title]), indicator: "orange" });
+					return;
+				}
+				checkpoints[at] = cp(p.lat, p.lng, point);
+				redraw();
+				frappe.show_alert({ message: __("{0} added as {1}. Save Route to keep it on this route.",
+					[frappe.utils.escape_html(point.title), point.type]), indicator: "green" });
+			},
+			__("Insert checkpoint as {0}", [label]),
+			__("Insert")
+		);
 	}
 
 	// a new checkpoint goes between the two points where it lengthens the line least
@@ -803,10 +1039,12 @@ frappe.ui.form.on("FTTH Work Order", {
 	},
 
 	refresh(frm) {
+		show_section_name(frm);  // 2026-12-14: Section Name shown before saving
 		// 2026-12-04: work held until the A end permission is Yes
 		if (frm.doc.a_end_permission === "No") {
 			// 2026-12-10: "No" stops the work order (user: "if said No permission for A end then stop further process")
-			frm.set_intro(__("A End Permission is No: this work order is stopped. It cannot be sent, and no fiber, splicing or handover details can be entered until it is Yes."), "red");
+			// 2026-12-14: entry stops at that field: everything after it is locked
+			frm.set_intro(STOPPED_INTRO, "red");
 		} else if (a_end_blocked(frm.doc)) {
 			frm.set_intro(__("A End Permission is not answered: this work order goes no further until it is Yes."), "red");
 		}
@@ -834,14 +1072,14 @@ frappe.ui.form.on("FTTH Work Order", {
 			);
 		}
 		ftth.show_route_distance(frm);
+		ftth.route_edit_button(frm);  // 2026-12-15: edit the KMZ route from the Route Map itself
 		set_send_button(frm);
 		// 2026-12-10: mail the work order to anyone, any time
 		if (!frm.is_new()) frm.add_custom_button(__("Mail Work Order"), () => mail_dialog(frm, false));
 		// 2026-12-10: "Approve KMZ" only for the Project Head, with a KMZ, from Final Details on, once
-		// (same rules as ftth_work_order.approve_kmz)
-		const d = frm.doc;
-		frm.toggle_display("approve_kmz", !frm.is_new() && !d.kmz_approved_date && !!(d.kmz_route || d.kmz_file)
-			&& KMZ_APPROVAL_STAGES.includes(d.stage) && KMZ_APPROVER_ROLES.some((r) => frappe.user.has_role(r)));
+		// (same rules as ftth_work_order.approve_kmz). 2026-12-14: rule moved to approve_kmz_visible(),
+		// applied by lock_stopped_entry, which also locks every field after a "No" A End Permission.
+		lock_stopped_entry(frm);
 		const go = (label, doctype, name) =>
 			name && frm.add_custom_button(label, () => frappe.set_route("Form", doctype, name), __("Connected"));
 		if (!frm.is_new()) {
@@ -923,11 +1161,17 @@ frappe.ui.form.on("FTTH Work Order", {
 	},
 
 	// 2026-12-02: B End typed / extracted -> its coordinates from the master (ODF words ignored)
+	// 2026-12-14: and the Section Name follows the ends before saving (fill_section_name)
 	b_end(frm) {
 		fill_b_end_lat_long(frm);
+		fill_section_name(frm);
 	},
 	new_b_end(frm) {
 		fill_b_end_lat_long(frm);
+		fill_section_name(frm);
+	},
+	end_location(frm) {
+		fill_section_name(frm);
 	},
 
 	b_end_issue(frm) {
@@ -946,10 +1190,8 @@ frappe.ui.form.on("FTTH Work Order", {
 			frappe.show_alert({ message: __("B End Location: {0} (from Nearest ODF)", [frappe.utils.escape_html(name).bold()]), indicator: "blue" });
 		}
 	},
-	// 2026-12-10: KMZ section button: draw the route between the A end and B end on a map
-	draw_kmz_route(frm) {
-		draw_route_dialog(frm);
-	},
+	// 2026-12-15: the KMZ section's "Draw Route on Map" button (draw_kmz_route, 2026-12-10) was removed;
+	// the route is drawn from the "Edit KMZ route" button on the Route Map (ftth.route_edit_button).
 
 	// 2026-12-10: Project Head approves the KMZ; the approval date becomes the Work Completed Date
 	approve_kmz(frm) {
@@ -983,6 +1225,9 @@ frappe.ui.form.on("FTTH Work Order", {
 	a_end_permission(frm) {
 		set_send_button(frm);
 		if (!a_end_blocked(frm.doc)) frm.set_intro("");
+		// 2026-12-14: "No" locks every field after it at once; Yes / blank opens them again
+		if (frm.doc.a_end_permission === "No") frm.set_intro(STOPPED_INTRO, "red");
+		lock_stopped_entry(frm);
 	},
 
 	splicing_snap_a: (frm) => frm.trigger("auto_tick_snaps"),

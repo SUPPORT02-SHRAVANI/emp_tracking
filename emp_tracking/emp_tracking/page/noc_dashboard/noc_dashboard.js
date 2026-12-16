@@ -51,6 +51,29 @@
 //               routes box) from the same settings, point "Side panel (clicked complaint)".
 //   2026-12-03  "Open in new tab" button group: each NOC report in a new browser tab with the
 //               Performance dates and team (user: "option for all summary to open in new tab").
+//   2026-12-15  Team availability on the Map tab (user: "show team availability on NOC map"): a
+//               "Teams today" strip (present / members, free, busy; click filters the map to the
+//               team) and each member's last phone location today as a pin (green free, orange busy,
+//               grey not punched in, faded when older than an hour), "People on map" to hide them
+//               (noc_dashboard.py get_team_availability).
+//   2026-12-15  What a busy person is working on (user: "if occupied then working on which complaint
+//               and all"): clicking a person pin opens a person card in the side panel (state, last
+//               location, each complaint with building, ID, status, open for and their role; dashed
+//               lines to those complaints on the map); clicking a team chip opens the team's roster
+//               (busy, free, not punched in, with their complaints); pin hovers name the building.
+//   2026-12-15  Every team member on the map (user: "also show team members on the NOC map"): without
+//               a location today, at their last location of an earlier day, else beside the complaint
+//               they are on, else at their saved home (⌂); faded, and the hover / card / roster say
+//               which (placeOf, whereText). Pins on one spot are spread so each can be clicked.
+//   2026-12-15  Employee symbol (user: "give another symbol for employee"): a map pin with a person in
+//               it (house at home), state colour inside, team colour outline (noc_emp_pin), instead of
+//               the initials circle. Its class is noc-emp-pin: the old "noc-person" pin style also
+//               hit the Employee Sheet's header, which uses that class.
+//   2026-12-16  Availability team-wise (user: "one splicer plus one rider is equal to one team, show
+//               team-wise"): each chip counts crews (1 Splicer + 1 Assistant Splicer, server make_crews)
+//               free / busy / single, and the map shows one pin per crew (two-person symbol) instead of
+//               one per person; "Crews on map" hides them. People not punched in and not on a job
+//               are left off the map (still in the team roster).
 
 // 2026-11-30: the hover helpers live in public/js/evision.js; if that file is not loaded (or is an
 // older copy) the map still shows its hover boxes as they were before (main site: "nothing on hover")
@@ -188,6 +211,19 @@ var NOC_STYLE = [
 	'.noc-encl{width:11px;height:11px;background:#eab308;border:2px solid #1f2937;transform:rotate(45deg);box-sizing:border-box;display:inline-block}',
 	'.noc-route b{color:var(--ev-text)}',
 	'.noc-mapstats b{font-size:18px;font-weight:600;margin-right:6px;font-variant-numeric:tabular-nums}',
+	// 2026-12-15: team availability strip above the map and the people pins on it
+	'.noc-teams{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px}',
+	'.noc-teams .lbl{font-size:12px;font-weight:600;color:var(--ev-text-3);margin-right:2px}',
+	'.noc-teams .tm{display:flex;align-items:center;gap:7px;border:1px solid var(--ev-border);border-radius:10px;padding:5px 10px;',
+	'  background:var(--ev-card);cursor:pointer;font-size:12px;color:var(--ev-text-2)}',
+	'.noc-teams .tm:hover{border-color:var(--ev-text-4)}.noc-teams .tm.on{border-color:var(--ev-accent);box-shadow:0 0 0 1px var(--ev-accent)}',
+	'.noc-teams .tm i{width:9px;height:9px;border-radius:50%;flex:none}',
+	'.noc-teams .tm b{font-weight:600;color:var(--ev-text)}',
+	'.noc-teams .f{color:var(--ev-ok);font-weight:600}.noc-teams .bz{color:var(--ev-warn);font-weight:600}.noc-teams .ab{color:var(--ev-text-4)}',
+	'.noc-teams label{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--ev-text-3);margin:0 0 0 6px;cursor:pointer}',
+	// employee pin (own class: .noc-person is the Employee Sheet header)
+	'.noc-emp-pin svg{display:block;filter:drop-shadow(0 1px 2px rgba(0,0,0,.45))}',
+	'.noc-emp-pin.stale{opacity:.5}',
 	// 2026-11-26: Performance section. Meaning colours, the same everywhere on it:
 	// blue = received, green = restored / In SLA, amber = pending, red = Out SLA.
 	'.noc-grid>.noc-card.w12{grid-column:span 12}.noc-grid>.noc-card.w8{grid-column:span 8}',
@@ -343,6 +379,7 @@ var NOC_LAYOUT = [
 	'<div class="noc-sub" data-slot="map-sub">' + __('Click a complaint to see its details') + '</div></div>',
 	'<div class="noc-head-right"><div class="noc-filters" data-slot="map-filters"></div></div></div>',
 	'<div class="noc-mapstats" data-slot="map-stats"></div>',
+	'<div class="noc-teams" data-slot="map-teams"></div>',  // 2026-12-15: team availability today
 	'<div class="noc-mapwrap"><div class="noc-map" data-slot="map"></div>',
 	'<div class="noc-mapside" data-slot="map-side"></div></div>',
 	'<div class="noc-maplegend" data-slot="map-legend"></div>',
@@ -469,7 +506,256 @@ class NocDashboard {
 				},
 				callback: (r) => r.message && this.renderMap(r.message),
 			});
+			// 2026-12-15: team availability today (strip + people pins), loaded beside the complaints
+			frappe.xcall(NOC_METHOD + 'get_team_availability')
+				.then((d) => { this.teamData = d; this.renderTeams(); })
+				.catch(() => this.slot('map-teams').empty());
 		});
+	}
+
+	// Date: 2026-12-15
+	// Team availability on the map (user: "show team availability on NOC map"): one chip per team
+	// with present / free / busy today (click = show that team only, again = all teams), and each
+	// member's last phone location today as a pin: green = free, orange = on an open complaint,
+	// grey = not punched in; faded when the location is older than an hour.
+	renderTeams() {
+		var d = this.teamData;
+		if (!d || !this.map) return;  // the map draws first; renderMap calls this again
+		var team = this.mapTeam.get_value() || '';
+		var teams = d.teams.filter((t) => t.members.length);
+		if (!teams.length) {
+			this.slot('map-teams').html('<span class="lbl">' + __('Team availability: no team members set') + '</span>');
+			return;
+		}
+		var showPeople = this.showPeople !== false;
+		// 2026-12-16: counted team-wise, one crew = 1 Splicer + 1 Assistant Splicer (server make_crews)
+		this.slot('map-teams').html('<span class="lbl" title="' + noc_esc(__('Crew = 1 Splicer + 1 Assistant Splicer')) + '">' +
+			__('Crews today') + '</span>' + teams.map((t) =>
+			'<span class="tm' + (t.team === team ? ' on' : '') + '" data-team="' + noc_esc(t.team) + '" title="' +
+				noc_esc(this.teamTitle(t)) + '"><i style="background:' + noc_esc(t.colour || '#9ca3af') + '"></i>' +
+				'<b>' + noc_esc(t.team) + '</b> ' +
+				'<span class="f">' + (t.crews_free || 0) + ' ' + __('free') + '</span> · <span class="bz">' + (t.crews_busy || 0) + ' ' + __('busy') + '</span>' +
+				(t.crews_single ? ' · <span class="ab">' + t.crews_single + ' ' + __('without partner') + '</span>' : '') + '</span>').join('') +
+			'<label><input type="checkbox" data-people' + (showPeople ? ' checked' : '') + '> ' + __('Crews on map') + '</label>');
+		this.slot('map-teams').find('.tm').on('click', (e) => {
+			var name = $(e.currentTarget).attr('data-team');
+			// 2026-12-15: the clicked team's roster opens in the side panel once the map has reloaded
+			this.rosterFor = name === team ? null : name;
+			this.mapTeam.set_value(name === team ? '' : name);  // reloads the complaints and this strip
+		});
+		this.slot('map-teams').find('[data-people]').on('change', (e) => {
+			this.showPeople = e.currentTarget.checked;
+			this.drawPeople();
+		});
+		this.drawPeople();
+		if (this.rosterFor && this.rosterFor === team) {
+			var picked = teams.find((t) => t.team === team);
+			this.rosterFor = null;
+			if (picked) this.showTeamRoster(picked);
+		}
+	}
+
+	// the chip's hover text: each crew (2026-12-16), then everyone not in a crew
+	teamTitle(t) {
+		var inCrew = new Set();
+		var lines = (t.crews || []).map((c) => {
+			var ms = this.crewMembers(t, c);
+			ms.forEach((m) => inCrew.add(m));
+			return this.crewName(ms) + ': ' + this.crewStatus(c, ms, true);
+		});
+		t.members.filter((m) => !inCrew.has(m)).forEach((m) =>
+			lines.push(m.name + ' (' + m.role + '): ' + this.personStatus(m, true)));
+		return lines.join('\n');
+	}
+
+	// Date: 2026-12-16
+	// A crew's people (splicer first), its name "Rohan + Rahul" and its state in words
+	crewMembers(t, c) {
+		return [c.splicer, c.assistant].filter((i) => i != null).map((i) => t.members[i]);
+	}
+
+	crewName(ms) {
+		return ms.map((m) => m.name).join(' + ') + (ms.length === 1 ? ' (' + ms[0].role + ', ' + __('no partner') + ')' : '');
+	}
+
+	crewStatus(c, ms, long) {
+		if (c.status === 'free') return __('Free');
+		if (c.status === 'single') return __('Free, without partner');
+		var busy = ms.find((m) => m.busy) || ms[0];
+		return this.personStatus(busy, long);
+	}
+
+	// Date: 2026-12-15
+	// "Free" / "Not punched in" / "Busy: SIDDHARTH HEIGHTS (In Progress)" (+ "and 1 more");
+	// long = every complaint, for the team chip's hover text
+	personStatus(m, long) {
+		if (!m.present && !m.busy) return __('Not punched in');
+		if (!m.busy) return __('Free');
+		var w = m.work || [];
+		var one = (x) => (x.site || x.name) + ' (' + x.state + ')';
+		var text = long ? w.map(one).join('; ') : one(w[0]) + (w.length > 1 ? ' ' + __('and {0} more', [w.length - 1]) : '');
+		return m.present ? __('Busy') + ': ' + text : __('Not punched in') + ' · ' + __('assigned') + ': ' + text;
+	}
+
+	// Date: 2026-12-15
+	// The complaints a person is working on, as clickable rows (building, ID, status, open for, role);
+	// a click shows the complaint like a click on its pin, or opens the form when it is not on the map
+	workRows(work) {
+		var warn = this.themeColour('--ev-warn', '#d97706');
+		return (work || []).map((w) => '<div class="row" data-job="' + noc_esc(w.name) + '">' +
+			'<span class="sw" style="background:' + warn + '"></span>' +
+			'<div><div class="nm">' + noc_esc(w.site || w.name) + '</div>' +
+			'<div class="mt">' + noc_esc([w.name, w.state, __('as {0}', [w.as]), w.team].filter(Boolean).join(' · ')) + '</div></div>' +
+			'<span class="ag" style="color:' + warn + '">' + (w.age ? this.shortAge(w.age) : '') + '</span></div>').join('');
+	}
+
+	bindWorkRows($el) {
+		$el.find('[data-job]').on('click', (e) => {
+			e.stopPropagation();
+			var name = $(e.currentTarget).attr('data-job');
+			var p = (this.mapPoints || []).find((x) => x.name === name);
+			if (!p) return frappe.set_route('Form', 'Complaint Information', name);
+			this.map.setView([p.lat, p.lng], Math.max(this.map.getZoom(), 15));
+			this.showComplaint(p);
+		});
+	}
+
+	// Date: 2026-12-15
+	// Side panel for a clicked person: who, team, state, last location and the complaints they are on;
+	// dashed lines on the map from the person to each of those complaints (when on the map)
+	showPerson(m, t) {
+		this.clearJobLines();
+		var colour = !m.present ? '#9ca3af' : m.busy ? this.themeColour('--ev-warn', '#d97706') : this.themeColour('--ev-ok', '#15803d');
+		var pill = '<span class="noc-pill" style="color:#fff;background:' + colour + '">' +
+			noc_esc(!m.present ? __('Not punched in') : m.busy ? __('Busy') : __('Free')) + '</span>';
+		var pos = this.placeOf(m);
+		var seen = this.whereText(m, pos && pos.source);  // 2026-12-15: today / last seen / at the complaint / home
+		this.routeLayer.clearLayers();
+		this.slot('map-side').html(
+			'<div class="t">' + noc_esc(m.name) + '</div>' +
+			'<div class="s">' + noc_esc([m.role, t.team, t.area].filter(Boolean).join(' · ')) + '</div>' + pill +
+			'<div class="s" style="margin-top:10px">' + noc_esc(seen) + '</div>' +
+			'<div class="noc-openlist" style="margin-top:6px"><div class="h">' +
+				(m.busy ? __('Working on ({0})', [m.work.length]) : __('Not on any open complaint')) + '</div>' + this.workRows(m.work) + '</div>' +
+			'<button class="btn btn-default btn-sm" data-roster style="margin-top:10px">' + __('{0} roster', [noc_esc(t.team)]) + '</button> ' +
+			(this.openList && this.openList.open.length ? '<button class="btn btn-default btn-sm" data-list style="margin-top:10px">' + __('All open complaints') + '</button>' : '')
+		);
+		var $side = this.slot('map-side');
+		this.bindWorkRows($side);
+		$side.find('[data-roster]').on('click', () => this.showTeamRoster(t));
+		$side.find('[data-list]').on('click', () => this.showOpenList(this.openList.open, this.openList.total));
+		// person -> complaint lines, only for complaints drawn on the map, from where the pin is
+		// (not when the pin is already at the complaint)
+		if (pos && pos.source !== 'job') {
+			var at = m._pos || pos;
+			(m.work || []).forEach((w) => {
+				var p = (this.mapPoints || []).find((x) => x.name === w.name);
+				if (p) L.polyline([[at.lat, at.lng], [p.lat, p.lng]], { color: colour, weight: 2.5, dashArray: '6 6', opacity: 0.9 })
+					.bindTooltip(noc_esc(m.name + ' → ' + (w.site || w.name)), { sticky: true }).addTo(this.jobLines);
+			});
+		}
+	}
+
+	// Date: 2026-12-15
+	// Side panel for a team (its chip was clicked): every member, their state, and for the busy ones
+	// what they are working on; a click on a member with a location goes to them on the map
+	showTeamRoster(t) {
+		this.clearJobLines();
+		var ok = this.themeColour('--ev-ok', '#15803d'), warn = this.themeColour('--ev-warn', '#d97706');
+		var order = (m) => (m.present ? (m.busy ? 0 : 1) : 2);  // busy, free, then not punched in
+		var members = t.members.slice().sort((a, b) => order(a) - order(b));
+		var rows = members.map((m) => '<div class="row" data-m="' + t.members.indexOf(m) + '">' +
+			'<span class="sw" style="background:' + (!m.present ? '#9ca3af' : m.busy ? warn : ok) + '"></span>' +
+			'<div style="flex:1;min-width:0"><div class="nm">' + noc_esc(m.name) + '</div>' +
+			'<div class="mt">' + noc_esc([m.role, this.personStatus(m)].filter(Boolean).join(' · ')) + '</div>' +
+			(m.busy && m.work.length > 1 ? '<div class="noc-openlist">' + this.workRows(m.work) + '</div>' : '') + '</div>' +
+			// 2026-12-15: where they are on the map, or that they are not on it
+			'<span class="ag" style="color:var(--ev-text-4);font-weight:500" title="' + noc_esc(this.whereText(m, (this.placeOf(m) || {}).source)) + '">' +
+				({ today: '📍', earlier: __('last seen'), job: __('at job'), home: '⌂ ' + __('home') }[(this.placeOf(m) || {}).source] || __('not on map')) +
+			'</span></div>').join('');
+		this.slot('map-side').html(
+			'<div class="t">' + noc_esc(t.team) + '</div>' +
+			'<div class="s">' + noc_esc(__('{0} of {1} present today · {2} free · {3} busy', [t.present, t.members.length, t.free, t.busy])) + '</div>' +
+			// 2026-12-16: the same team-wise (1 Splicer + 1 Assistant Splicer = one crew)
+			'<div class="s"><b>' + noc_esc(__('Crews: {0} free · {1} busy', [t.crews_free || 0, t.crews_busy || 0]) +
+				(t.crews_single ? ' · ' + __('{0} without partner', [t.crews_single]) : '')) + '</b></div>' +
+			'<div class="noc-openlist">' + rows + '</div>' +
+			(this.openList && this.openList.open.length ? '<button class="btn btn-default btn-sm" data-list style="margin-top:10px">' + __('All open complaints') + '</button>' : '')
+		);
+		var $side = this.slot('map-side');
+		this.bindWorkRows($side);
+		$side.find('[data-m]').on('click', (e) => {
+			var m = t.members[+$(e.currentTarget).attr('data-m')];
+			var pos = m._pos || this.placeOf(m);
+			if (pos) this.map.setView([pos.lat, pos.lng], Math.max(this.map.getZoom(), 15));
+			this.showPerson(m, t);
+		});
+		$side.find('[data-list]').on('click', () => this.showOpenList(this.openList.open, this.openList.total));
+	}
+
+	clearJobLines() {
+		if (!this.jobLines) this.jobLines = L.layerGroup().addTo(this.map);
+		this.jobLines.clearLayers();
+	}
+
+	drawPeople() {
+		if (!this.peopleLayer) {
+			this.map.createPane('nocPeople').style.zIndex = 650;  // above the complaint pins
+			this.peopleLayer = L.layerGroup().addTo(this.map);
+		}
+		this.peopleLayer.clearLayers();
+		var d = this.teamData;
+		if (!d || this.showPeople === false) return;
+		var team = this.mapTeam.get_value() || '';
+		var ok = this.themeColour('--ev-ok', '#15803d'), warn = this.themeColour('--ev-warn', '#d97706');
+		// 2026-12-15: every member with a known place (placeOf); people on the same spot (e.g. two on one
+		// complaint) are spread on a small circle so each pin can be seen and clicked
+		var spot = {};
+		// 2026-12-16: one pin per crew (1 Splicer + 1 Assistant Splicer, user: "show team-wise"), at the
+		// splicer's place, else the assistant's; a person without a partner keeps the one-person pin
+		d.teams.filter((t) => !team || t.team === team).forEach((t) => (t.crews || []).forEach((c) => {
+			var ms = this.crewMembers(t, c);
+			var lead = ms.find((m) => this.placeOf(m));
+			var pos = lead && this.placeOf(lead);
+			if (!pos) return;
+			var key = pos.lat.toFixed(5) + ',' + pos.lng.toFixed(5), n = (spot[key] = (spot[key] || 0) + 1) - 1;
+			var lat = pos.lat + (n ? 0.00012 * Math.cos(n * 1.3) : 0), lng = pos.lng + (n ? 0.00012 * Math.sin(n * 1.3) : 0);
+			ms.forEach((m) => { m._pos = { lat: lat, lng: lng, source: pos.source }; });
+			var fill = c.status === 'busy' ? warn : c.status === 'free' ? ok : '#9ca3af';
+			var status = this.crewStatus(c, ms);  // building and status of the job, not only its ID
+			L.marker([lat, lng], {
+				pane: 'nocPeople', riseOnHover: true,
+				// 2026-12-15: a map pin with a person in it (a house when shown at home); 2026-12-16: two
+				// people for a crew; the pin's tip is the position
+				icon: L.divIcon({ className: '', iconSize: [28, 36], iconAnchor: [14, 35], tooltipAnchor: [0, -24],
+					html: '<div class="noc-emp-pin' + (lead.fresh ? '' : ' stale') + '">' +
+						noc_emp_pin(fill, t.colour, pos.source === 'home', ms.length > 1) + '</div>' }),
+			}).bindTooltip('<b>' + noc_esc(this.crewName(ms)) + '</b><br>' + noc_esc(t.team) + ' · ' + noc_esc(status) +
+				'<br><span style="opacity:.75">' + noc_esc(this.whereText(lead, pos.source)) + '</span>')
+				.on('click', () => this.showPerson(ms.find((m) => m.busy) || lead, t))  // card of the crew's lead
+				.addTo(this.peopleLayer);
+		}));
+	}
+
+	// Date: 2026-12-15
+	// Where to draw a member: today's phone location, else the last one of an earlier day, else beside
+	// the (first) complaint they are on when it is on the map, else their saved home location
+	placeOf(m) {
+		if (m.lat != null && m.source !== 'home') return { lat: m.lat, lng: m.lng, source: m.source || 'today' };
+		var job = (m.work || []).map((w) => (this.mapPoints || []).find((x) => x.name === w.name)).find(Boolean);
+		if (job) return { lat: job.lat, lng: job.lng, source: 'job' };
+		if (m.lat != null) return { lat: m.lat, lng: m.lng, source: 'home' };
+		return null;
+	}
+
+	// what the pin's position is, in words
+	whereText(m, source) {
+		var when = (s) => frappe.datetime.str_to_user(s);
+		if (source === 'today') return __('Location at {0}', [when(m.seen)]) + (m.fresh ? '' : ' · ' + __('over an hour old'));
+		if (source === 'earlier') return __('No location today · last seen {0}', [when(m.seen)]);
+		if (source === 'job') return __('No location from the phone · shown at the complaint they are on');
+		if (source === 'home') return __('No location from the phone · shown at home');
+		return __('Not on the map: no location from the phone, no complaint on the map, no home location');
 	}
 
 	// Date: 2026-11-28
@@ -754,11 +1040,13 @@ class NocDashboard {
 				'<span><b>' + this.shortAge(open[0].age || 0) + '</b>' + __('oldest open') + '</span>'
 			: '');
 		this.showOpenList(open, d.points.length);
+		this.renderTeams();  // 2026-12-15: when the team data came first
 	}
 
 	// Side panel before a complaint is picked: open complaints, oldest first; a click zooms to it
 	showOpenList(open, total) {
 		this.openList = { open: open, total: total };
+		if (this.map) this.clearJobLines();  // 2026-12-15: a person's lines to their complaints
 		if (!open.length) {
 			this.slot('map-side').html('<div class="empty">' +
 				(total ? __('Click a complaint on the map to see its details here.') : __('No complaint in this selection has a location yet.')) + '</div>');
@@ -786,6 +1074,7 @@ class NocDashboard {
 	}
 
 	showComplaint(p) {
+		this.clearJobLines();  // 2026-12-15: a person's lines belong to the person card
 		var pill = p.open
 			? '<span class="noc-pill ' + (p.overdue ? 'late' : 'open') + '">' + noc_esc(p.state) + '</span>'
 			: '<span class="noc-pill ' + (p.sla === 'In' ? 'ok' : 'done') + '">' + noc_esc(p.state) + (p.sla ? ' · SLA ' + noc_esc(p.sla) : '') + '</span>';
@@ -802,7 +1091,7 @@ class NocDashboard {
 			['team', __('Team'), p.team],
 			['vendor', __('Vendor'), p.vendor],
 			['splicer', __('Splicer'), p.splicer],
-			['rider', __('Rider'), p.rider],
+			['rider', __('Assistant Splicer'), p.rider],   // 2026-12-12: was Rider
 			['area', __('Area'), p.area],
 			['site', __('Site'), p.site],
 			['linkid', __('LINKID'), p.linkid],
@@ -1262,6 +1551,23 @@ class NocDashboard {
 
 function noc_esc(v) {
 	return frappe.utils.escape_html(v == null ? '' : String(v));
+}
+
+// Date: 2026-12-15
+// Employee pin for the NOC map (SVG, 28 x 36): a map-pin shape filled with the state colour (free /
+// busy / not punched in), outlined in the team colour, with a white person (or a house when the
+// pin stands at the employee's home location)
+// 2026-12-16: crew = two people side by side (1 Splicer + 1 Assistant Splicer)
+function noc_emp_pin(fill, ring, home, crew) {
+	var glyph = home
+		? '<path d="M14 6.5 6.5 13h2.2v7h3.8v-4.2h3v4.2h3.8v-7h2.2z" fill="#fff"/>'
+		: crew
+			? '<circle cx="10.4" cy="10.4" r="2.9" fill="#fff"/><path d="M5.4 19.8c0-3 2.2-5 5-5s5 2 5 5z" fill="#fff"/>' +
+				'<circle cx="17.6" cy="10.4" r="2.9" fill="#fff"/><path d="M12.6 19.8c0-3 2.2-5 5-5s5 2 5 5z" fill="#fff"/>'
+			: '<circle cx="14" cy="10" r="3.6" fill="#fff"/><path d="M7.6 20.4c0-3.7 2.9-6.1 6.4-6.1s6.4 2.4 6.4 6.1z" fill="#fff"/>';
+	return '<svg width="28" height="36" viewBox="0 0 28 36" aria-hidden="true">' +
+		'<path d="M14 34.5C14 34.5 2.2 21.2 2.2 13.2a11.8 11.8 0 0 1 23.6 0c0 8-11.8 21.3-11.8 21.3z" fill="' + noc_esc(fill) +
+		'" stroke="' + noc_esc(ring || '#ffffff') + '" stroke-width="2.4"/>' + glyph + '</svg>';
 }
 
 // Initials in a coloured circle, same as the Manager Dashboard cards; colour is stable per name.

@@ -51,13 +51,24 @@
 #   2026-12-03  summary_board: day / night split per row (new, closed, SLA %, MTTR by the shift the
 #               item was received in) and day / night tiles, so NOC Summary covers NOC Performance
 #               (user: "night and day filter in noc summary itself instead of separate report").
+#   2026-12-15  summary_board: "out_mttr" per row and as a tile, the MTTR of the items closed Out of
+#               SLA (user: "in NOC summary, add MTTR for closed complaints which are out of SLA").
+#   2026-12-15  summary_board: "pending_aging" / "pending_oldest" per row and as tiles: average and
+#               oldest age (hours) of the items pending at the end of the row / range (pending_aging).
+#   2026-12-16  summary_board: MTTR / aging hours rounded to HOURS_PRECISION (4 decimals) instead of 1,
+#               so the NOC Summary can show them as HH:MM:SS (user: "SLA format should be HH:MM:SS").
+#   2026-12-16  sla_tat_summary / performance (figures): MTTR hours also to HOURS_PRECISION, and
+#               hours_hms() for the NOC SLA TAT Summary and NOC Performance reports (user: "also convert
+#               NOC Performance and SLA TAT reports to HH:MM:SS").
+#   2026-12-16  export_summary_xlsx: the NOC Summary page's "Download Excel" (Summary + Details sheets).
 # ---------------------------------------------------------------------------------------------
 
 from collections import Counter, defaultdict
+from datetime import datetime, time
 
 import frappe
 from frappe import _
-from frappe.utils import add_days, cint, date_diff, get_datetime, get_first_day, getdate, nowdate
+from frappe.utils import add_days, cint, date_diff, get_datetime, get_first_day, getdate, now_datetime, nowdate
 
 # 2026-11-27: own-fibre RFO, outage days per month and day / night hours come from EVision
 # Settings; OWN_FIBER, OUTAGE_DAYS_PER_MONTH and DAY_START_HOUR / NIGHT_START_HOUR are the defaults
@@ -386,7 +397,8 @@ def sla_tat_summary(filters, group_by="Month, Team"):
 		row.cuts = len({r.cut for r in members})
 		closed = [r for r in members if r.closed]
 		row.sla_pct = sla_pct(row.in_sla, row.out_sla) if closed else None
-		row.avg_mttr = round(sum((r.closed - r.received).total_seconds() for r in closed) / len(closed) / 3600, 2) if closed else None
+		# 2026-12-16: HOURS_PRECISION (was 2 decimals), so the report's HH:MM:SS is right to the second
+		row.avg_mttr = round(sum((r.closed - r.received).total_seconds() for r in closed) / len(closed) / 3600, HOURS_PRECISION) if closed else None
 		out.append(row)
 	return keys, out
 
@@ -439,7 +451,8 @@ def figures(prefix, members):
 		f"{prefix}_in": in_sla,
 		f"{prefix}_out": out_sla,
 		f"{prefix}_pct": sla_pct(in_sla, out_sla),
-		f"{prefix}_mttr": round(sum((r.closed - r.received).total_seconds() for r in closed) / len(closed) / 3600, 1)
+		# 2026-12-16: HOURS_PRECISION (was 1 decimal = 6 minutes), for the report's HH:MM:SS
+		f"{prefix}_mttr": round(sum((r.closed - r.received).total_seconds() for r in closed) / len(closed) / 3600, HOURS_PRECISION)
 			if closed else None,
 	}
 
@@ -723,6 +736,43 @@ def group_by_period(rows, period, f):
 	return out
 
 
+# Date: 2026-12-16
+# Decimals of the hour values summary_board sends (MTTR, aging). 4 decimals = within half a second, so
+# the NOC Summary page can show them as HH:MM:SS; before 2026-12-16 they were rounded to 0.1 h (6 min).
+HOURS_PRECISION = 4
+
+
+# Date: 2026-12-16
+def hours_hms(hours):
+	"""Hours as "HH:MM:SS" (hours past 24, e.g. "52:10:00"), "" for None. For the SLA times of the NOC
+	reports (user: "SLA format should be HH:MM:SS")."""
+	if hours is None:
+		return ""
+	s = max(0, round(hours * 3600))
+	return f"{s // 3600:02d}:{s % 3600 // 60:02d}:{s % 60:02d}"
+
+
+# Date: 2026-12-15
+def avg_hours(items):
+	"""Average received -> closed time in hours (HOURS_PRECISION decimals) of closed items, or None when
+	there are none (the same MTTR as the summary's own; used for the Out-of-SLA MTTR)."""
+	secs = [(i.closed - i.received).total_seconds() for i in items if i.closed and i.received]
+	return round(sum(secs) / len(secs) / 3600, HOURS_PRECISION) if secs else None
+
+
+# Date: 2026-12-15
+def pending_aging(items, day):
+	"""Aging of the items still pending at the end of `day` (received by then, not closed by then),
+	as at the end of that day, or now when the day is today: (average hours, oldest hours, count).
+	The same rule as the carry-forward Pending (start <= day, closed after it or not at all)."""
+	asof = min(datetime.combine(day, time.max), now_datetime())
+	ages = [(asof - get_datetime(i.received)).total_seconds() / 3600 for i in items
+		if i.start <= day and (not i.end or i.end > day) and i.received]
+	if not ages:
+		return None, None, 0
+	return round(sum(ages) / len(ages), HOURS_PRECISION), round(max(ages), HOURS_PRECISION), len(ages)
+
+
 # Date: 2026-11-30
 @frappe.whitelist()
 def summary_board(filters=None, unit="Unique cuts", period="Day", by_team=1, busiest_only=0):
@@ -835,12 +885,20 @@ def summary_board(filters=None, unit="Unique cuts", period="Day", by_team=1, bus
 			"closed": str(i.closed or ""), "sla": i.sla or OPEN, "closer": i.closer or "", "count": i.sr_count,
 			"complaints": i.complaints if cuts_mode else [i.name]}
 
+	# 2026-12-15: items per team, for the aging of what is pending at the end of each row
+	items_of = defaultdict(list)
+	for i in items:
+		items_of[i.team].append(i)
+
 	out = []
 	for gk in sorted(groups, key=lambda k: (k[0], str(k[1]))):
 		g = groups[gk]
 		days = len(g.days) or 1
 		opening = sum(v for (_team, day), v in g.opening.items() if day == g.first)
 		closing = sum(v for (_team, day), v in g.closing.items() if day == g.last)
+		# 2026-12-15: aging of the row's Pending (its teams' items open at the end of its last day)
+		row_teams = {team for (team, day) in g.closing if day == g.last}
+		p_avg, p_max, _n = pending_aging([i for t in row_teams for i in items_of[t]], g.last)
 		if not (g.new or g.closed or opening or closing):
 			continue  # nothing received, closed or pending in this row
 		# 2026-12-03: TAT buckets (tat_bucket: received -> Team SR closed, in whole days) of the items
@@ -858,7 +916,7 @@ def summary_board(filters=None, unit="Unique cuts", period="Day", by_team=1, bus
 			shift[f"{key}_new"] = sum(1 for i in g.opened if shift_of(i.received) == name)
 			shift[f"{key}_closed"] = len(done)
 			shift[f"{key}_sla"] = sla_pct(ins, outs) if (ins + outs) else None
-			shift[f"{key}_mttr"] = round(sum((i.closed - i.received).total_seconds() for i in done) / len(done) / 3600, 1) if done else None
+			shift[f"{key}_mttr"] = round(sum((i.closed - i.received).total_seconds() for i in done) / len(done) / 3600, HOURS_PRECISION) if done else None
 		# one entry per item, even when it was received and closed in the same row
 		listed = sorted({id(i): i for i in g.opened + g.shut}.values(), key=lambda i: i.received)
 		out.append({
@@ -867,7 +925,11 @@ def summary_board(filters=None, unit="Unique cuts", period="Day", by_team=1, bus
 			"in_sla": g.in_sla, "out_sla": g.out_sla,
 			"sla_pct": sla_pct(g.in_sla, g.out_sla) if (g.in_sla + g.out_sla) else None,
 			**{f"tat_{n}": tat[b] for n, b in enumerate(TAT_BUCKETS)}, "tat_open": still_open, **shift,
-			"mttr": round(sum(g.mttr) / len(g.mttr) / 3600, 1) if g.mttr else None,
+			"mttr": round(sum(g.mttr) / len(g.mttr) / 3600, HOURS_PRECISION) if g.mttr else None,
+			# 2026-12-15: MTTR of the items closed in this row Out of SLA only
+			"out_mttr": avg_hours(i for i in g.shut if i.sla == OUT),
+			# 2026-12-15: average / oldest aging (hours) of the row's Pending
+			"pending_aging": p_avg, "pending_oldest": p_max,
 			"closed_by": with_counts(g.closers), "splicers": with_counts(g.splicers), "splicers2": with_counts(g.splicers2),
 			# different people who worked: splicers, 2nd splicers and closers (Major Outage "Working")
 			"working": len(set(g.splicers) | set(g.splicers2) | (set(g.closers) - {NOT_RECORDED})),
@@ -915,6 +977,8 @@ def summary_board(filters=None, unit="Unique cuts", period="Day", by_team=1, bus
 				tat_sla[tat_bucket(i)][0 if i.sla == IN else 1] += 1
 		if f.from_date <= i.start <= f.to_date and (not i.end or i.end > f.to_date) and kept(frappe._dict(team=i.team, date=i.start)):
 			tat_open += 1
+	# 2026-12-15: aging of everything pending at the end of the range (the Pending tile)
+	t_aging, t_oldest, t_pending_n = pending_aging(items, f.to_date)
 	all_closers = Counter()
 	for (team, day), c in closers.items():
 		if kept(frappe._dict(team=team, date=day)):
@@ -930,7 +994,11 @@ def summary_board(filters=None, unit="Unique cuts", period="Day", by_team=1, bus
 			"new": sum(t.new for t in shown), "closed": sum(t.closed for t in shown),
 			"pending": sum(t.closing for t in table if t.date == f.to_date),
 			"in_sla": in_sla, "out_sla": out_sla, "sla_pct": sla_pct(in_sla, out_sla) if (in_sla + out_sla) else None,
-			"mttr": round(sum(all_mttr) / len(all_mttr) / 3600, 1) if all_mttr else None,
+			"mttr": round(sum(all_mttr) / len(all_mttr) / 3600, HOURS_PRECISION) if all_mttr else None,
+			# 2026-12-15: MTTR of the items closed Out of SLA in the range (kept days only)
+			"out_mttr": avg_hours(i for i in items if i.sla == OUT and i.end and f.from_date <= i.end <= f.to_date
+				and kept(frappe._dict(team=i.team, date=i.end))),
+			"pending_aging": t_aging, "pending_oldest": t_oldest, "pending_aged": t_pending_n,  # 2026-12-15
 			"srs": sum(1 for r in rows if f.from_date <= r.received_day <= f.to_date),
 			"busiest": {"date": str(busiest.date), "team": busiest.team, "new": busiest.new} if busiest and busiest.new else None,
 			"members": sum(len(v) for v in teams_by.values()),
@@ -964,3 +1032,50 @@ def get_board_view():
 def save_board_view(view=None):
 	frappe.defaults.set_user_default(BOARD_VIEW_KEY, frappe.as_json(frappe.parse_json(view) if view else {}))
 	return True
+
+
+# ---- NOC Summary: Excel download (2026-12-16) -------------------------------------------------
+# User: "also give export excel option for noc summary dashboard". The page sends the table exactly
+# as the user sees it (their chosen columns, sort and filters, see noc_summary.js download_excel);
+# this method only writes those cells into a workbook, so it shows no data the user did not already
+# load through summary_board.
+EXPORT_MAX_ROWS = 50000
+
+
+# Date: 2026-12-16
+@frappe.whitelist(methods=["POST"])
+def export_summary_xlsx(data=None):
+	"""data = {"title", "header": [[label, value]], "summary": [[...]], "total": [...],
+	"details": [[...]]}. Sheets: Summary (filters on top, then the table and its Total row) and
+	Details (one line per unique cut / SR of each row, with its complaints)."""
+	from io import BytesIO
+
+	import xlsxwriter
+	from frappe.utils.xlsxutils import make_xlsx
+
+	from emp_tracking.overrides.xlsx_export import format_xlsx_safe
+
+	d = frappe.parse_json(data) or {}
+	summary, details = d.get("summary") or [], d.get("details") or []
+	if not summary:
+		frappe.throw(_("Nothing to download: load the summary first."))
+	if len(summary) + len(details) > EXPORT_MAX_ROWS:
+		frappe.throw(_("Too many rows to download ({0}); pick a shorter range.").format(len(summary) + len(details)))
+
+	title = d.get("title") or _("NOC Summary")
+	head = [[title]] + [list(r) for r in (d.get("header") or [])]
+	head.append([_("Generated"), f"{frappe.format(now_datetime(), 'Datetime')} by {frappe.utils.get_fullname()}"])
+	head.append([])
+
+	buf = BytesIO()
+	wb = xlsxwriter.Workbook(buf)
+	total = d.get("total")
+	make_xlsx(head + summary + ([total] if total else []), _("Summary"), wb=wb)
+	if len(details) > 1:  # more than the header line
+		make_xlsx(details, _("Details"), wb=wb)
+	wb.close()
+
+	# same look as the app's other Excel downloads (coloured header, borders, widths, bold Total)
+	frappe.response["filename"] = f"noc_summary_{nowdate()}.xlsx"
+	frappe.response["filecontent"] = format_xlsx_safe(buf.getvalue(), total_sheets=(_("Summary"),) if total else ())
+	frappe.response["type"] = "binary"

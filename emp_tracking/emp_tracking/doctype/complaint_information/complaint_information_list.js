@@ -8,8 +8,9 @@
 // How this file works
 //   Colours come from the Complaint List Colours page (column, value, colour); a value not listed
 //   stays grey. Operator, Link Status, Link Type and EVisions SLA are drawn as coloured badges; the
-//   Area column shows the complaint's EVision team area (Area 1-6, field team_area) in its colour,
-//   with the locality in the tooltip; the Status pill (workflow state) takes its colour too.
+//   Team column shows the complaint's team (TEAM 1-6, or its vendor) in its team area's colour, and
+//   the Area column the locality (e.g. Wanowarie) with the same colour dot; the Status pill
+//   (workflow state) takes its colour too.
 //   "Colours" in the list menu opens the page.
 //
 // Change log
@@ -20,7 +21,21 @@
 //   2026-11-28  Fail-safe (main site showed an empty list): each column falls back to its plain
 //               value if drawing it fails (clc_safe), plain pills without frappe.ui.badge, and the
 //               status colour / colours loading never stop the list; errors go to the console.
+//   2026-12-12  "Replace Area with Team" (user): Team column (maintenance_team, else the vendor)
+//               coloured by the team area; Area is the locality now, not Area 1-6.
+//   2026-12-16  SLA times (MTTR, aging, waiting, delay) as HH:MM:SS (user: "SLA format should be
+//               HH:MM:SS"), same as the form (complaint_information.js ci_hms).
 // ---------------------------------------------------------------------------------------------
+
+// 2026-12-16: seconds -> "HH:MM:SS"; hours go past 24. Copy of ci_hms in complaint_information.js
+// (the list and the form scripts load separately).
+function clc_hms(seconds) {
+	const s = Math.round(Number(seconds) || 0);
+	if (s <= 0) return "00:00:00";
+	const pad = (n) => String(n).padStart(2, "0");
+	return `${pad(Math.floor(s / 3600))}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`;
+}
+const CLC_HMS_FIELDS = ["delay_in_assigning", "evision_mttr", "waiting_for_confirmation", "company_mttr", "aging"];
 
 frappe.provide("emp_tracking");
 
@@ -97,7 +112,7 @@ function clc_colour(column, value) {
 }
 
 frappe.listview_settings["Complaint Information"] = {
-	add_fields: ["team_area", "area", "workflow_state"],
+	add_fields: ["team_area", "area", "maintenance_team", "mapped_vendor", "workflow_state"],
 
 	onload(listview) {
 		try {
@@ -119,12 +134,21 @@ frappe.listview_settings["Complaint Information"] = {
 		link_status: clc_safe("link_status", (value) => clc_badge("link_status", value, clc_sentence(value), clc_colour("Link Status", value), value)),
 		operatorcustomer: clc_safe("operatorcustomer", (value) => clc_dot("operatorcustomer", value, null, clc_colour("Operator", value))),
 		complaint_type: clc_safe("complaint_type", (value) => clc_dot("complaint_type", value, null, clc_colour("Link Type", value))),
-		// Area 1-6 with its colour; the locality (e.g. Baner) in the tooltip. A locality with no
-		// team area yet is grey text with a hollow dot.
+		// 2026-12-12: the locality (e.g. Wanowarie) with its team area's colour; a locality with no
+		// team area yet is grey text with a hollow dot. Old complaints may still hold Area 1-6 here.
 		area: clc_safe("area", (value, df, doc) => {
-			const team = doc && doc.team_area;
-			if (!team) return clc_dot("area", value, null, null, __("{0}: no team area set yet", [value]), true);
-			return clc_dot("team_area", team, team, clc_colour("Area", team), value && value !== team ? `${team} · ${value}` : team);
+			const team_area = doc && doc.team_area;
+			if (!team_area) return clc_dot("area", value, null, null, __("{0}: no team area set yet", [value]), true);
+			return clc_dot("area", value, null, clc_colour("Area", team_area), `${value} · ${team_area}`);
+		}),
+		// 2026-12-12: Team (user: "replace Area with Team"): TEAM 1-6 in its team area's colour; a
+		// vendor complaint shows the vendor; neither yet -> the team area, muted
+		maintenance_team: clc_safe("maintenance_team", (value, df, doc) => {
+			const team_area = doc && doc.team_area;
+			const theme = team_area ? clc_colour("Area", team_area) : null;
+			if (value) return clc_dot("maintenance_team", value, null, theme, team_area ? `${value} · ${team_area}` : value);
+			if (doc && doc.mapped_vendor) return clc_dot("mapped_vendor", doc.mapped_vendor, null, null, __("Vendor"));
+			return team_area ? clc_dot("team_area", team_area, null, theme, __("No team assigned yet"), true) : "";
 		}),
 		// Out is what needs attention: a pill; In is a small tick
 		evision_sla: clc_safe("evision_sla", (value) => {
@@ -133,6 +157,8 @@ frappe.listview_settings["Complaint Information"] = {
 			}
 			return clc_badge("evision_sla", value, null, clc_colour("RKBG SLA", value));
 		}),
+		// 2026-12-16: SLA times as HH:MM:SS (empty stays empty)
+		...Object.fromEntries(CLC_HMS_FIELDS.map((f) => [f, clc_safe(f, (value) => (value ? clc_hms(value) : ""))])),
 	},
 };
 

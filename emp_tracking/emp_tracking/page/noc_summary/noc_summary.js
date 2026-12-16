@@ -52,14 +52,40 @@
 //               calls" tile, so NOC Performance (Day / Night) is not needed as a separate report.
 //   2026-12-03  Column lines (user: "columns ko lines do"): a light line between columns, a darker one
 //               where a column group starts (Unique cuts, SLA, Closing time, Day / Night, People).
+//   2026-12-15  "MTTR Out of SLA" column (SLA group) and tile: average received -> closed hours of
+//               the items closed Out of SLA (user: "in NOC summary, add MTTR for closed complaints
+//               which are out of SLA"). Saved views get both once (NS_ADDED "out_mttr").
+//   2026-12-15  "Pending aging" column (after Pending) and tile: average age of what is pending at the
+//               end of the row / range, oldest on hover / under the tile (user: "and for pending
+//               complaints also, show aging time"). Ages from a day on read "3d 4h" (ns_age).
+//   2026-12-16  MTTR, MTTR Out of SLA, Day / Night MTTR and Pending aging read HH:MM:SS everywhere:
+//               tiles, table, footer and the CSV download (user: "SLA format should be HH:MM:SS").
+//               The server sends the hours with 4 decimals now (noc_reports.HOURS_PRECISION).
+//   2026-12-16  "Download Excel" (button on the table's title bar and in the menu; user: "also give export
+//               excel option for noc summary dashboard"): Summary sheet = the filters, then the table as
+//               shown (chosen columns, sort) with its Total row; Details sheet = every unique cut / SR
+//               of each row with its complaints. Built by noc_reports.export_summary_xlsx.
 // ---------------------------------------------------------------------------------------------
 
 const NS_METHOD = "emp_tracking.noc_reports.";
 
+// 2026-12-15: hours as an age. 2026-12-16: as HH:MM:SS (hours go past 24, e.g. "52:10:00"), replacing
+// "5.2 h" / "3d 4h"; used for every MTTR and aging value on the page.
+function ns_age(h) {
+	if (h == null) return "–";
+	const s = Math.max(0, Math.round(h * 3600));
+	const pad = (n) => String(n).padStart(2, "0");
+	return `${pad(Math.floor(s / 3600))}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`;
+}
+// 2026-12-16: columns holding hours, shown (and downloaded) as HH:MM:SS
+const NS_HOUR_COLS = new Set(["mttr", "out_mttr", "pending_aging", "day_mttr", "night_mttr"]);
+
 // [key, label, shown by default]: tiles, charts and table columns the user can switch on / off
 const NS_TILES = [
 	["new", __("New"), 1], ["opening", __("Opening"), 1], ["closed", __("Closed"), 1], ["pending", __("Pending"), 1],
-	["sla_pct", __("In SLA %"), 1], ["mttr", __("Avg MTTR"), 1], ["out_sla", __("Out of SLA"), 0], ["srs", __("SRs received"), 0],
+	["sla_pct", __("In SLA %"), 1], ["mttr", __("Avg MTTR"), 1], ["out_mttr", __("MTTR Out of SLA"), 1],  // 2026-12-15
+	["pending_aging", __("Pending aging"), 1],  // 2026-12-15
+	["out_sla", __("Out of SLA"), 0], ["srs", __("SRs received"), 0],
 	["busiest", __("Busiest day"), 1], ["team_present", __("Team present (last day)"), 1], ["top_closer", __("Top closer"), 1],
 	["tat_fast", __("Closed in under 1 day"), 1], ["shifts", __("Day / Night calls"), 1],
 ];
@@ -72,30 +98,36 @@ const NS_TAT = [["tat_0", __("< 1 day")], ["tat_1", __("1 day")], ["tat_2", __("
 // tiles / charts / columns added after users could save a view: [version key, tiles, charts, columns].
 // A saved view that has not seen a key gets its items switched on once.
 const NS_ADDED = [["tat", ["tat_fast"], ["tat"], ["tat_0", "tat_1", "tat_2", "tat_3", "tat_open"]],
-	["shift", ["shifts"], [], ["day_new", "night_new", "day_sla", "night_sla"]]];
+	["shift", ["shifts"], [], ["day_new", "night_new", "day_sla", "night_sla"]],
+	["out_mttr", ["out_mttr"], [], ["out_mttr"]],  // 2026-12-15
+	["pending_aging", ["pending_aging"], [], ["pending_aging"]]];  // 2026-12-15
 // 2026-12-03: day / night columns: [key, label, shown by default]
 const NS_SHIFT_COLS = [["day_new", __("Day new"), 1], ["night_new", __("Night new"), 1], ["day_closed", __("Day closed"), 0],
 	["night_closed", __("Night closed"), 0], ["day_sla", __("Day SLA %"), 1], ["night_sla", __("Night SLA %"), 1],
-	["day_mttr", __("Day MTTR (h)"), 0], ["night_mttr", __("Night MTTR (h)"), 0]];
+	["day_mttr", __("Day MTTR"), 0], ["night_mttr", __("Night MTTR"), 0]];  // 2026-12-16: HH:MM:SS, no "(h)"
 // 2026-11-30: same columns and order as the Major Outage Closure report (user's screenshot: "these
 // rows should show"), then the extra ones
 const NS_COLUMNS = [
 	["team", __("Team"), 1], ["rank", __("Rank"), 1], ["period", __("Busiest day / period"), 1], ["new", __("New"), 1],
 	["opening", __("Opening"), 1], ["total", __("Total"), 1], ["closed", __("Closed"), 1], ["pending", __("Pending"), 1],
+	// 2026-12-15: average aging of the Pending at the end of the row (oldest on hover)
+	["pending_aging", __("Pending aging"), 1],
 	// 2026-11-30 (look): "sla" = In / Out of SLA as one bar; In SLA and Out of SLA alone are optional
 	["sla", __("In / Out of SLA"), 1], ["in_sla", __("In SLA"), 0], ["out_sla", __("Out of SLA"), 0],
+	// 2026-12-15: average MTTR of the complaints / cuts closed Out of SLA in the row
+	["out_mttr", __("MTTR Out of SLA"), 1],  // 2026-12-16: HH:MM:SS, no "(h)"
 	// 2026-12-03: closing time (TAT) of the items closed in the row, and those still open
 	...NS_TAT.map(([k, l]) => [k, l, 1]), ["tat_open", __("Still open"), 1],
 	...NS_SHIFT_COLS,  // 2026-12-03
 	["closed_by", __("Closed by"), 1],
 	["splicers", __("Splicers on new SRs"), 1], ["splicers2", __("2nd splicers"), 1], ["working", __("Working"), 1],
-	["present", __("Team present"), 1], ["sla_pct", __("SLA %"), 0], ["mttr", __("MTTR (h)"), 0],
+	["present", __("Team present"), 1], ["sla_pct", __("SLA %"), 0], ["mttr", __("MTTR"), 0],
 	["members", __("Members"), 0], ["present_names", __("Who was present"), 0], ["idle_names", __("Present, no complaint"), 0],
 ];
 // header groups above the column names (2026-11-30); "unit" = Unique cuts / SRs
 const NS_GROUPS = {
-	new: "unit", opening: "unit", total: "unit", closed: "unit", pending: "unit",
-	sla: "SLA", in_sla: "SLA", out_sla: "SLA", sla_pct: "SLA", mttr: "SLA",
+	new: "unit", opening: "unit", total: "unit", closed: "unit", pending: "unit", pending_aging: "unit",
+	sla: "SLA", in_sla: "SLA", out_sla: "SLA", out_mttr: "SLA", sla_pct: "SLA", mttr: "SLA",
 	tat_0: "TAT", tat_1: "TAT", tat_2: "TAT", tat_3: "TAT", tat_open: "TAT",
 	...Object.fromEntries(NS_SHIFT_COLS.map(([k]) => [k, "Shift"])),
 	closed_by: "People", splicers: "People", splicers2: "People", working: "People", present: "People",
@@ -217,6 +249,7 @@ class NocSummaryBoard {
 			<div class="charts"></div>
 			<div class="card"><div class="tbl-head"><h6 class="tbl-title"></h6>
 				<span><button class="btn btn-xs btn-default ns-dash">${__("Show dashboard")}</button>
+				<button class="btn btn-xs btn-default ns-xlsx" title="${__("Download this summary, as shown, as an Excel file")}">⬇ ${__("Download Excel")}</button>
 				<button class="btn btn-xs btn-default ns-newtab" title="${__("Open this summary, with the same filters, in a new browser tab")}">↗ ${__("Open in new tab")}</button></span></div>
 				<div class="tbl-wrap"></div></div>
 		</div>`).appendTo(page.main);
@@ -237,6 +270,8 @@ class NocSummaryBoard {
 		NS_REPORTS.forEach((r) => page.add_menu_item(__(r), () => this.open_report(r)));
 		// 2026-12-03: the same reports in a new browser tab
 		NS_REPORTS.forEach((r) => page.add_inner_button(__(r), () => this.open_report(r, true), __("Open in new tab")));
+		page.add_menu_item(__("Download summary (Excel)"), () => this.download_excel());  // 2026-12-16
+		this.$(".ns-xlsx").on("click", () => this.download_excel());
 		page.add_menu_item(__("Download summary (CSV)"), () => this.download());
 		this.init();
 	}
@@ -411,7 +446,12 @@ class NocSummaryBoard {
 			new: [t.new, "orange", __("received in the range")], opening: [t.opening, "blue", __("pending at the start")],
 			closed: [t.closed, "green", ""], pending: [t.pending, t.pending ? "red" : "green", __("at the end of the range")],
 			sla_pct: [t.sla_pct == null ? "–" : t.sla_pct + " %", t.sla_pct >= 80 ? "green" : "red", __("closed within {0} h", [t.sla_hours])],
-			mttr: [t.mttr == null ? "–" : t.mttr + " h", "blue", __("received to closed")],
+			mttr: [ns_age(t.mttr), "blue", __("received to closed")],  // 2026-12-16: HH:MM:SS
+			// 2026-12-15: MTTR of what was closed Out of SLA only
+			out_mttr: [ns_age(t.out_mttr), "red", t.out_sla ? __("{0} closed out of SLA", [t.out_sla]) : __("nothing closed out of SLA")],
+			// 2026-12-15: average age of what is pending at the end of the range, and the oldest
+			pending_aging: [ns_age(t.pending_aging), t.pending_aged ? "red" : "green",
+				t.pending_aged ? __("{0} pending · oldest {1}", [t.pending_aged, ns_age(t.pending_oldest)]) : __("nothing pending")],
 			out_sla: [t.out_sla, "red", ""], srs: [t.srs, "blue", __("complaints")],
 			busiest: [t.busiest ? frappe.datetime.str_to_user(t.busiest.date) : "–", "red", t.busiest ? `${t.busiest.team} · ${t.busiest.new}` : ""],
 			team_present: [t.members ? `${t.present_last_day} / ${t.members}` : "–", "blue", t.members ? __("members present (Attendance)") : __("no team members set")],
@@ -529,10 +569,15 @@ class NocSummaryBoard {
 				<div class="sll"><b class="g">${r.in_sla}</b> ${__("in")} · <b class="r">${r.out_sla}</b> ${__("out")} · ${r.sla_pct}%</div></div>`;
 		}
 		if (k === "sla_pct") return r.sla_pct == null ? `<span class="z">–</span>` : `<span class="chip ${r.sla_pct >= 80 ? "in" : "out"}">${r.sla_pct}%</span>`;
-		if (k === "mttr") return r.mttr == null ? `<span class="z">–</span>` : `${r.mttr} h`;
+		// 2026-12-16: MTTR as HH:MM:SS
+		if (k === "mttr") return r.mttr == null ? `<span class="z">–</span>` : ns_age(r.mttr);
+		if (k === "out_mttr") return r.out_mttr == null ? `<span class="z">–</span>` : `<span class="hot">${ns_age(r.out_mttr)}</span>`;  // 2026-12-15
+		// 2026-12-15: average age of the row's Pending; the oldest on hover
+		if (k === "pending_aging") return r.pending_aging == null ? `<span class="z">–</span>`
+			: `<span class="hot" title="${__("Oldest pending: {0}", [ns_age(r.pending_oldest)])}">${ns_age(r.pending_aging)}</span>`;
 		// 2026-12-03: day / night SLA % and MTTR
 		if (k === "day_sla" || k === "night_sla") return r[k] == null ? `<span class="z">–</span>` : `<span class="chip ${r[k] >= 80 ? "in" : "out"}">${r[k]}%</span>`;
-		if (k === "day_mttr" || k === "night_mttr") return r[k] == null ? `<span class="z">–</span>` : `${r[k]} h`;
+		if (k === "day_mttr" || k === "night_mttr") return r[k] == null ? `<span class="z">–</span>` : ns_age(r[k]);
 		if (k === "present") {
 			if (!r.members) return `<span class="z">–</span>`;
 			return `<span class="prs"><b class="${r.present ? "" : "z"}">${r.present}</b><span> / ${r.members}</span></span>` +
@@ -550,6 +595,7 @@ class NocSummaryBoard {
 		if (k === "present") return r.members ? `${r.present} / ${r.members}` : "";
 		if (k === "team" || NS_PEOPLE_COLS.has(k)) return frappe.utils.to_title_case(String(r[k] || "").toLowerCase());
 		if (k === "period") return this.data.period === "Day" ? r.first : `${r.first} - ${r.last}`;
+		if (NS_HOUR_COLS.has(k)) return r[k] == null ? "" : ns_age(r[k]);  // 2026-12-16: HH:MM:SS in the CSV too
 		return r[k] == null ? "" : String(r[k]);
 	}
 
@@ -586,7 +632,7 @@ class NocSummaryBoard {
 		const sum = (k) => d.rows.reduce((s, r) => s + (r[k] || 0), 0);
 		const foot = { new: sum("new"), closed: sum("closed"), in_sla: sum("in_sla"), out_sla: sum("out_sla"),
 			opening: d.tiles.opening, pending: d.tiles.pending, sla_pct: d.tiles.sla_pct == null ? "–" : d.tiles.sla_pct + "%",
-			mttr: d.tiles.mttr == null ? "–" : d.tiles.mttr };
+			mttr: ns_age(d.tiles.mttr) };  // 2026-12-16: HH:MM:SS
 		["tat_0", "tat_1", "tat_2", "tat_3", "tat_open", "day_new", "night_new", "day_closed", "night_closed"].forEach((k) => (foot[k] = sum(k)));  // 2026-12-03
 		const num = (k) => !NS_TEXT_COLS.has(k);
 		// 2026-12-03: "gb" on the first column of each header group (darker column line)
@@ -611,7 +657,9 @@ class NocSummaryBoard {
 		// 2026-12-03: whole-range day / night In SLA % in the footer
 		const shp = (x) => (x && x[1] + x[2] ? Math.round((x[1] / (x[1] + x[2])) * 1000) / 10 : null);
 		tot.day_sla = shp((d.tiles.shifts || {}).Day); tot.night_sla = shp((d.tiles.shifts || {}).Night);
-		const footCell = (k) => (["sla", "new", "closed", "opening", "pending", "in_sla", "out_sla", "tat_0", "tat_1", "tat_2", "tat_3", "tat_open",
+		this.tot = tot; this.foot = foot;  // 2026-12-16: the Total row of the Excel download
+		// 2026-12-15: footer Out-of-SLA MTTR = the whole range's (tile), not an average of the rows
+		const footCell = (k) => (["sla", "new", "closed", "opening", "pending", "pending_aging", "in_sla", "out_sla", "out_mttr", "tat_0", "tat_1", "tat_2", "tat_3", "tat_open",
 			"day_new", "night_new", "day_closed", "night_closed", "day_sla", "night_sla"].includes(k) ? this.cell(tot, k)
 			: k === "sla_pct" || k === "mttr" ? (foot[k] ?? "") : "");
 		this.$(".tbl-wrap").html(`<table class="sum"><thead>
@@ -742,5 +790,50 @@ class NocSummaryBoard {
 		const cols = this.columns();
 		const rows = [cols.map(([, l]) => l)].concat(this.shown.map((r) => cols.map(([k]) => this.plain(r, k))));
 		frappe.tools.downloadify(rows, null, "NOC Summary");
+	}
+
+	// Date: 2026-12-16
+	// The summary as an Excel file (user: "also give export excel option for noc summary dashboard"). The
+	// page sends what is on screen; noc_reports.export_summary_xlsx writes the workbook.
+	download_excel() {
+		if (!this.shown || !this.shown.length) {
+			frappe.msgprint(__("Nothing to download: no rows for these filters."));
+			return;
+		}
+		const d = this.data, cuts = d.unit !== "SRs";
+		const cols = this.columns();
+		// a number stays a number (sums / filters in Excel); hours, SLA split, people and periods as text
+		const value = (r, k) => (typeof r[k] === "number" && !NS_HOUR_COLS.has(k) && k !== "sla" ? r[k] : this.plain(r, k));
+		const summary = [cols.map(([, l]) => l)].concat(this.shown.map((r) => cols.map(([k]) => value(r, k))));
+
+		// Total row: the same figures as the table's footer
+		const T = ["sla", "new", "closed", "opening", "pending", "pending_aging", "in_sla", "out_sla", "out_mttr", "tat_0", "tat_1", "tat_2",
+			"tat_3", "tat_open", "day_new", "night_new", "day_closed", "night_closed", "day_sla", "night_sla"];
+		const total = cols.map(([k], i) => (T.includes(k) && this.tot ? value(this.tot, k)
+			: (k === "sla_pct" || k === "mttr") && this.foot ? this.foot[k] ?? "" : i === 0 ? __("Total") : ""));
+
+		// filters as shown in the bar (label: value), checks as Yes / No
+		const header = Object.values(this.f).map((c) => {
+			const v = c.get_value();
+			return [c.df.label, c.df.fieldtype === "Check" ? (cint(v) ? __("Yes") : __("No")) : v ? (c.df.fieldtype === "Date" ? frappe.datetime.str_to_user(v) : v) : __("All")];
+		});
+
+		// one line per unique cut / SR in each row (the drill-down), with its period and team
+		const when = (s) => (s ? frappe.datetime.str_to_user(s) : "");
+		const details = [[__("Period"), __("Team"), cuts ? __("Unique cut") : __("SR"), ...(cuts ? [__("SRs in cut")] : []), __("Name"), __("Received"),
+			__("Closed"), __("SLA"), __("Closed by"), __("Complaints")]];
+		let more = 0;
+		this.shown.forEach((r) => {
+			more += r.more_items || 0;
+			(r.items || []).forEach((x) => details.push([this.plain(r, "period"), this.plain(r, "team"), x.id, ...(cuts ? [x.count || 1] : []), x.name || "",
+				when(x.received), when(x.closed), x.sla || "", !x.closed ? "" : x.closer && x.closer !== "OTHER" ? frappe.utils.to_title_case(x.closer.toLowerCase()) : __("Not recorded"),
+				(x.complaints || []).join(", ")]));
+		});
+		// rows list a limited number of items each (the rest is "N more" in the table too)
+		if (more) header.push([__("Note"), __("{0} more items are not listed in Details; open those rows in the Complaint list.", [more])]);
+
+		open_url_post("/api/method/" + NS_METHOD + "export_summary_xlsx", {
+			data: JSON.stringify({ title: __("NOC Summary ({0})", [cuts ? __("Unique cuts") : __("SRs")]), header, summary, total, details }),
+		});
 	}
 }

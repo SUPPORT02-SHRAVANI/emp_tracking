@@ -14,6 +14,7 @@
 //
 // Change log
 //   2026-12-10  Created.
+//   2026-12-15  "Mark Present" drops btn-default, so its white label no longer vanishes on hover.
 // ---------------------------------------------------------------------------------------------
 
 frappe.provide("emp_tracking.checkin");
@@ -64,6 +65,6 @@ frappe.ui.form.on("Employee Checkin", {
 					[frappe.utils.escape_html(frm.doc.employee_name || frm.doc.employee), day]),
 				() => emp_tracking.checkin.mark_present([frm.doc.name], () => frm.reload_doc())
 			);
-		}).addClass("btn-primary");
+		}).removeClass("btn-default").addClass("btn-primary");
 	},
 });

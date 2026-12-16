@@ -19,13 +19,15 @@
 #   2026-11-26  Redesigned (user did not like the first version: 18 cut-off columns, one big
 #               block as chart): day / night as rows under each period, 7 short columns,
 #               chart that compares day and night, whole numbers on the axis.
+#   2026-12-16  Avg MTTR as HH:MM:SS in the table and the tiles (user: "also convert NOC Performance
+#               and SLA TAT reports to HH:MM:SS"); the column is text now, "(h)" dropped.
 # ---------------------------------------------------------------------------------------------
 
 from frappe import _
 
 from emp_tracking.emp_tracking.doctype.evision_settings.evision_settings import sla_pct
 
-from emp_tracking.noc_reports import empty_message, performance
+from emp_tracking.noc_reports import empty_message, hours_hms, performance
 
 FIGURES = ("received", "closed", "open", "in", "out", "pct", "mttr")
 CHART_ROWS = 40
@@ -43,7 +45,8 @@ def execute(filters=None):
 		{"fieldname": "in_sla", "label": _("In SLA"), "fieldtype": "Int", "width": 150},
 		{"fieldname": "out_sla", "label": _("Out of SLA"), "fieldtype": "Int", "width": 150},
 		{"fieldname": "sla_pct", "label": _("In SLA %"), "fieldtype": "Percent", "width": 150},
-		{"fieldname": "mttr", "label": _("Avg MTTR (h)"), "fieldtype": "Float", "precision": 1, "width": 150},
+		# 2026-12-16: HH:MM:SS text (zero-padded, so it still sorts right up to 99 hours)
+		{"fieldname": "mttr", "label": _("Avg MTTR"), "fieldtype": "Data", "width": 150},
 	]
 	if not rows:
 		return cols, [], empty_message(filters)
@@ -76,7 +79,8 @@ def part(r, prefix):
 	return {
 		"received": r[f"{prefix}_received"], "closed": r[f"{prefix}_closed"],
 		"open": r[f"{prefix}_received"] - r[f"{prefix}_closed"], "in_sla": r[f"{prefix}_in"],
-		"out_sla": r[f"{prefix}_out"], "sla_pct": r[f"{prefix}_pct"], "mttr": r[f"{prefix}_mttr"],
+		"out_sla": r[f"{prefix}_out"], "sla_pct": r[f"{prefix}_pct"],
+		"mttr": hours_hms(r[f"{prefix}_mttr"]),  # 2026-12-16: HH:MM:SS
 	}
 
 
@@ -143,7 +147,8 @@ def summary(rows):
 		else:
 			cards.append({"label": _("{0} in SLA").format(name), "value": "–", "datatype": "Data", "indicator": "Gray"})
 		hours = [r[f"{prefix}_mttr"] * r[f"{prefix}_closed"] for r in rows if r[f"{prefix}_mttr"] is not None]
-		mttr = round(sum(hours) / closed, 1) if closed and hours else None
-		cards.append({"label": _("{0} avg MTTR").format(name), "value": f"{mttr} h" if mttr is not None else "–",
+		mttr = sum(hours) / closed if closed and hours else None
+		# 2026-12-16: HH:MM:SS (was "7.5 h")
+		cards.append({"label": _("{0} avg MTTR").format(name), "value": hours_hms(mttr) if mttr is not None else "–",
 			"datatype": "Data", "indicator": "Blue"})
 	return cards

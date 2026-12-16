@@ -20,9 +20,22 @@
 #               set on save (set_manager_from_team_area); a team area's new manager is copied to its
 #               localities (push_manager_to_localities). Area 1-6 are hidden from the list instead of
 #               deleted (area_list.js), as GIS Nodes, Network Links and teams still use them.
+#   2026-12-12  locality_from_text() / create_locality(): a complaint's Area is the locality named
+#               at the end of the operator message's society line ("SIDDHARTH HEIGHTS WANWADI" ->
+#               Wanowarie). Unknown names offer close spellings or a new Area (user's request).
+#   2026-12-12  other_team_area_near() / metres_to_ring(): a complaint near another team area's
+#               boundary gets that area as its 2nd Team Area (both Area Managers are notified).
+#   2026-12-14  create_locality(): a new Area gets a Master Data Reminder, so the Complaint form shows
+#               a floating "fill its details" reminder with a link to the Area (user's request).
+#   2026-12-16  Team areas get an Operations Manager (Employee): the manager over the Area Manager
+#               (user: crews -> TEAM 1-6 -> Area Manager -> Amol / Shyam). Used by the Operations
+#               Overview page (page/operations_overview) to show each manager only their areas.
 # ---------------------------------------------------------------------------------------------
 
+import difflib
 import json
+import math
+import re
 
 import frappe
 from frappe import _
@@ -31,6 +44,10 @@ from frappe.utils.nestedset import NestedSet
 CACHE_KEY = "emp_tracking:team_area_boundaries"
 # 2026-12-10: the manager fields a locality takes from its team area
 MANAGER_FIELDS = ["field_manager", "field_manager_no", "area_manager"]
+# 2026-12-12: words that end a building's name, never a locality (locality_from_text)
+BUILDING_WORDS = {"HEIGHTS", "HEIGHT", "TOWER", "TOWERS", "APARTMENT", "APARTMENTS", "APT", "SOCIETY", "SOC",
+	"COMPLEX", "RESIDENCY", "RESIDENCE", "ENCLAVE", "HOMES", "VILLA", "VILLAS", "BUILDING", "BLDG", "WING",
+	"PHASE", "PLAZA", "CHS", "CHSL", "SANKUL", "ARCADE", "MALL"}
 
 
 # Date: 2026-12-10
@@ -195,6 +212,100 @@ def team_area_of_node(node, area=None):
 	# 2026-11-28: the EVisions team working that area, the complaint's default team (NOC flow check)
 	crew = frappe.db.get_value("Maintenance Team", {"area": team, "team_type": "RKBG", "status": "Active"}, "name") if team else None
 	return {"area": team, "staff": staff, "user": user, "from_node": from_node, "team": crew}
+
+
+# Date: 2026-12-12
+@frappe.whitelist()
+def locality_from_text(text):
+	"""The locality (Area) named at the end of a society line, for the Complaint form (user: "area
+	should be picked from the last word, like Wanwadi").
+
+	The last two words, then the last word, are looked up in the NOC import's spelling list (PLACES,
+	e.g. WANWADI -> Wanowarie, KOREGAON PARK) and in the locality names. Returns {"area": name} on a
+	match; otherwise {"area": None, "name": "Wanwadi", "suggestions": [close spellings]} so NOC can
+	pick an existing Area (spelling mistake) or create a new one. One word only (no locality): None."""
+	from emp_tracking.noc_complaint_import import PLACES
+
+	words = [re.sub(r"[^A-Z0-9]", "", w) for w in re.split(r"[\s,/]+", (text or "").upper())]
+	words = [w for w in words if re.search(r"[A-Z]", w)]
+	if len(words) < 2:
+		return None
+	# localities only: Area 1-6 are team areas, never a complaint's locality
+	localities = frappe.get_all("Area", filters={"is_team_area": 0}, pluck="name")
+	by_key = {re.sub(r"[^A-Z0-9 ]", "", n.upper()).strip(): n for n in localities}
+	for count in (2, 1):
+		key = " ".join(words[-count:])
+		if PLACES.get(key) in localities:
+			return {"area": PLACES[key]}
+		if key in by_key:
+			return {"area": by_key[key]}
+	word = words[-1]
+	# a line that ends with the building itself ("... HEIGHTS", "... TOWER") names no locality
+	if word in BUILDING_WORDS:
+		return None
+	close = difflib.get_close_matches(word, list(by_key), n=4, cutoff=0.6)
+	return {"area": None, "name": word.title(), "suggestions": [by_key[c] for c in close]}
+
+
+# Date: 2026-12-12
+@frappe.whitelist(methods=["POST"])
+def create_locality(name, node=None):
+	"""Creates a new locality Area chosen on the Complaint form, placed under the node's team area
+	when the node has one (so it gets that Area Manager). NOC users may not create Areas
+	themselves, so anyone who can create complaints may add a locality this way (code "NOC-<NAME>"
+	as in the NOC import). An Area that already exists is returned as it is."""
+	frappe.has_permission("Complaint Information", "create", throw=True)
+	name = re.sub(r"\s+", " ", (name or "")).strip().title()
+	if not re.search(r"[A-Za-z]", name):
+		frappe.throw(_("Please give the locality's name."))
+	existing = frappe.db.get_value("Area", {"area_name": name}, "name")
+	if existing:
+		return existing
+	team_area = frappe.db.get_value("GIS Node", (node or "").strip().upper(), "team_area") if node else None
+	doc = frappe.get_doc({
+		"doctype": "Area", "area_name": name, "status": "Active", "team_area": team_area,
+		"area_code": "NOC-" + re.sub(r"[^A-Z0-9]+", "-", name.upper()).strip("-"),
+	})
+	doc.insert(ignore_permissions=True)
+	# 2026-12-14: remind NOC (floating bar on the complaint) to fill the new Area's details
+	frappe.get_doc({
+		"doctype": "Master Data Reminder", "reference_doctype": "Area", "reference_name": doc.name,
+		"created_from_doctype": "Complaint Information",
+	}).insert(ignore_permissions=True)
+	return doc.name
+
+
+# Date: 2026-12-12
+def metres_to_ring(lat, lon, ring):
+	"""Shortest distance (metres) from a point to a boundary's edges. Flat approximation, fine at
+	city size (same formula as patches/gis_node_team_area_fill.py)."""
+	kx, ky = 111320 * math.cos(math.radians(lat)), 110570
+	best = None
+	for (alat, alon), (blat, blon) in zip(ring, ring[1:] + ring[:1]):
+		ax, ay = (alon - lon) * kx, (alat - lat) * ky
+		bx, by = (blon - lon) * kx, (blat - lat) * ky
+		dx, dy = bx - ax, by - ay
+		t = 0 if not (dx or dy) else max(0, min(1, -(ax * dx + ay * dy) / (dx * dx + dy * dy)))
+		d = math.hypot(ax + t * dx, ay + t * dy)
+		best = d if best is None else min(best, d)
+	return best
+
+
+# Date: 2026-12-12
+def other_team_area_near(lat, lon, own, max_m):
+	"""(team area, metres) of the nearest team area other than `own` whose boundary is within
+	max_m of the point (0 when the point lies inside it), else (None, None). Used to find a complaint
+	that lies between two team areas (user: "both area managers should be notified")."""
+	if not lat or not lon:
+		return None, None
+	best = (None, None)
+	for name, ring in team_area_boundaries():
+		if name == own or len(ring) < 3:
+			continue
+		d = 0 if point_in_ring(lat, lon, ring) else metres_to_ring(lat, lon, ring)
+		if d is not None and d <= max_m and (best[1] is None or d < best[1]):
+			best = (name, round(d))
+	return best
 
 
 # Date: 2026-11-27

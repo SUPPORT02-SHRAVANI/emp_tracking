@@ -1,3 +1,4 @@
+
 # Copyright (c) 2026, milind and contributors
 # For license information, please see license.txt
 
@@ -24,6 +25,10 @@
 #               (user: "keep hover and side panel separate"); all_hover_rows / set_hover_rows.
 #   2026-12-11  Office Attendance tab: missing punch reminders ("Remind to check in at", "Remind to
 #               check out after (hours)"), sent by emp_tracking.punch_reminders every 15 minutes.
+#   2026-12-12  "Between two areas" distance (second_area_distance_m): a complaint this close to another
+#               team area's boundary notifies both Area Managers.
+#   2026-12-16  "Complaint edit approver" (complaint_edit_approver, a User): the NOC head who allows NOC
+#               executives to edit locked complaints (complaint_edit_request.py).
 # ---------------------------------------------------------------------------------------------
 
 import frappe
@@ -47,6 +52,8 @@ DEFAULTS = {
 	"noc_map_limit": 5000,
 	"noc_route_limit": 400,
 	"unique_cut_days": 3,
+	"second_area_distance_m": 500,  # 2026-12-12: complaint between two team areas
+	"complaint_edit_approver": None,  # 2026-12-16: allows NOC executives' edits of locked complaints
 }
 ZERO_ALLOWED = {"office_grace_minutes"}  # 0 = no grace; for the rest 0 = empty = default
 HOUR_FIELDS = {"day_start_hour", "night_start_hour"}  # saved as "8:00 AM" (IST), read as hour 0-23

@@ -9,7 +9,7 @@ frappe.query_reports["Field Staff Location Hours"] = {
 		{ fieldname: "from_date", label: __("From"), fieldtype: "Date", default: frappe.datetime.month_start(), reqd: 1 },
 		{ fieldname: "to_date", label: __("To"), fieldtype: "Date", default: frappe.datetime.get_today(), reqd: 1 },
 		{ fieldname: "team", label: __("Team"), fieldtype: "Link", options: "Maintenance Team" },
-		{ fieldname: "role", label: __("Role"), fieldtype: "Select", options: "\nSplicer\nRider\nTeam Leader\nHelper" },
+		{ fieldname: "role", label: __("Role"), fieldtype: "Select", options: "\nSplicer\nAssistant Splicer\nTeam Leader\nHelper" },   // 2026-12-12: Rider renamed
 		{ fieldname: "employee", label: __("Employee"), fieldtype: "Link", options: "Employee" },
 	],
 	formatter(value, row, column, data, default_formatter) {

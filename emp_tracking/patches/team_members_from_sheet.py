@@ -45,7 +45,8 @@ def execute():
 					missing.append(f"{team_name} {role} {person}")
 					continue
 				if emp not in have:
-					doc.append("members", {"employee": emp, "role": role, "active": 1})
+					# 2026-12-12: the "Rider" role is called Assistant Splicer now (patch rider_to_assistant_splicer)
+					doc.append("members", {"employee": emp, "role": "Assistant Splicer" if role == "Rider" else role, "active": 1})
 					have.add(emp)
 		doc.save(ignore_permissions=True)
 	frappe.db.commit()

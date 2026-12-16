@@ -15,6 +15,14 @@ How it works
 		- Hours Worked (custom_hours_worked): first IN to last OUT, e.g. "8h 30m", the same way the
 		  attendance Shift Types count hours (First Check-in and Last Check-out);
 		- Day Entry (custom_day_entry): 1 on that row, 0 on the day's other punches.
+	2026-12-14: and three more, from the phone's Location Pings of that day (location_split):
+		- Office Hours / Home Hours / Field Hours (custom_office_hours, custom_home_hours,
+		  custom_field_hours): time within an office's radius (Shift Location), the home radius
+		  (Employee Home Location) and at sites of complaints the employee was sent on, the same
+		  rules as the Field Staff Location Hours report and the NOC Employee sheet
+		  (noc_dashboard.add_location_hours). Empty when the phone sent no location that day.
+		  Pings keep coming all day, so refresh_location_hours() (hourly, hooks.py) recomputes
+		  today's and yesterday's day entries; a punch saved also recomputes its day.
 	The Employee Checkin list (public/js/employee_checkin_list.js) shows only day entries by
 	default, so each day is one row with Time (in), Check Out and Hours Worked. "Show All Punches"
 	brings back every punch.
@@ -31,6 +39,8 @@ Upgrade safety: Custom Fields (custom_ prefix) through create_custom_fields; no 
 
 Change log
 	2026-12-11  Created.
+	2026-12-14  Office / Home / Field Hours on the day entry (user: "employee checkin mein office hours,
+	            home hours and field hours bhi dal do"): location_split(), refresh_location_hours().
 """
 
 import frappe
@@ -46,12 +56,24 @@ FIELDS = {
 		{"fieldname": "custom_hours_worked", "label": "Hours Worked", "fieldtype": "Data", "read_only": 1,
 			"in_list_view": 1, "insert_after": "custom_check_out", "no_copy": 1,
 			"description": "First check-in to last check-out of the day."},
+		# 2026-12-14: where the day's hours were spent, from the phone's location pings (location_split)
+		{"fieldname": "custom_office_hours", "label": "Office Hours", "fieldtype": "Data", "read_only": 1,
+			"in_list_view": 1, "insert_after": "custom_hours_worked", "no_copy": 1,
+			"description": "Time within an office's radius that day, from the app's location."},
+		{"fieldname": "custom_home_hours", "label": "Home Hours", "fieldtype": "Data", "read_only": 1,
+			"in_list_view": 1, "insert_after": "custom_office_hours", "no_copy": 1,
+			"description": "Time within the employee's home radius that day, from the app's location."},
+		{"fieldname": "custom_field_hours", "label": "Field Hours", "fieldtype": "Data", "read_only": 1,
+			"in_list_view": 1, "insert_after": "custom_home_hours", "no_copy": 1,
+			"description": "Time at sites of complaints the employee was sent on that day, from the app's location."},
 		{"fieldname": "custom_day_entry", "label": "Day Entry (In + Out)", "fieldtype": "Check", "read_only": 1,
-			"insert_after": "custom_hours_worked", "no_copy": 1,
+			"insert_after": "custom_field_hours", "no_copy": 1,
 			"description": "Ticked on the one row that shows the whole day; the list shows only these rows."},
 	]
 }
 TRACKED = ("custom_check_out", "custom_hours_worked", "custom_day_entry")
+# 2026-12-14: location hours on the day entry -> the location type they come from (noc_dashboard.LOCATION_TYPES)
+LOCATION_FIELDS = {"custom_office_hours": "office", "custom_home_hours": "home", "custom_field_hours": "field"}
 
 
 def hm(seconds):
@@ -83,6 +105,54 @@ def refresh_day(employee, day):
 			"custom_hours_worked": c.custom_hours_worked or None}
 		if want != have:
 			frappe.db.set_value(DT, c.name, want, update_modified=False)
+	# 2026-12-14: office / home / field hours on the day entry; cleared from the day's other punches
+	set_location_hours(entry.name, employee, day)
+	others = [c.name for c in logs if c.name != entry.name]
+	if others and frappe.get_meta(DT).has_field("custom_office_hours"):
+		frappe.db.sql(f"""update `tab{DT}` set custom_office_hours=null, custom_home_hours=null, custom_field_hours=null
+			where name in %s and (custom_office_hours is not null or custom_home_hours is not null
+			or custom_field_hours is not null)""", [others])
+
+
+# Date: 2026-12-14
+def location_split(employee, day):
+	"""{"custom_office_hours": "2h 10m", ...} for one employee-day from the Location Pings, or all None
+	when the phone sent no location that day (an empty cell, not a misleading "0h 00m")."""
+	from emp_tracking.emp_tracking.page.noc_dashboard.noc_dashboard import add_location_hours, new_day
+
+	day = getdate(day)
+	days = {day: new_day()}
+	add_location_hours(days, employee, day, day)
+	seconds = days[day]
+	if not any(seconds[t] for t in ("field", "home", "office", "other")):
+		return dict.fromkeys(LOCATION_FIELDS)
+	return {f: hm(seconds[t]) for f, t in LOCATION_FIELDS.items()}
+
+
+# Date: 2026-12-14
+def set_location_hours(name, employee, day):
+	"""Write location_split() on one day entry, only when a value changed (no versions, no hooks)."""
+	if not frappe.get_meta(DT).has_field("custom_office_hours"):
+		return  # fields not created yet (code deployed before migrate)
+	want = location_split(employee, day)
+	have = frappe.db.get_value(DT, name, list(LOCATION_FIELDS), as_dict=True) or {}
+	if any((have.get(f) or None) != want[f] for f in LOCATION_FIELDS):
+		frappe.db.set_value(DT, name, want, update_modified=False)
+
+
+# Date: 2026-12-14
+def refresh_location_hours():
+	"""Hourly (hooks.py): pings keep arriving while people work, so today's and yesterday's day entries
+	get their office / home / field hours again. One failing employee-day does not stop the rest."""
+	today = getdate()
+	since = frappe.utils.add_days(today, -1)
+	for c in frappe.get_all(DT, filters={"custom_day_entry": 1, "time": [">=", f"{since} 00:00:00"]},
+			fields=["name", "employee", "time"], limit_page_length=0):
+		try:
+			set_location_hours(c.name, c.employee, c.time)
+		except Exception:
+			frappe.log_error(title="Employee Checkin location hours", message=frappe.get_traceback())
+	frappe.db.commit()
 
 
 # Date: 2026-12-11
@@ -108,3 +178,14 @@ def after_migrate():
 			has_entry.add(key)
 	for employee, day in sorted(days - has_entry, key=lambda k: (str(k[1]), k[0] or "")):
 		refresh_day(employee, day)
+	# 2026-12-14: office / home / field hours for day entries of the last BACKFILL_DAYS days that have
+	# none yet (later ones get them as they are punched; older pings are of little use on the list)
+	since = frappe.utils.add_days(getdate(), -BACKFILL_DAYS)
+	for c in frappe.get_all(DT, filters={"custom_day_entry": 1, "time": [">=", f"{since} 00:00:00"],
+			"custom_office_hours": ["is", "not set"], "custom_home_hours": ["is", "not set"],
+			"custom_field_hours": ["is", "not set"]}, fields=["name", "employee", "time"], limit_page_length=0):
+		set_location_hours(c.name, c.employee, c.time)
+
+
+# 2026-12-14: how far back after_migrate fills office / home / field hours
+BACKFILL_DAYS = 60

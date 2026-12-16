@@ -249,7 +249,7 @@ class TeamMap {
 				<div class="sub">${__("Area Manager")}: ${esc(t.manager || "-")}${t.manager_no ? " · " + esc(t.manager_no) : ""}</div>
 				<div class="nums">
 					<div><b>${t.splicers}</b>${__("Splicers")}</div>
-					<div><b>${t.riders}</b>${__("Riders")}</div>
+					<div><b>${t.riders}</b>${__("Asst. Splicers")}</div>
 					<div><b>${t.places}</b>${__("Areas")}</div>
 					<div><b>${t.links}</b>${__("Links")}</div>
 					<div class="${t.links_other_area ? "warn" : ""}"><b>${t.links_other_area}</b>${__("Links of other area")}</div>

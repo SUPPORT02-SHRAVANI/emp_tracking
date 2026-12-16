@@ -17,6 +17,8 @@
   "team_area",
   "field_manager",
   "field_manager_no",
+  "operations_manager",
+  "operations_manager_name",
   "sb_boundary",
   "boundary",
   "parent_area",
@@ -106,6 +108,23 @@
    "depends_on": "is_team_area"
   },
   {
+   "fieldname": "operations_manager",
+   "fieldtype": "Link",
+   "options": "Employee",
+   "label": "Operations Manager",
+   "description": "The manager over this area's Area Manager (e.g. Amol Jagdale / Shyam Morale). They see this area in Operations Overview.",
+   "depends_on": "is_team_area",
+   "search_index": 1
+  },
+  {
+   "fieldname": "operations_manager_name",
+   "fieldtype": "Data",
+   "label": "Operations Manager Name",
+   "fetch_from": "operations_manager.employee_name",
+   "read_only": 1,
+   "depends_on": "operations_manager"
+  },
+  {
    "collapsible": 1,
    "depends_on": "is_team_area",
    "fieldname": "sb_boundary",
@@ -164,7 +183,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-02 12:00:00.000000",
+ "modified": "2026-12-16 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Emp Tracking",
  "name": "Area",

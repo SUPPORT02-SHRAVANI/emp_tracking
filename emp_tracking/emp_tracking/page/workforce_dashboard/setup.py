@@ -133,8 +133,15 @@ Change log:
 	            from the RKBG Settings page (user: "move ftth settings into OH project and name as OH settings").
 	2026-12-10  OverHead Project > FTTH: "Sites Dashboard" and "Billing Dashboard" pages (ftth/dashboards.py).
 	2026-12-11  Emp Tracking > "Attendance" section with the "Employee Roster" page (weekly offs calendar).
+	2026-12-11  HRMS's "HR Setup" home page gets an "Employee" shortcut tile (Active count), re-added
+	            after every migrate (add_hr_setup_employee_shortcut).
+	2026-12-14  OverHead Project > FTTH: "FTTH Dashboard" (FTTH Tracker workspace) off the menu (user:
+	            "remove ftth dashboard"); the workspace and its cards / charts are kept.
+	2026-12-16  Master Data (OverHead and NOC sidebars): "RFO Types" (the new RFO Type master).
+	2026-12-16  NOC > Complaints: "Operations Overview" page (Operations Managers' areas: complaints, SLA, crews).
 """
 
+import json
 import os
 
 import frappe
@@ -361,6 +368,47 @@ def after_migrate():
 		keep_only_desk_icons()
 	except Exception:
 		frappe.log_error(title="emp_tracking: hiding desk tiles after migrate failed")
+	# 2026-12-11: "Employee" tile on HRMS's HR Setup home page (HRMS rewrites the page on migrate).
+	try:
+		add_hr_setup_employee_shortcut()
+	except Exception:
+		frappe.log_error(title="emp_tracking: adding the Employee tile to HR Setup failed")
+
+
+# Date: 2026-12-11
+# User's request: "in HR Setup add Employee list". HRMS's "HR Setup" workspace page shows only a
+# chart and number cards (Employee is in its sidebar only), so an "Employee" shortcut tile with the
+# Active count is put at the top of the page; it opens the Employee list.
+# HR Setup is a standard HRMS workspace: HRMS re-imports it on migrate (so this runs after every
+# migrate), and Workspace.save() would export it into the hrms app in developer mode, so the
+# shortcut row and the page layout are written straight to the database. Idempotent.
+HR_SETUP_WORKSPACE = "HR Setup"
+
+
+def add_hr_setup_employee_shortcut():
+	if not frappe.db.exists("Workspace", HR_SETUP_WORKSPACE):
+		return
+	ws = frappe.get_doc("Workspace", HR_SETUP_WORKSPACE)
+	if not any(s.link_to == "Employee" for s in ws.shortcuts):
+		row = ws.append("shortcuts", {
+			"type": "DocType",
+			"link_to": "Employee",
+			"label": "Employee",
+			"doc_view": "List",
+			"color": "Green",
+			"stats_filter": json.dumps([["Employee", "status", "=", "Active", False]]),
+			"format": "{} Active",
+		})
+		row.db_insert()
+	content = json.loads(ws.content or "[]")
+	if not any(b.get("type") == "shortcut" and (b.get("data") or {}).get("shortcut_name") == "Employee" for b in content):
+		content = [
+			{"id": "empTrkHrHead", "type": "header",
+				"data": {"text": '<span class="h4"><b>Employees</b></span>', "col": 12}},
+			{"id": "empTrkHrEmp", "type": "shortcut", "data": {"shortcut_name": "Employee", "col": 3}},
+		] + content
+		frappe.db.set_value("Workspace", HR_SETUP_WORKSPACE, "content", json.dumps(content), update_modified=False)
+	frappe.cache.delete_key("bootinfo")
 
 
 # Date: 2026-11-23
@@ -721,6 +769,8 @@ def oh_menu():
 		doctype("Network Links", "Network Link"),  # LINKIDs (Complaint LINKID)
 		doctype("RKBG Teams", "Maintenance Team"),
 		doctype("Vendors", "Maintenance Vendor"),
+		# 2026-12-16: RFO Type master (user: "make a master so they can add more of them")
+		doctype("RFO Types", "RFO Type"),
 		# 2026-11-30: "Field Staff" taken off the menu (user: not needed in the sidebar); the doctype
 		# stays (Area / GIS Node managers link to it) and opens from the search bar.
 	]
@@ -729,7 +779,8 @@ def oh_menu():
 			# 2026-10-31: "Projects" (New Project) section removed: New Project was merged into
 			#             FTTH Work Order, listed here as "Work Orders".
 			"FTTH": [
-				workspace("FTTH Dashboard", "FTTH Tracker"),  # FTTH number cards and charts
+				# 2026-12-14: "FTTH Dashboard" (FTTH Tracker workspace: number cards and charts) taken
+				#             off the menu (user: "remove ftth dashboard"); the workspace itself is kept.
 				# 2026-12-10: sites (new / pending ...) and billing dashboards (ftth/dashboards.py)
 				page("Sites Dashboard", "oh-sites-dashboard"),
 				page("Billing Dashboard", "oh-billing-dashboard"),
@@ -776,6 +827,8 @@ def oh_menu():
 		NOC_TILE: {
 			"Complaints": [
 				page("NOC Dashboard", "noc-dashboard"),
+				# 2026-12-16: Operations Managers' (Amol / Shyam) view of their areas
+				page("Operations Overview", "operations-overview"),
 				doctype("Complaints", "Complaint Information"),
 			],
 			# 2026-11-26: the NOC workbook's tabs as reports (emp_tracking/noc_reports.py)

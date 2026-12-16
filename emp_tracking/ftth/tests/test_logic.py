@@ -227,6 +227,14 @@ class TestMonthlySheetRules(unittest.TestCase):
 		self.assertEqual(b_end_from_odf("The Crest ODF"), "The Crest")
 		self.assertEqual(b_end_from_odf("S9I"), "S9I")  # only a code: kept
 		self.assertEqual(b_end_from_odf(""), "")
+		# 2026-12-14: "Plan building" is not part of the name, however it is typed
+		self.assertEqual(b_end_from_odf("Plan builiding Vitthal Seva Sadan"), "Vitthal Seva Sadan")
+		self.assertEqual(b_end_from_odf("PLAN BUILDING KUMAR PARK ODF"), "Kumar Park")
+		self.assertEqual(b_end_from_odf("Planned bulding - Shree Heights"), "Shree Heights")
+		self.assertEqual(b_end_from_odf("Plan Bldg Ganesh Apt"), "Ganesh Apt")
+		self.assertEqual(b_end_from_odf("Sai Building"), "Sai Building")  # a real name keeps "Building"
+		self.assertEqual(b_end_building("Plan builiding Vitthal Seva Sadan"), "Vitthal Seva Sadan")
+		self.assertEqual(b_end_building("Vitthal Seva Sadan-Plan ODF"), "Vitthal Seva Sadan")
 
 	# Date: 2026-12-04
 	def test_a_end_permission_holds_stage(self):

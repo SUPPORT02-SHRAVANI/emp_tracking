@@ -24,6 +24,12 @@
 # Change log
 #   2026-11-30  File created.
 #   2026-12-10  send_expo(label=...) so app_push.py's errors are not titled "Complaint push".
+#   2026-12-12  Role names: Splicer, Assistant Splicer (was Rider), 2nd Splicer, 2nd Assistant Splicer.
+#   2026-12-12  Area Managers: at "Assigned to Area Manager" the manager of the team area and of the
+#               2nd Team Area (complaint between two areas) get a phone push and a desk bell
+#               (notify_area_managers / send_area_manager_alert). on_update calls both notifications.
+#   2026-12-15  The field team's push plays the app's complaint alert tone: Android channel
+#               "complaints" + sound "complaint_alert.wav" (user's request: notification with sound).
 # ---------------------------------------------------------------------------------------------
 
 import frappe
@@ -32,23 +38,143 @@ from frappe import _
 
 EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send"
 
+# Date: 2026-12-15
+# Created by the app (utils/pushNotifications.js, from app version 1.1.0). On Android the channel
+# decides the sound; "sound" names the same bundled file for iOS. An older app without this channel
+# still shows the push on its fallback channel with the phone's normal sound.
+COMPLAINT_CHANNEL_ID = "complaints"
+COMPLAINT_SOUND = "complaint_alert.wav"
+
 # Same step as AWAITING_ACCEPTANCE in complaint_information.py: the field team must accept it.
 NOTIFY_STATE = "Assigned to Maintenance Team"
 
 # The person fields of a complaint and the role each one names.
+# 2026-12-12: Splicer first; "Rider" is called Assistant Splicer now (user)
 PEOPLE_FIELDS = {
-	"rider": "Rider",
 	"splicer": "Splicer",
-	"second_rider": "2nd Rider",
+	"rider": "Assistant Splicer",
 	"second_splicer": "2nd Splicer",
+	"second_rider": "2nd Assistant Splicer",
 }
 
 TOKEN_FIELD = "custom_expo_push_token"
 
 
-# Date: 2026-11-30
+# Date: 2026-11-30 (2026-12-12: also the Area Managers, notify_area_managers)
 def on_update(doc, method=None):
-	"""Complaint saved: queue a phone notification for each newly assigned Rider / Splicer."""
+	"""Complaint saved: tell the Area Manager(s) and the newly assigned field team."""
+	notify_area_managers(doc)
+	notify_field_team(doc)
+
+
+# Date: 2026-12-12
+# The complaint waits for its Area Manager to assign a team (OHP Maintenance Workflow).
+AREA_MANAGER_STATE = "Assigned to Area Manager"
+
+
+def notify_area_managers(doc):
+	"""Complaint reached "Assigned to Area Manager": the manager of its team area and, when it lies
+	between two areas, the manager of its 2nd Team Area are told (user: "if complaint lies between
+	two areas then both area managers should be notified"). A 2nd Team Area added later at this step
+	tells only that new manager. Each gets a phone push (their Employee's app, and their login's)
+	and a desk bell notification on their login, if they have one."""
+	if doc.workflow_state != AREA_MANAGER_STATE:
+		return
+	before = doc.get_doc_before_save()
+	reached_step = not before or before.workflow_state != doc.workflow_state
+	areas = []
+	if reached_step:
+		areas = [a for a in (doc.team_area, doc.second_team_area) if a]
+	elif doc.second_team_area and before.second_team_area != doc.second_team_area:
+		areas = [doc.second_team_area]
+	if not areas:
+		return
+	frappe.enqueue(
+		"emp_tracking.complaint_push.send_area_manager_alert",
+		queue="short",
+		enqueue_after_commit=True,
+		complaint=doc.name,
+		areas=list(dict.fromkeys(areas)),
+	)
+
+
+# Date: 2026-12-12
+def send_area_manager_alert(complaint, areas):
+	"""Background job: push + bell to the Area Managers of `areas`; the outcome goes in a comment."""
+	from emp_tracking.app_push import user_tokens
+	from emp_tracking.emp_tracking.doctype.area.area import area_managers
+
+	doc = frappe.get_doc("Complaint Information", complaint)
+	if doc.workflow_state != AREA_MANAGER_STATE:
+		return  # a team was assigned before the job ran: nothing to ask for any more
+	both = bool(doc.second_team_area)
+	messages, told, no_way, users = [], [], [], set()
+	for area in areas:
+		staff, user = area_managers(area)
+		if not staff and not user:
+			no_way.append(_("{0} (no Area Manager set)").format(area))
+			continue
+		employee = frappe.db.get_value("Field Staff", staff, "employee") if staff else None
+		tokens = list(employee_tokens([employee]).values()) if employee else []
+		tokens += [t for t in user_tokens([user]).values() if t not in tokens] if user else []
+		for token in tokens:
+			messages.append(build_area_manager_message(doc, token, area, both))
+		if user:
+			users.add(user)
+		who = f"{staff or user} ({area})"
+		(told if tokens or user else no_way).append(who)
+
+	failed = send_expo(messages) if messages else []
+	if users:
+		from frappe.desk.doctype.notification_log.notification_log import enqueue_create_notification
+
+		subject = _("Complaint {0} needs a team").format(doc.name)
+		if both:
+			subject = _("Complaint {0} lies between {1} and {2}: please assign a team").format(
+				doc.name, doc.team_area, doc.second_team_area)
+		enqueue_create_notification(list(users), {
+			"type": "Alert", "document_type": doc.doctype, "document_name": doc.name,
+			"subject": subject, "from_user": "Administrator",
+		})
+
+	parts = []
+	if told:
+		parts.append(_("Area Manager notified: {0}").format(", ".join(told)))
+	if no_way:
+		parts.append(_("Area Manager not reachable (no phone app or login): {0}").format(", ".join(no_way)))
+	if failed:
+		parts.append(_("{0} notification(s) failed, see Error Log").format(len(failed)))
+	if parts:
+		doc.add_comment("Info", "; ".join(parts))
+
+
+# Date: 2026-12-12
+def build_area_manager_message(doc, token, area, both):
+	"""Push to an Area Manager: which complaint, where, and that it waits for a team."""
+	place = doc.society_name if doc.complaint_type == "FTTH" else doc.section
+	place = place or doc.location or doc.area
+	title = _("Assign a team: {0}").format(" · ".join(filter(None, [doc.operatorcustomer, doc.complaint_type])) or doc.name)
+	lines = [
+		place,
+		_("Between {0} and {1}").format(doc.team_area, doc.second_team_area) if both else area,
+		doc.incident_number,   # already "INC000…"
+		_("Node {0}").format(doc.node_id) if doc.node_id else None,
+	]
+	return {
+		"to": token,
+		"title": title,
+		"body": "\n".join(str(line) for line in lines if line),
+		"sound": "default",
+		"priority": "high",
+		"channelId": "default",
+		# not "field_job": the manager is not asked to accept it as a field worker
+		"data": {"type": "complaint", "complaint": doc.name},
+	}
+
+
+# Date: 2026-11-30
+def notify_field_team(doc):
+	"""Queue a phone notification for each newly assigned Splicer / Assistant Splicer."""
 	if doc.workflow_state != NOTIFY_STATE or doc.mapped_vendor:
 		return
 	before = doc.get_doc_before_save()
@@ -122,10 +248,11 @@ def build_message(doc, token, role):
 		"to": token,
 		"title": title,
 		"body": "\n".join(str(line) for line in lines if line),
-		"sound": "default",
+		# 2026-12-15: the complaint alert tone (was "default" / channel "default").
+		"sound": COMPLAINT_SOUND,
 		"priority": "high",
 		# The app creates this Android channel (utils/pushNotifications.js).
-		"channelId": "default",
+		"channelId": COMPLAINT_CHANNEL_ID,
 		# The app opens this complaint when the notification is tapped.
 		"data": {"type": "field_job", "complaint": doc.name},
 	}
@@ -182,8 +309,9 @@ def send_test_push(employee):
 		frappe.throw(_("{0} has no phone app registered yet (open the app once and allow notifications)").format(employee))
 	response = requests.post(
 		EXPO_PUSH_URL,
+		# 2026-12-15: same channel and tone as a real complaint, so the test is heard as the team will.
 		json=[{"to": token, "title": _("Test notification"), "body": _("Complaint notifications are working."),
-			"sound": "default", "priority": "high", "channelId": "default"}],
+			"sound": COMPLAINT_SOUND, "priority": "high", "channelId": COMPLAINT_CHANNEL_ID}],
 		timeout=20,
 	)
 	return response.json()

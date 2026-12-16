@@ -146,7 +146,6 @@
   "cb_kmz",
   "kmz_route",
   "kmz_route_length",
-  "draw_kmz_route",
   "route_via",
   "sb_rfs",
   "work_completed_date",
@@ -1056,13 +1055,6 @@
    "read_only": 1
   },
   {
-   "depends_on": "eval:!doc.__islocal",
-   "description": "Opens a map with the A end and B end already pinned. Click to add checkpoints between them, then save it as this work order's KMZ Route.",
-   "fieldname": "draw_kmz_route",
-   "fieldtype": "Button",
-   "label": "Draw Route on Map"
-  },
-  {
    "description": "The KMZ points (trees, enclosers, poles ...) the drawn route goes through, filled when the route is saved on the map.",
    "fieldname": "route_via",
    "fieldtype": "Small Text",
@@ -1383,7 +1375,7 @@
    "link_fieldname": "work_order"
   }
  ],
- "modified": "2026-12-10 13:03:45.083605",
+ "modified": "2026-12-15 15:00:00.000000",
  "modified_by": "Administrator",
  "module": "FTTH",
  "name": "FTTH Work Order",

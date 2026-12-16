@@ -5,6 +5,7 @@
 // reload when the background job finishes.
 // Change log
 //   2026-10-26  Created.
+//   2026-12-15  Button drops btn-default, so its white label no longer vanishes on hover.
 
 frappe.ui.form.on("KMZ Upload", {
 	// Date: 2026-10-26
@@ -12,7 +13,7 @@ frappe.ui.form.on("KMZ Upload", {
 		if (!frm.is_new() && frm.doc.kmz_file && !["Queued", "Running"].includes(frm.doc.status)) {
 			frm.add_custom_button(frm.doc.status === "Completed" ? __("Match & Import Again") : __("Match & Import"), () =>
 				frappe.xcall("emp_tracking.emp_tracking.doctype.kmz_upload.kmz_upload.start_import", { name: frm.doc.name })
-					.then(() => frm.reload_doc()), null).addClass("btn-primary");
+					.then(() => frm.reload_doc()), null).removeClass("btn-default").addClass("btn-primary");
 		}
 		if (["Queued", "Running"].includes(frm.doc.status)) {
 			frm.dashboard.set_headline(__("Matching the KMZ to GIS Nodes... this page reloads when it is done."));

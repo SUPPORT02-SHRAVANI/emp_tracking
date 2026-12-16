@@ -55,7 +55,62 @@
 //   2026-11-28  Unique Cut dropdown (setup_unique_cut): pick the cut an operator's new complaint belongs to.
 //   2026-11-30  Typing in Unique Cut searches every existing cut; the cut's other complaints are listed
 //               under the field (show_cut_complaints) with "Open in list".
+//   2026-12-12  Area is the locality at the end of the message's society line ("SIDDHARTH HEIGHTS
+//               WANWADI" -> Wanowarie, fill_locality); an unknown name offers close spellings or a
+//               new Area. The node only sets the team area now. Rider is called Assistant Splicer
+//               and comes after Splicer; the team's "Assistant Splicer" members are its choices.
+//   2026-12-12  2nd Team Area picker lists only the other team areas (complaint between two areas;
+//               the server fills it from the position and notifies both Area Managers).
+//   2026-12-14  A new Area from the dialog shows the floating "fill its details" reminder at once.
+//   2026-12-14  Paste Image: a screenshot copied to the clipboard is pasted straight in (Ctrl+V on
+//               the form, or the "Paste Image" button under the screenshot field), uploaded and read
+//               like an attached one (setup_paste_image; user's request "instead of attach
+//               screenshot give paste image option").
+//   2026-12-15  Attach button removed from the screenshot field: the screenshot comes in only by
+//               paste (Ctrl+V or Paste Image). User's request "remove attach image in new complaint
+//               and just keep paste image".
+//   2026-12-15  Society line cleaned before use (clean_society_line): a glued WhatsApp time and the
+//               city ("... MOSHI Pune110:39 AM") are dropped, so Area = Moshi and the building
+//               (Lovenest Apartment) are filled.
+//   2026-12-15  Assigned Vendor filled from the LINKID only when a LINKID is picked; a vendor cleared
+//               by NOC is no longer put back on save (field's fetch_from removed).
+//   2026-12-15  Later-stage fields locked until their stage (doctype JSON depends_on /
+//               read_only_depends_on): Team / Vendor / Splicers from Assigned to Area Manager, Fibre
+//               Pulling and Restoration & Closure from Accepted, RKBG SR Closed On from Fiber Restored,
+//               Company SR Closed On from Awaiting Operator Confirmation, delay reason once a team is
+//               assigned. User: "we are able to enter info of further stage before hand".
+//   2026-12-16  NOC executives' edit lock (setup_edit_lock): a restored complaint, or one created before
+//               today, is read only for them, with a "Request Edit" button to ask the Complaint edit
+//               approver (Rishi); the approver gets "Edit Requests" to approve / reject. Workflow
+//               action buttons stay. The server check is complaint_edit_request.check_edit_lock.
+//   2026-12-16  History tab (render_history): created, each stage change and edit, who and when, by day
+//               (user: "if today the complaint is pending, then who solved it tomorrow").
+//   2026-12-16  "Next" button at the bottom of every tab (add_next_tab_buttons), user's request.
+//   2026-12-16  RFO Type and Reason for Delay pick from the RFO Type master (enabled ones only).
+//   2026-12-16  SLA times (MTTR, aging, waiting, delay) read HH:MM:SS (user: "SLA format should be
+//               HH:MM:SS"), through the docfield formatter frappe.format uses (ci_hms_formatters).
 // ---------------------------------------------------------------------------------------------
+
+// Date: 2026-12-16
+// The complaint's Duration fields (seconds), shown as HH:MM:SS instead of Frappe's "1d 4h 5m".
+// Hours go past 24 ("27:05:00"), so a long outage is not hidden in days. Also used by the list view
+// (complaint_information_list.js has its own copy, the two files load separately).
+const CI_HMS_FIELDS = ["delay_in_assigning", "evision_mttr", "waiting_for_confirmation", "company_mttr", "aging"];
+function ci_hms(seconds) {
+	const s = Math.round(Number(seconds) || 0);
+	if (s <= 0) return "00:00:00";
+	const pad = (n) => String(n).padStart(2, "0");
+	return `${pad(Math.floor(s / 3600))}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`;
+}
+// frappe.format() uses frappe.meta.get_docfield(doctype, field).formatter when set (checked on
+// Frappe 16.54, formatters.js). Read-only fields are displayed through frappe.format; if a later
+// Frappe stops doing that, the fields fall back to Frappe's own duration text (nothing breaks).
+function ci_hms_formatters() {
+	CI_HMS_FIELDS.forEach((f) => {
+		const df = frappe.meta.get_docfield("Complaint Information", f);
+		if (df) df.formatter = (value) => ci_hms(value);
+	});
+}
 
 // Workflow states after which a complaint no longer counts as open (for the duplicate check).
 const CLOSED_STATES = ["Resolved", "Closed"];
@@ -122,9 +177,9 @@ const ALL_TYPES = ["Backbone", "FTTH", "Small Cell", "ILL", "LMC"];
 
 // What NOC should paste, per operator.
 const PASTE_HINTS = {
-	Airtel: "Paste the Airtel WhatsApp message, or attach a screenshot of it on the right. Everything fills automatically.",
-	Vodafone: "Attach the Vodafone HPSM screenshot on the right: its text is read and fills priority, alarm time, fault and location. Or paste the ticket text here.",
-	Railtel: "Paste the Railtel message, or attach a screenshot of it. The link name/number is used to find the LINKID.",
+	Airtel: "Paste the Airtel WhatsApp message, or paste a screenshot of it (Ctrl+V). Everything fills automatically.",
+	Vodafone: "Paste the Vodafone HPSM screenshot (Ctrl+V): its text is read and fills priority, alarm time, fault and location. Or paste the ticket text here.",
+	Railtel: "Paste the Railtel message, or paste a screenshot of it (Ctrl+V). The link name/number is used to find the LINKID.",
 };
 
 // Complaint types per operator (the server enforces the same rule). Railtel has none,
@@ -149,6 +204,7 @@ frappe.ui.form.on("Complaint Information", {
 	// Date: 2026-09-30
 	// Runs once when the form is built: set which LINKIDs and Sites can be picked.
 	setup(frm) {
+		ci_hms_formatters(); // 2026-12-16: SLA times as HH:MM:SS
 		// With a Node ID, only links on that node can be picked as LINKID.
 		frm.set_query("linkid", () => (frm.doc.node_id ? { filters: { node_id: frm.doc.node_id } } : {}));
 		// 2026-10-07: added with the Site master.
@@ -159,10 +215,18 @@ frappe.ui.form.on("Complaint Information", {
 			const ids = (frm.__team_people || {})[role];
 			return ids && ids.length ? { filters: { name: ["in", ids] } } : {};
 		};
-		frm.set_query("rider", team_query("Rider"));
-		frm.set_query("second_rider", team_query("Rider"));
+		// 2026-12-12: 2nd Team Area (complaint between two areas): another of the team areas Area 1-6
+		frm.set_query("second_team_area", () => ({
+			filters: { is_team_area: 1, name: ["!=", frm.doc.team_area || ""] },
+		}));
+		// 2026-12-12: rider / second_rider are labelled Assistant Splicer (team role of that name)
+		frm.set_query("rider", team_query("Assistant Splicer"));
+		frm.set_query("second_rider", team_query("Assistant Splicer"));
 		frm.set_query("splicer", team_query("Splicer"));
 		frm.set_query("second_splicer", team_query("Splicer"));
+		// 2026-12-16: RFO Type master: only enabled types are offered (RFO Type and Reason for Delay)
+		frm.set_query("rfo_type", () => ({ filters: { enabled: 1 } }));
+		frm.set_query("delay_reason", () => ({ filters: { enabled: 1 } }));
 	},
 
 	// Date: 2026-11-27
@@ -170,6 +234,12 @@ frappe.ui.form.on("Complaint Information", {
 	// splicer is filled in (user's request "assign splicer and rider according to the team").
 	maintenance_team(frm) {
 		load_team_people(frm, true);
+	},
+
+	// Date: 2026-12-12
+	// Area (locality) chosen by hand on a complaint with no node: its team area and manager follow.
+	area(frm) {
+		if (!frm.doc.node_id && frm.doc.area) fill_team_area_manager(frm, null);
 	},
 
 	// Date: 2026-09-30
@@ -184,6 +254,10 @@ frappe.ui.form.on("Complaint Information", {
 		load_team_people(frm, false);   // 2026-11-27: Rider / Splicer choices from the team
 		setup_unique_cut(frm);          // 2026-11-28: Unique Cut dropdown
 		show_cut_complaints(frm);       // 2026-11-30: the other complaints of this cut
+		setup_paste_image(frm);         // 2026-12-14: paste a screenshot instead of attaching it
+		setup_edit_lock(frm);           // 2026-12-16: NOC executives' edit lock / edit requests
+		render_history(frm);            // 2026-12-16: History tab
+		add_next_tab_buttons(frm);      // 2026-12-16: "Next" at the bottom of every tab
 		if (frm.is_new() && frm.doc.message_attachment) {
 			frm.add_custom_button(__("Read Screenshot Again"), () => read_screenshot_text(frm));
 		}
@@ -225,6 +299,8 @@ frappe.ui.form.on("Complaint Information", {
 		// 2026-11-27: the building named in the message, used to pick the node's Site and LINKID
 		frm.__society_hint = p.society_hint || null;
 		if (p.node_id && p.society_hint) match_building(frm, p.node_id, p.society_hint);
+		// 2026-12-12: the society line's last word is the locality (Area), e.g. WANWADI
+		if (p.society_hint) fill_locality(frm, p.society_hint, p.node_id);
 
 		const filled = Object.entries(p).filter(([, v]) => v).map(([k]) => k.replace(/_/g, " "));
 		frappe.show_alert({
@@ -309,12 +385,15 @@ frappe.ui.form.on("Complaint Information", {
 	async linkid(frm) {
 		check_duplicates(frm, false);
 		if (!frm.doc.linkid) return;
-		// Area, location, coordinates, team, vendor and node info arrive through fetch_from.
-		// Here: the editable fields NOC hasn't filled yet, plus the Area Manager.
+		// Area, location, coordinates, team and node info arrive through fetch_from.
+		// Here: the editable fields NOC hasn't filled yet, plus the vendor and the Area Manager.
 		const link = await frappe.db.get_value("Network Link", frm.doc.linkid,
-			["network_type", "section", "society_building", "area", "node_id"]);
+			["network_type", "section", "society_building", "area", "node_id", "mapped_vendor"]);
 		const l = link?.message || {};
 		if (!frm.doc.node_id && l.node_id) await frm.set_value("node_id", l.node_id);
+		// 2026-12-15: the vendor only when a LINKID is picked (no longer fetch_from, which put a
+		// cleared vendor back on every save); the server does the same (fill_from_link)
+		if (!frm.doc.mapped_vendor && l.mapped_vendor) await frm.set_value("mapped_vendor", l.mapped_vendor);
 		const allowed = OPERATOR_TYPES[frm.doc.operatorcustomer];
 		if (!frm.doc.complaint_type && l.network_type && (!allowed || allowed.includes(l.network_type))) {
 			await frm.set_value("complaint_type", l.network_type);
@@ -414,6 +493,100 @@ async function read_screenshot_text(frm) {
 		frappe.msgprint(e.message || String(e));
 	} finally {
 		frappe.dom.unfreeze();
+	}
+}
+
+// Date: 2026-12-14
+// Paste Image: NOC copies the operator's screenshot (WhatsApp / HPSM, Win+Shift+S) and pastes it.
+//   - Ctrl+V anywhere on a new complaint form with an image in the clipboard, or
+//   - the "Paste Image" button under the screenshot field (reads the clipboard; the browser asks once).
+// 2026-12-15: Frappe's own Attach button on the field is hidden; pasting is the only way in.
+// The image is uploaded like an attachment and set on message_attachment, so the existing
+// message_attachment handler reads its text (read_screenshot_text). A text paste is left alone.
+function setup_paste_image(frm) {
+	const field = frm.fields_dict.message_attachment;
+	if (!field) return;
+	// Button under the field: drawn once per field wrapper.
+	const $wrap = $(field.wrapper);
+	// 2026-12-15: paste only, no Attach. Frappe shows / hides its Attach button itself whenever the
+	// value changes (e.g. after the screenshot is removed), so it is hidden by a CSS rule on the
+	// wrapper rather than once with .hide(). The pasted file's link and remove (x) stay.
+	$wrap.addClass("ci-paste-only");
+	if (!document.getElementById("ci-paste-only-style")) {
+		$(`<style id="ci-paste-only-style">.ci-paste-only .btn-attach { display: none !important; }</style>`).appendTo("head");
+	}
+	if (!$wrap.find(".ci-paste-image").length) {
+		$(`<button type="button" class="btn btn-default btn-xs ci-paste-image" style="margin-top:6px">
+				${frappe.utils.icon("clipboard", "xs")} ${__("Paste Image")}</button>`)
+			.appendTo($wrap)
+			.on("click", () => paste_from_clipboard(frm));
+	}
+	$wrap.find(".ci-paste-image").toggle(!!frm.is_new() && !frm.doc.message_attachment);
+
+	// One document-level paste listener; it acts only on a new complaint form that is on screen.
+	if (window.__ci_paste_bound) return;
+	window.__ci_paste_bound = true;
+	document.addEventListener("paste", (e) => {
+		const f = window.cur_frm;
+		if (!f || f.doctype !== "Complaint Information" || !f.is_new()) return;
+		if (frappe.get_route_str().indexOf("complaint-information") === -1 && frappe.get_route()[1] !== "Complaint Information") return;
+		if ($(".modal.show").length) return;  // a dialog (e.g. the upload dialog) handles its own paste
+		const files = [...((e.clipboardData && e.clipboardData.items) || [])]
+			.filter((i) => i.kind === "file" && i.type.startsWith("image/"))
+			.map((i) => i.getAsFile())
+			.filter(Boolean);
+		if (!files.length) return;  // plain text: the message box takes it as before
+		e.preventDefault();
+		upload_pasted_image(f, files[0]);
+	});
+}
+
+// Date: 2026-12-14
+// "Paste Image" button: reads an image from the clipboard (Clipboard API, needs https and the
+// browser's permission); without it, NOC is told to press Ctrl+V instead.
+async function paste_from_clipboard(frm) {
+	try {
+		if (!navigator.clipboard || !navigator.clipboard.read) throw new Error("no clipboard api");
+		for (const item of await navigator.clipboard.read()) {
+			const type = item.types.find((t) => t.startsWith("image/"));
+			if (type) return upload_pasted_image(frm, await item.getType(type));
+		}
+		frappe.msgprint(__("No image in the clipboard. Copy the screenshot first (right-click > Copy image, or Win+Shift+S), then press Paste Image or Ctrl+V."), __("Paste Image"));
+	} catch (e) {
+		frappe.msgprint(__("The browser did not allow reading the clipboard. Click on the form and press Ctrl+V to paste the screenshot."), __("Paste Image"));
+	}
+}
+
+// Date: 2026-12-14
+// Uploads a pasted image (private file, through Frappe's upload_file) and sets it as the screenshot.
+// The new complaint has no name yet: Frappe links Attach-field files to the record when it is saved.
+async function upload_pasted_image(frm, blob) {
+	const ext = ((blob.type || "image/png").split("/")[1] || "png").replace("jpeg", "jpg");
+	const stamp = frappe.datetime.now_datetime().replace(/[^0-9]/g, "");
+	const file = new File([blob], `pasted-screenshot-${stamp}.${ext}`, { type: blob.type || "image/png" });
+	const fd = new FormData();
+	fd.append("file", file, file.name);
+	fd.append("is_private", 1);
+	fd.append("folder", "Home/Attachments");
+	frappe.dom.freeze(__("Uploading the pasted screenshot…"));
+	try {
+		const res = await fetch("/api/method/upload_file", {
+			method: "POST",
+			body: fd,
+			headers: { "X-Frappe-CSRF-Token": frappe.csrf_token, Accept: "application/json" },
+			credentials: "same-origin",
+		});
+		const out = await res.json();
+		if (!res.ok || !out.message || !out.message.file_url) {
+			throw new Error(__("Could not upload the pasted image."));
+		}
+		frappe.dom.unfreeze();
+		// Setting the field runs message_attachment(), which reads the text and fills the form.
+		await frm.set_value("message_attachment", out.message.file_url);
+		$(frm.fields_dict.message_attachment.wrapper).find(".ci-paste-image").hide();
+	} catch (e) {
+		frappe.dom.unfreeze();
+		frappe.msgprint(e.message || String(e));
 	}
 }
 
@@ -594,14 +767,17 @@ async function load_team_people(frm, fill) {
 	if (!frm.doc.maintenance_team) return;
 	const team = await frappe.db.get_doc("Maintenance Team", frm.doc.maintenance_team).catch(() => null);
 	if (!team) return;
-	const people = { Rider: [], Splicer: [] };
+	// 2026-12-12: "Rider" is called Assistant Splicer (a row still saying Rider counts as one)
+	const people = { "Assistant Splicer": [], Splicer: [] };
 	(team.members || []).forEach((m) => {
-		if (m.active && m.employee && people[m.role]) people[m.role].push(m.employee);
+		const role = m.role === "Rider" ? "Assistant Splicer" : m.role;
+		if (m.active && m.employee && people[role]) people[role].push(m.employee);
 	});
 	frm.__team_people = people;
 	if (!fill || frm.doc.mapped_vendor) return;   // a vendor sends its own people
-	if (!frm.doc.rider && people.Rider.length === 1) await frm.set_value("rider", people.Rider[0]);
 	if (!frm.doc.splicer && people.Splicer.length === 1) await frm.set_value("splicer", people.Splicer[0]);
+	const assistants = people["Assistant Splicer"];
+	if (!frm.doc.rider && assistants.length === 1) await frm.set_value("rider", assistants[0]);
 }
 
 // Date: 2026-11-27
@@ -611,16 +787,79 @@ async function fill_team_area_manager(frm, node) {
 	const r = await frappe.xcall("emp_tracking.emp_tracking.doctype.area.area.team_area_of_node",
 		{ node, area: frm.doc.area || null });
 	if (!r || !r.area) return false;
-	// a node's team area replaces the Area; a locality (no node team area) stays as it is
-	const changed = r.from_node && frm.doc.area !== r.area;
-	if (changed) await frm.set_value("area", r.area);
-	if (frm.doc.team_area !== r.area) await frm.set_value("team_area", r.area);
+	// 2026-12-12: the Area stays the locality (from the message); only the team area follows the node
+	const changed = frm.doc.team_area !== r.area;
+	if (changed) await frm.set_value("team_area", r.area);
 	// 2026-11-28: no team and no vendor yet -> the EVisions team of that area (its riders /
 	// splicers then become the choices); a team or vendor already chosen is kept
 	if (r.team && !frm.doc.maintenance_team && !frm.doc.mapped_vendor) await frm.set_value("maintenance_team", r.team);
 	if (r.staff && (changed || !frm.doc.area_manager_staff)) await frm.set_value("area_manager_staff", r.staff);
 	if (r.user && (changed || !frm.doc.area_manager)) await frm.set_value("area_manager", r.user);
 	return true;
+}
+
+// Date: 2026-12-12
+// Area (locality) from the message's society line, user's request: "area should be picked from the
+// last word, like Wanwadi". The server matches known spellings (WANWADI -> Wanowarie) and locality
+// names. An unknown name is never created silently: NOC picks a close spelling (a typo in the
+// message) or creates the new Area, which goes under the node's team area. An Area already chosen
+// by hand is kept.
+async function fill_locality(frm, society, node) {
+	if (frm.doc.area) return;
+	const r = await frappe.xcall("emp_tracking.emp_tracking.doctype.area.area.locality_from_text", { text: society })
+		.catch(() => null);
+	if (!r) return;   // one word only: the line names no locality
+	if (r.area) {
+		await frm.set_value("area", r.area);
+		frappe.show_alert({ message: __("Area: {0}", [r.area]), indicator: "green" });
+		return;
+	}
+	ask_locality(frm, r.name, r.suggestions || [], node);
+}
+
+// Date: 2026-12-12
+// "Wanwadi" is not an Area: a dialog with the close existing spellings and "Create new Area".
+function ask_locality(frm, name, suggestions, node) {
+	const esc = frappe.utils.escape_html;
+	const d = new frappe.ui.Dialog({
+		title: __("Area \"{0}\" not found", [name]),
+		fields: [
+			{ fieldtype: "HTML", fieldname: "info" },
+			{ fieldtype: "Link", fieldname: "other", options: "Area", label: __("Or pick another Area"),
+				get_query: () => ({ filters: { is_team_area: 0 } }) },
+		],
+		primary_action_label: __("Create new Area \"{0}\"", [name]),
+		primary_action: async () => {
+			const other = d.get_value("other");
+			if (other) {
+				await frm.set_value("area", other);
+				d.hide();
+				return;
+			}
+
+			const created = await frappe.xcall("emp_tracking.emp_tracking.doctype.area.area.create_locality",
+				{ name, node: node || frm.doc.node_id || null });
+			await frm.set_value("area", created);
+			frappe.show_alert({ message: __("New Area created: {0}", [created]), indicator: "green" });
+			d.hide();
+			// 2026-12-14: floating "fill its details" reminder for the new Area (master_reminder.js)
+			if (emp_tracking.master_reminder && emp_tracking.master_reminder.refresh) {
+				emp_tracking.master_reminder.refresh(frm, true);
+			}
+		},
+		secondary_action_label: __("Skip"),
+		secondary_action: () => d.hide(),
+	});
+	const buttons = suggestions.map((s) =>
+		`<button class="btn btn-default btn-sm" style="margin:0 6px 6px 0" data-area="${esc(s)}">${esc(s)}</button>`).join("");
+	d.fields_dict.info.$wrapper.html(suggestions.length
+		? `<p>${__("The message names \"{0}\". Is it a spelling of one of these Areas?", [esc(name)])}</p><div>${buttons}</div>`
+		: `<p>${__("The message names \"{0}\", which is not in the Area list and has no close spelling.", [esc(name)])}</p>`);
+	d.fields_dict.info.$wrapper.find("[data-area]").on("click", async (e) => {
+		await frm.set_value("area", $(e.currentTarget).data("area"));
+		d.hide();
+	});
+	d.show();
 }
 
 // Date: 2026-11-27
@@ -691,6 +930,20 @@ async function suggest_link(frm, hint) {
 	} else if (links.length > 1) {
 		frappe.show_alert({ message: __("Several links match \"{0}\". Please pick the LINKID.", [hint]), indicator: "orange" });
 	}
+}
+
+// Date: 2026-12-15
+// The society line as WhatsApp copies it can end with the city and the message's own time glued on:
+// "LOVENEST APARTMENT MOSHI Pune110:39 AM" -> "LOVENEST APARTMENT MOSHI". Without this the last word
+// (the locality, here MOSHI) is "AM" / "PUNE" and the building match gets extra words.
+function clean_society_line(l) {
+	return l
+		.replace(/\s*\d{1,2}:\d{2}(?::\d{2})?\s*(?:am|pm)?\s*$/i, "")   // WhatsApp time "10:39 AM"
+		// the city is not the locality; digits glued to it ("Pune1") go too, while a building's own
+		// number ("GOLDEN TOWER 2", "WING B2") is kept
+		.replace(/[\s,]+(?:pune|pcmc|pimpri[\s-]*chinchwad)\d*\s*$/i, "")
+		.replace(/[\s,]+$/, "")
+		.trim() || l;
 }
 
 // Date: 2026-09-30
@@ -809,7 +1062,7 @@ emp_tracking.parse_complaint_message = function (text, operator) {
 				// number) is not the society
 				if (!/\s/.test(l) && /\d{5,}/.test(l)) continue;
 				// 2026-11-27: the first line with words is the society, e.g. "VRUNDAVAN SANKUL,SHIVANE"
-				if (!society && /[A-Z]{3,}/i.test(l)) society = l;
+				if (!society && /[A-Z]{3,}/i.test(l)) society = clean_society_line(l);
 			}
 			if (is_pon_tt || node || customers !== null) {
 				out.complaint_type = "FTTH";
@@ -857,4 +1110,178 @@ function parse_date_time(s) {
 	}
 	const pad = (n) => String(n).padStart(2, "0");
 	return `${y}-${pad(month)}-${pad(day)} ${pad(h)}:${mm}:${ss || "00"}`;
+}
+
+// ---- 2026-12-16: NOC executives' edit lock -------------------------------------------------------
+
+const EDIT_REQUEST_API = "emp_tracking.emp_tracking.doctype.complaint_edit_request.complaint_edit_request.";
+// Empty closure fields an executive may still fill on a locked complaint (server: FILL_WHEN_EMPTY)
+const FILL_WHEN_EMPTY = ["rfo", "rfo_type", "closure_remarks", "evision_closed_on", "company_closed_on"];
+
+// Date: 2026-12-16
+// Locked for this NOC executive (restored, or created before today) and no approval: every field
+// read only except empty closure fields; headline + "Request Edit". The approver gets "Edit Requests".
+// The fields' own read_only is remembered and put back once the lock is gone (approval, reload).
+function setup_edit_lock(frm) {
+	const info = (frm.doc.__onload || {}).edit_lock || {};
+	const locked = !frm.is_new() && info.executive && info.locked && !info.approved_till;
+
+	frm.__lock_saved = frm.__lock_saved || {};
+	Object.keys(frm.__lock_saved).forEach((f) => {
+		if (!locked) frm.set_df_property(f, "read_only", frm.__lock_saved[f]);
+	});
+	if (!locked) frm.__lock_saved = {};
+
+	if (locked) {
+		(frm.meta.fields || []).forEach((df) => {
+			if (frappe.model.no_value_type.includes(df.fieldtype) && !frappe.model.table_fields.includes(df.fieldtype)) return;
+			if (FILL_WHEN_EMPTY.includes(df.fieldname) && !frm.doc[df.fieldname]) return;
+			if (!(df.fieldname in frm.__lock_saved)) frm.__lock_saved[df.fieldname] = df.read_only || 0;
+			frm.set_df_property(df.fieldname, "read_only", 1);
+		});
+		const who = info.approver_name ? frappe.utils.escape_html(info.approver_name) : __("the approver");
+		frm.dashboard.set_headline_alert(
+			`<div class="text-muted">🔒 ${__("Locked for editing")}: ${frappe.utils.escape_html(info.locked)}. ` +
+			(info.my_pending
+				? __("Your edit request {0} is waiting for {1}.", [info.my_pending, who])
+				: __("To change it, use Request Edit to ask {0}. Workflow actions still work.", [who])) + "</div>",
+			"orange");
+		if (!info.my_pending) {
+			frm.add_custom_button(__("Request Edit"), () => request_edit_dialog(frm));
+		}
+	} else if (info.executive && info.approved_till) {
+		frm.dashboard.set_headline_alert(
+			`<div>${__("Edit allowed by the approver until {0}.", [frappe.datetime.str_to_user(info.approved_till)])}</div>`, "green");
+	}
+
+	const pending = info.to_decide || [];
+	if (info.is_approver && pending.length) {
+		frm.add_custom_button(__("Edit Requests ({0})", [pending.length]), () => decide_edit_dialog(frm, pending));
+		frm.dashboard.set_headline_alert(
+			`<div>${__("{0} edit request(s) waiting for your decision.", [pending.length])}</div>`, "orange");
+	}
+}
+
+// Date: 2026-12-16
+// "Request Edit": the executive says what must change and why; the approver is notified.
+function request_edit_dialog(frm) {
+	const d = new frappe.ui.Dialog({
+		title: __("Request Edit"),
+		fields: [{ fieldname: "reason", fieldtype: "Small Text", reqd: 1, label: __("What needs to change and why") }],
+		primary_action_label: __("Send Request"),
+		primary_action(values) {
+			frappe.call({
+				method: EDIT_REQUEST_API + "request_complaint_edit",
+				args: { complaint: frm.doc.name, reason: values.reason },
+				freeze: true,
+			}).then((r) => {
+				d.hide();
+				frappe.show_alert({ message: __("Edit request {0} sent", [r.message]), indicator: "green" });
+				frm.reload_doc();
+			});
+		},
+	});
+	d.show();
+}
+
+// Date: 2026-12-16
+// The approver's list of this complaint's pending requests, each with Approve / Reject.
+function decide_edit_dialog(frm, pending) {
+	const esc = frappe.utils.escape_html;
+	const d = new frappe.ui.Dialog({
+		title: __("Edit Requests"),
+		fields: [
+			{ fieldname: "list", fieldtype: "HTML" },
+			{ fieldname: "remarks", fieldtype: "Small Text", label: __("Remarks (optional)") },
+		],
+	});
+	d.fields_dict.list.$wrapper.html(pending.map((p) => `
+		<div class="border rounded p-2 mb-2">
+			<div><b>${esc(p.requested_by_name || "")}</b> · ${esc(frappe.datetime.str_to_user(p.creation))} · ${esc(p.name)}</div>
+			<div class="text-muted small">${__("Locked")}: ${esc(p.lock_reason || "")}</div>
+			<div class="my-1">${esc(p.reason || "")}</div>
+			<button class="btn btn-xs btn-primary" data-req="${esc(p.name)}" data-decision="Approved">${__("Approve (till midnight)")}</button>
+			<button class="btn btn-xs btn-default" data-req="${esc(p.name)}" data-decision="Rejected">${__("Reject")}</button>
+		</div>`).join(""));
+	d.fields_dict.list.$wrapper.on("click", "button[data-req]", (e) => {
+		const b = $(e.currentTarget);
+		frappe.call({
+			method: EDIT_REQUEST_API + "decide_complaint_edit",
+			args: { request: b.attr("data-req"), decision: b.attr("data-decision"), remarks: d.get_value("remarks") },
+			freeze: true,
+		}).then(() => {
+			d.hide();
+			frappe.show_alert({ message: __("Request {0}", [__(b.attr("data-decision"))]), indicator: "green" });
+			frm.reload_doc();
+		});
+	});
+	d.show();
+}
+
+// ---- 2026-12-16: History tab ----------------------------------------------------------------------
+
+// Date: 2026-12-16
+// Who did what and when, grouped by day, so "pending today, solved tomorrow by X" can be read off.
+function render_history(frm) {
+	const field = frm.fields_dict.history_html;
+	if (!field || frm.is_new()) return;
+	const esc = frappe.utils.escape_html;
+	field.$wrapper.html(`<div class="text-muted">${__("Loading history...")}</div>`);
+	frappe.call({ method: EDIT_REQUEST_API + "get_complaint_history", args: { complaint: frm.doc.name } }).then((r) => {
+		const events = r.message || [];
+		if (!events.length) {
+			field.$wrapper.html(`<div class="text-muted">${__("No history yet.")}</div>`);
+			return;
+		}
+		let day = null;
+		const html = events.map((ev) => {
+			const d = ev.on.slice(0, 10);
+			const head = d !== day ? `<h5 class="mt-3 mb-2">${esc(frappe.datetime.str_to_user(d))}</h5>` : "";
+			day = d;
+			const time = esc(frappe.datetime.str_to_user(ev.on).split(" ").slice(1).join(" "));
+			let what = "";
+			if (ev.kind === "created") what = `<b>${__("Registered")}</b>`;
+			else if (ev.kind === "stage") what = `<b>${esc(__(ev.stage_from || ""))} → ${esc(__(ev.stage_to || ""))}</b>`;
+			else if (ev.kind === "request") what = esc(ev.note || "");
+			else what = __("Edited");
+			const changes = (ev.changes || []).map((c) =>
+				`<li><span class="text-muted">${esc(c[0])}:</span> ${esc(c[1] || "")}${c[1] ? " → " : ""}${esc(c[2] || "")}</li>`).join("");
+			return `${head}<div class="d-flex mb-2" style="gap:12px">
+				<div class="text-muted" style="min-width:70px">${time}</div>
+				<div><div>${what} <span class="text-muted">· ${esc(ev.user_name || ev.user || "")}</span></div>
+				${changes ? `<ul class="small mb-0 pl-3">${changes}</ul>` : ""}</div></div>`;
+		}).join("");
+		field.$wrapper.html(`<div class="complaint-history">${html}</div>`);
+	});
+}
+
+// ---- 2026-12-16: "Next" button on every tab -------------------------------------------------------
+
+// Date: 2026-12-16
+// A "Next" button at the bottom of each tab opens the next visible tab (user's request). Uses
+// frm.layout.tabs, Tab.wrapper / is_hidden() / set_active() (checked on Frappe 16.54); guarded so a
+// change there only removes the button and never breaks the form.
+function add_next_tab_buttons(frm) {
+	const tabs = (frm.layout && frm.layout.tabs) || [];
+	if (tabs.length < 2) return;
+	const next_of = (tab) => {
+		const i = tabs.indexOf(tab);
+		return tabs.slice(i + 1).find((t) => !(t.is_hidden && t.is_hidden()) && !t.hidden);
+	};
+	tabs.forEach((tab) => {
+		if (!tab.wrapper || !tab.set_active) return;
+		tab.wrapper.find(".complaint-next-tab").remove();
+		const nxt = next_of(tab);
+		if (!nxt) return;
+		const bar = $(`<div class="complaint-next-tab text-right mt-3 mb-2">
+			<button class="btn btn-sm btn-default">${__("Next")}: ${frappe.utils.escape_html(__(nxt.label || ""))} →</button></div>`);
+		bar.find("button").on("click", () => {
+			const target = next_of(tab); // tabs can show / hide as the complaint moves on
+			if (!target) return;
+			target.set_active();
+			const top = frm.layout.wrapper && frm.layout.wrapper.offset ? (frm.layout.wrapper.offset() || {}).top : 0;
+			$("html, body").animate({ scrollTop: Math.max((top || 0) - 120, 0) }, 200);
+		});
+		tab.wrapper.append(bar);
+	});
 }

@@ -8,18 +8,24 @@
 //   A month calendar: employees down the side, days across the top (employee_roster.get_roster).
 //   Each cell shows the employee's day as HRMS sees it: WO (weekly off), H (company holiday),
 //   L (approved leave), the attendance letter (P / A / HD ...), a lock when a salary slip covers it.
-//   HR (HR Manager / HR User / System Manager):
-//     - click a cell: weekly off on / off (employee_roster.set_off). Holidays, leave and locked
-//       days cannot be clicked; the reason is shown instead;
+//   A mode bar at the top decides what a click on a cell does:
+//     - Info (default, and the only mode for users who cannot edit): a dialog with the day's
+//       weekly off / holiday, shift, leave, attendance, checkins and salary slip (get_day_info);
+//     - Weekly Off: weekly off on / off (set_off). Holidays, leave and locked days are refused with
+//       the reason. Saved in the employee's own Holiday List, which HRMS attendance, leave and
+//       payroll read; a past day made off has its Absent attendance cancelled (weekly_off_roster.py);
+//     - Leave: one-day approved Leave Application of the chosen Leave Type (set_leave); clicking a
+//       leave day cancels a one-day leave (cancel_leave). Both ask first;
+//     - Shift: the chosen Shift Type for that day (set_shift); the cell shows the shift code.
+//   HR (HR Manager / HR User / System Manager) also has:
 //     - click an employee's name: "same day every week" for this month (set_month_weekday);
 //     - "Weekly Off Rotation": the rotation tool (weekly_off_roster.create_weekly_off_roster) for
 //       many employees and weeks, with a preview.
-//   Every change is saved in the employee's own Holiday List, which HRMS attendance, leave and
-//   payroll read; a past day made off has its Absent attendance cancelled (see weekly_off_roster.py).
 //   Colours use Frappe CSS variables, so light and dark themes work.
 //
 // Change log
 //   2026-12-11  Created.
+//   2026-12-11  Mode bar (Info / Weekly Off / Leave / Shift), Info dialog on click, shift codes.
 // ---------------------------------------------------------------------------------------------
 
 frappe.pages["employee-roster"].on_page_load = function (wrapper) {
@@ -35,7 +41,9 @@ class EmployeeRoster {
 		this.page = page;
 		this.month = moment().startOf("month");
 		this.esc = frappe.utils.escape_html;
+		this.mode = "info";
 		this.make_toolbar();
+		this.$modes = $(`<div class="er-modes"></div>`).appendTo(page.main);
 		this.$body = $(`<div class="er-wrap"></div>`).appendTo(page.main);
 		this.add_style();
 		this.load();
@@ -65,6 +73,55 @@ class EmployeeRoster {
 		this.load();
 	}
 
+	// The bar above the calendar: what a click on a cell does. Built once, after the first load
+	// (it needs can_edit); the Leave Type / Shift Type pickers show only in their own mode.
+	make_mode_bar() {
+		if (this.mode_bar_made) return;
+		this.mode_bar_made = true;
+		const modes = [["info", __("Info")]];
+		if (this.data.can_edit) {
+			modes.push(["wo", __("Weekly Off")], ["leave", __("Leave")], ["shift", __("Shift")]);
+		}
+		const $btns = $(`<div class="btn-group er-mode-btns" role="group"></div>`).appendTo(this.$modes);
+		modes.forEach(([key, label]) => {
+			$(`<button type="button" class="btn btn-default btn-sm" data-mode="${key}">${label}</button>`)
+				.appendTo($btns)
+				.on("click", () => this.set_mode(key));
+		});
+		const ctl = (df, cls) => {
+			const $w = $(`<div class="er-mode-field ${cls}"></div>`).appendTo(this.$modes);
+			const c = frappe.ui.form.make_control({ df, parent: $w, render_input: true });
+			c.refresh();
+			return c;
+		};
+		this.c = {
+			leave_type: ctl({ fieldtype: "Link", fieldname: "er_leave_type", options: "Leave Type",
+				placeholder: __("Leave Type") }, "er-for-leave"),
+			half_day: ctl({ fieldtype: "Check", fieldname: "er_half_day", label: __("Half Day") }, "er-for-leave"),
+			shift_type: ctl({ fieldtype: "Link", fieldname: "er_shift_type", options: "Shift Type",
+				placeholder: __("Shift Type") }, "er-for-shift"),
+		};
+		this.$hint = $(`<span class="text-muted small er-mode-hint"></span>`).appendTo(this.$modes);
+		this.set_mode(this.mode, true);
+	}
+
+	set_mode(mode, first) {
+		this.mode = mode;
+		this.$modes.find("button[data-mode]").each((i, b) =>
+			$(b).toggleClass("btn-primary", b.dataset.mode === mode).toggleClass("btn-default", b.dataset.mode !== mode));
+		this.$modes.find(".er-for-leave").toggle(mode === "leave");
+		this.$modes.find(".er-for-shift").toggle(mode === "shift");
+		const hint = {
+			info: __("Click a day to see its details."),
+			wo: __("Click a day to set or remove a weekly off. Click a name for the same day every week."),
+			leave: __("Pick a Leave Type, then click a day to add a one-day approved leave. Click a leave day to cancel it."),
+			shift: __("Pick a Shift Type, then click a day to give that shift for that day."),
+		}[mode];
+		this.$hint.text(hint);
+		// the shift codes are shown in Shift mode only, so redraw the cells
+		if (!first && this.data) this.render(this.data);
+	}
+
 	load() {
 		this.f.month.set_value(this.month.format("MMMM YYYY"));
 		frappe.call({
@@ -91,17 +148,21 @@ class EmployeeRoster {
 				return `<th class="${cls}"><div>${m.date()}</div><div class="er-wd">${m.format("dd")}</div></th>`;
 			})
 			.join("");
+		this.make_mode_bar();
 		const rows = data.employees.map((e) => this.row_html(e)).join("");
-		const note = data.can_edit
-			? __("Click a day to set or remove a weekly off. Click a name for the same day every week.")
-			: __("View only: only HR Manager or HR User can change weekly offs.");
+		const note = data.can_edit ? "" : __("View only: only HR Manager or HR User can make changes.");
+		// in Shift mode the second line of a cell is the shift code: explain the codes
+		const codes = this.mode === "shift"
+			? Object.entries(data.shift_codes || {}).map(([code, st]) =>
+				`<span class="er-chip er-s">${this.esc(code)}</span> ${this.esc(st)}`).join(" ")
+			: `<span class="text-muted">· P / A / HD = ${__("attendance")}</span>`;
 		this.$body.html(`
 			<div class="er-legend">
 				<span class="er-chip er-wo">WO</span> ${__("Weekly off")}
 				<span class="er-chip er-h">H</span> ${__("Holiday")}
 				<span class="er-chip er-l">L</span> ${__("Leave")}
 				<span class="er-chip er-lock">🔒</span> ${__("Salary slip made (locked)")}
-				<span class="text-muted">· P / A / HD = ${__("attendance")}</span>
+				${codes}
 				<span class="text-muted er-note">${this.esc(note)}</span>
 			</div>
 			${data.truncated ? `<div class="text-warning small">${__("Only the first 500 employees are shown; use the filters.")}</div>` : ""}
@@ -134,18 +195,138 @@ class EmployeeRoster {
 		else if (c.wo) { cls.push("er-wo"); main = "WO"; }
 		if (c.lock) cls.push("er-locked");
 		if (d === frappe.datetime.get_today()) cls.push("er-today");
-		const att = c.att && main !== "L" ? `<div class="er-att er-att-${this.esc(c.att)}">${this.esc(c.att)}</div>` : "";
-		const tip = [c.leave ? __("Leave: {0}", [c.leave]) : "", c.lock ? __("Salary slip made") : ""].filter(Boolean).join(" · ");
+		// second line: the shift code in Shift mode, else the attendance letter
+		const att = this.mode === "shift"
+			? (c.s ? `<div class="er-att er-s-code">${this.esc(c.s)}</div>` : "")
+			: c.att && main !== "L" ? `<div class="er-att er-att-${this.esc(c.att)}">${this.esc(c.att)}</div>` : "";
+		const shift_name = c.s && this.data.shift_codes ? this.data.shift_codes[c.s] : "";
+		const tip = [c.leave ? __("Leave: {0}", [c.leave]) : "", shift_name ? __("Shift: {0}", [shift_name]) : "",
+			c.lock ? __("Salary slip made") : ""].filter(Boolean).join(" · ");
 		return `<td class="${cls.join(" ")}" data-employee="${this.esc(emp)}" data-day="${d}" title="${this.esc(tip)}">
 			<div class="er-main">${main}${c.lock ? "🔒" : ""}</div>${att}</td>`;
 	}
 
+	// A click on a cell: what happens depends on the mode chosen in the bar at the top.
 	on_cell($td) {
-		if (!this.data.can_edit) return;
 		const emp = $td.data("employee");
 		const day = $td.data("day");
 		const row = this.data.employees.find((e) => e.employee === emp);
 		const c = (row && row.cells[day]) || {};
+		if (this.mode === "info" || !this.data.can_edit) return this.info_dialog(emp, day);
+		if (this.mode === "leave") return this.on_leave(row, day, c);
+		if (this.mode === "shift") return this.on_shift(row, day, c);
+		this.on_weekly_off(row, day, c);
+	}
+
+	// server answer of a change: redraw the cells it returns and show its message
+	call_change(method, args) {
+		frappe.call({
+			method: ER_API + method,
+			args,
+			freeze: true,
+			callback: (r) => {
+				if (!r.message) return;
+				this.update_cells(args.employee, r.message.cells);
+				if (r.message.message) frappe.show_alert({ message: r.message.message, indicator: "green" });
+			},
+		});
+	}
+
+	// days that cannot change in any mode (the server refuses them too)
+	closed_reason(c) {
+		return c.out ? __("Not employed on this day") : c.lock ? __("Salary slip already made for this day") : "";
+	}
+
+	on_leave(row, day, c) {
+		const reason = this.closed_reason(c);
+		if (reason) return frappe.show_alert({ message: reason, indicator: "orange" });
+		const emp = row.employee;
+		const when = frappe.datetime.str_to_user(day);
+		if (c.leave) {
+			frappe.confirm(__("Cancel {0} of {1} on {2}?", [this.esc(c.leave), this.esc(row.employee_name), when]),
+				() => this.call_change("cancel_leave", { employee: emp, day }));
+			return;
+		}
+		if (c.wo || c.h) {
+			return frappe.show_alert({ message: __("Weekly off or holiday: leave is not needed"), indicator: "orange" });
+		}
+		const leave_type = this.c.leave_type.get_value();
+		if (!leave_type) {
+			frappe.show_alert({ message: __("Pick a Leave Type at the top first"), indicator: "orange" });
+			this.c.leave_type.$input.focus();
+			return;
+		}
+		const half = this.c.half_day.get_value() ? 1 : 0;
+		frappe.confirm(__("Add {0}{1} for {2} on {3}? It is approved straight away.",
+			[this.esc(leave_type), half ? " (" + __("Half Day") + ")" : "", this.esc(row.employee_name), when]),
+			() => this.call_change("set_leave", { employee: emp, day, leave_type, half_day: half }));
+	}
+
+	on_shift(row, day, c) {
+		const reason = this.closed_reason(c);
+		if (reason) return frappe.show_alert({ message: reason, indicator: "orange" });
+		const shift_type = this.c.shift_type.get_value();
+		if (!shift_type) {
+			frappe.show_alert({ message: __("Pick a Shift Type at the top first"), indicator: "orange" });
+			this.c.shift_type.$input.focus();
+			return;
+		}
+		this.call_change("set_shift", { employee: row.employee, day, shift_type });
+	}
+
+	info_dialog(emp, day) {
+		frappe.call({
+			method: ER_API + "get_day_info",
+			args: { employee: emp, day },
+			callback: (r) => {
+				const i = r.message;
+				if (!i) return;
+				const esc = this.esc;
+				const link = (dt, name, label) =>
+					`<a href="/app/${frappe.router.slug(dt)}/${encodeURIComponent(name)}" target="_blank">${esc(label || name)}</a>`;
+				const time = (t) => (t ? moment(t).format("HH:mm") : "");
+				const rows = [];
+				const add = (label, html) => rows.push(`<tr><th>${label}</th><td>${html || `<span class="text-muted">—</span>`}</td></tr>`);
+
+				add(__("Day off"), i.holiday
+					? `${esc(__(i.holiday))}${i.holiday_description ? " · " + esc(i.holiday_description) : ""}` +
+						(i.holiday_list ? ` <span class="text-muted small">(${link("Holiday List", i.holiday_list)})</span>` : "")
+					: __("Working day"));
+				add(__("Shift"), i.shift
+					? esc(i.shift.shift_type) + " " + (i.shift.assignment
+						? `<span class="text-muted small">(${link("Shift Assignment", i.shift.assignment)}: ` +
+							`${frappe.datetime.str_to_user(i.shift.start_date)} – ${i.shift.end_date ? frappe.datetime.str_to_user(i.shift.end_date) : __("open")})</span>`
+						: `<span class="text-muted small">(${__("Default Shift")})</span>`)
+					: "");
+				add(__("Leave"), (i.leaves || []).map((l) =>
+					`${link("Leave Application", l.name, l.leave_type)} · ${esc(__(l.status))}` +
+					`${l.docstatus === 0 ? " (" + __("Draft") + ")" : ""}` +
+					` <span class="text-muted small">${frappe.datetime.str_to_user(l.from_date)} – ${frappe.datetime.str_to_user(l.to_date)}` +
+					`${l.half_day ? ", " + __("Half Day") : ""}</span>`).join("<br>"));
+				add(__("Attendance"), (i.attendance || []).map((a) =>
+					`${link("Attendance", a.name, __(a.status))}${a.docstatus === 0 ? " (" + __("Draft") + ")" : ""}` +
+					`${a.in_time ? " · " + __("In") + " " + time(a.in_time) : ""}${a.out_time ? " · " + __("Out") + " " + time(a.out_time) : ""}` +
+					`${a.working_hours ? " · " + esc(String(Math.round(a.working_hours * 100) / 100)) + " h" : ""}` +
+					`${a.late_entry ? " · " + __("Late") : ""}${a.early_exit ? " · " + __("Early exit") : ""}`).join("<br>"));
+				add(__("Checkins"), (i.checkins || []).map((ck) =>
+					link("Employee Checkin", ck.name, `${time(ck.time)} ${ck.log_type || ""}`)).join(", "));
+				add(__("Salary Slip"), i.salary_slip ? link("Salary Slip", i.salary_slip) + " 🔒" : "");
+
+				const d = new frappe.ui.Dialog({
+					title: `${i.employee_name} · ${__(i.weekday)} ${frappe.datetime.str_to_user(i.day)}`,
+					fields: [{ fieldname: "info", fieldtype: "HTML" }],
+				});
+				d.fields_dict.info.$wrapper.html(`
+					<div class="text-muted small" style="margin-bottom: 8px;">${esc(i.employee)}${i.department ? " · " + esc(i.department) : ""}${i.designation ? " · " + esc(i.designation) : ""}</div>
+					<table class="table table-sm table-bordered er-info"><tbody>${rows.join("")}</tbody></table>
+					${i.can_edit ? `<div class="text-muted small">${__("To change this day, pick Weekly Off, Leave or Shift in the bar at the top, then click the day.")}</div>` : ""}`);
+				d.show();
+			},
+		});
+	}
+
+	on_weekly_off(row, day, c) {
+		const emp = row.employee;
 		const reason = c.out ? __("Not employed on this day")
 			: c.lock ? __("Salary slip already made for this day")
 			: c.leave ? __("On leave ({0}); change the leave instead", [c.leave])
@@ -312,6 +493,14 @@ class EmployeeRoster {
 			.er-out { background: var(--gray-100) !important; color: var(--gray-400); cursor: not-allowed; }
 			.er-table .er-today { box-shadow: inset 0 0 0 2px var(--primary); }
 			.er-count { font-weight: 600; }
+			.er-modes { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 0 2px; }
+			.er-mode-field { width: 200px; }
+			.er-mode-field .form-group { margin-bottom: 0; }
+			.er-mode-field .frappe-control[data-fieldtype="Check"] .checkbox { margin: 0; }
+			.er-for-leave:has(.frappe-control[data-fieldtype="Check"]) { width: auto; }
+			.er-s, .er-s-code { color: var(--green-700); font-weight: 600; }
+			.er-s { background: var(--green-100); }
+			.er-info th { width: 110px; font-weight: 600; background: var(--subtle-fg); }
 		</style>`).appendTo(document.head);
 	}
 }

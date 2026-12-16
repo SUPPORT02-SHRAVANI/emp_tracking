@@ -31,7 +31,7 @@ frappe.ui.form.on("FTTH Import", {
 						frappe.show_alert({ message: __("Import queued"), indicator: "blue" });
 						frm.reload_doc();
 					});
-			}).addClass("btn-primary");
+			}).removeClass("btn-default").addClass("btn-primary");  // 2026-12-15: no light hover under white text
 		}
 
 		if (frm.doc.status === "Completed") {

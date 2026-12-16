@@ -46,7 +46,9 @@ app_logo_url = "/assets/emp_tracking/images/rkbg_group_logo.png"
 # "20261202a" map settings dialog: side panel apart from hover; "20261202b" RKBG / Dark Blue themes
 # "20261203a" NOC reports: columns widen to their longest value (no "..."); "20261203b" alternating row colours; "20261203c" report "Open in new tab"; "20261203d" new tab opens on the table
 # "20261210a" + oh_tools.js (OverHead dashboards, Export to Excel, Paste Image); "20261210b" dashboards redesigned
-EV_ASSET_VERSION = "20261210b"
+# "20261211a" + hr_company_picker.js; "20261211b" company icon tiles; "20261211c" soft company filter on HR lists
+# "20261214a" + master_reminder.js (floating "fill its details" reminder for new master records)
+EV_ASSET_VERSION = "20261214a"
 # 2026-12-02: + the RKBG desk themes (rkbg_themes.css / .js, server side emp_tracking/rkbg_theme.py)
 app_include_css = [
 	f"/assets/emp_tracking/css/evision.css?v={EV_ASSET_VERSION}",
@@ -58,6 +60,11 @@ app_include_js = [
 	# 2026-12-10: OverHead Project tools: Sites / Billing dashboard renderer, "Export to Excel" on
 	# OverHead lists and reports, "Paste Image" in upload dialogs
 	f"/assets/emp_tracking/js/oh_tools.js?v={EV_ASSET_VERSION}",
+	# 2026-12-11: desk home "Frappe HR" tile asks which company (RKBG IPTECH / INFRATECH / AUTOTECH)
+	f"/assets/emp_tracking/js/hr_company_picker.js?v={EV_ASSET_VERSION}",
+	# 2026-12-14: on every form, a record made with "+ Create a new ..." gets a floating reminder
+	# (with an arrow to it) until its details are filled (doctype Master Data Reminder)
+	f"/assets/emp_tracking/js/master_reminder.js?v={EV_ASSET_VERSION}",
 ]
 
 # include js, css files in header of web template
@@ -94,6 +101,26 @@ doctype_list_js = {
 	"Shift Assignment": "public/js/shift_assignment_list.js",
 	"Employee Checkin": "public/js/employee_checkin_list.js",
 }
+# 2026-12-11: soft company filter: these HR / payroll lists open filtered to the company chosen on
+# the "Frappe HR" desk tile (hr_company_filter.js -> hr_company_picker.js). Doctypes missing on an
+# older HRMS are simply never loaded. Names start with "_" so Frappe does not read them as hooks.
+_HR_COMPANY_FILTER_JS = "public/js/hr_company_filter.js"
+_HR_COMPANY_LISTS = [
+	"Employee", "Attendance", "Attendance Request", "Shift Assignment", "Shift Request",
+	"Leave Application", "Leave Allocation", "Leave Policy Assignment", "Leave Encashment",
+	"Leave Adjustment", "Leave Ledger Entry", "Leave Period",
+	"Employee Advance", "Expense Claim", "Travel Request", "Overtime Slip",
+	"Employee Onboarding", "Employee Separation", "Employee Promotion", "Employee Transfer",
+	"Full and Final Statement", "Exit Interview", "Appraisal", "Job Opening", "Job Offer",
+	"Payroll Entry", "Salary Slip", "Salary Structure", "Salary Structure Assignment",
+	"Additional Salary", "Arrear", "Payroll Correction", "Salary Withholding", "Employee Incentive",
+	"Retention Bonus", "Gratuity", "Employee Benefit Application", "Employee Benefit Claim",
+	"Employee Tax Exemption Declaration", "Employee Tax Exemption Proof Submission",
+]
+for _dt in _HR_COMPANY_LISTS:
+	_existing = doctype_list_js.get(_dt)
+	doctype_list_js[_dt] = [*([_existing] if _existing else []), _HR_COMPANY_FILTER_JS]
+del _dt, _existing
 # doctype_tree_js = {"doctype" : "public/js/doctype_tree.js"}
 # doctype_calendar_js = {"doctype" : "public/js/doctype_calendar.js"}
 
@@ -299,7 +326,9 @@ doc_events = {
 # 2026-10-09: refresh the Aging of open complaints every hour.
 scheduler_events = {
 	"hourly": [
-		"emp_tracking.emp_tracking.doctype.complaint_information.complaint_information.update_open_aging"
+		"emp_tracking.emp_tracking.doctype.complaint_information.complaint_information.update_open_aging",
+		# 2026-12-14: office / home / field hours on today's and yesterday's Employee Checkin day rows
+		"emp_tracking.checkin_merge.refresh_location_hours",
 	],
 	# 2026-12-02: FTTH site aging (WO received -> financial / final closure, or today)
 	"daily": [
@@ -342,6 +371,10 @@ extend_doctype_class = {
 override_whitelisted_methods = {
 	"frappe.desk.doctype.list_view_settings.list_view_settings.save_listview_settings":
 		"emp_tracking.overrides.list_view_settings.save_listview_settings",
+	# 2026-12-14: Excel exports formatted (header colour, borders, widths, frozen header, filter
+	# arrows, date formats) after Frappe's own export runs (emp_tracking/overrides/xlsx_export.py)
+	"frappe.desk.reportview.export_query": "emp_tracking.overrides.xlsx_export.export_query",
+	"frappe.desk.query_report.export_query": "emp_tracking.overrides.xlsx_export.export_query_report",
 }
 #
 # each overriding function accepts a `data` argument;

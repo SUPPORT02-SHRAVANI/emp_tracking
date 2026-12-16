@@ -1,6 +1,8 @@
 [pre_model_sync]
 # Patches added in this section will be executed before doctypes are migrated
 # Read docs to understand patches: https://frappeframework.com/docs/v14/user/en/database-migrations
+# 2026-12-15: typed "Reason for Delay in Aligning the Team" -> Remarks, before it becomes the RFO Type dropdown
+emp_tracking.patches.delay_reason_to_remarks
 
 [post_model_sync]
 # Patches added in this section will be executed after doctypes are migrated
@@ -103,3 +105,15 @@ emp_tracking.patches.wo_area_manager_from_node
 emp_tracking.patches.gis_node_team_area_fill
 # 2026-12-10: OH Settings road route: OpenStreetMap (OSRM) provider and foot-walking when empty
 emp_tracking.patches.ftth_road_route_provider
+# 2026-12-12: NOC "Rider" is Assistant Splicer: Maintenance Team members' role renamed
+emp_tracking.patches.rider_to_assistant_splicer
+# 2026-12-12: Complaint list's saved columns: Area (team area) -> Team, then Area (locality)
+emp_tracking.patches.complaint_list_team_column
+# 2026-12-16: Complaint "Registered On" from the creation time, and its column in the list
+emp_tracking.patches.complaint_registered_on
+# 2026-12-16: RFO Type master filled from the old dropdown and the values already on complaints
+emp_tracking.patches.rfo_type_master
+# 2026-12-16: team areas' Operations Manager (Amol Jagdale / Shyam Morale) for Operations Overview
+emp_tracking.patches.area_operations_managers
+# 2026-12-16: Area Manager reads what the app's manager tabs load (Team / Approvals / Report gave 403)
+emp_tracking.patches.area_manager_app_permissions

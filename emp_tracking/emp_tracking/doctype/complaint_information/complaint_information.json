@@ -13,6 +13,7 @@
   "request_type",
   "cb_operator",
   "registered_by",
+  "registered_on",
   "noc_sheet_no",
   "complaint_code",
   "unique_cut",
@@ -56,6 +57,8 @@
   "area_manager_staff",
   "area_manager_staff_no",
   "area_manager",
+  "second_team_area",
+  "second_area_manager_staff",
   "maintenance_responsibility",
   "longitude",
   "sec_node",
@@ -71,10 +74,10 @@
   "mapped_vendor",
   "team_leader_name",
   "cb_assignment",
-  "rider",
   "splicer",
-  "second_rider",
+  "rider",
   "second_splicer",
+  "second_rider",
   "assignment_remarks",
   "assignment_status",
   "rejection_reason",
@@ -87,6 +90,9 @@
   "rfo",
   "rfo_type",
   "closure_remarks",
+  "a_end_photo",
+  "b_end_photo",
+  "field_photo",
   "cb_closure",
   "evision_closed_on",
   "company_closed_on",
@@ -94,7 +100,6 @@
   "sec_times",
   "call_assigned_on",
   "delay_in_assigning",
-  "delay_reason",
   "cb_times_1",
   "evision_mttr",
   "evision_sla",
@@ -102,7 +107,13 @@
   "cb_times_2",
   "company_mttr",
   "company_sla",
-  "aging"
+  "aging",
+  "sec_delay",
+  "delay_reason",
+  "cb_delay",
+  "delay_remarks",
+  "tab_history",
+  "history_html"
  ],
  "fields": [
   {
@@ -116,16 +127,16 @@
    "reqd": 1
   },
   {
+   "default": "Complaint",
    "fieldname": "request_type",
    "fieldtype": "Select",
+   "in_standard_filter": 1,
    "label": "Type",
-   "options": "Complaint\nTermination",
-   "default": "Complaint",
-   "in_standard_filter": 1
+   "options": "Complaint\nTermination"
   },
   {
    "depends_on": "eval:doc.operatorcustomer=='Airtel'",
-   "description": "Airtel's incident number (INC…). Not used for Vodafone or Railtel.",
+   "description": "Airtel's incident number (INC\u2026). Not used for Vodafone or Railtel.",
    "fieldname": "incident_number",
    "fieldtype": "Data",
    "in_list_view": 1,
@@ -181,23 +192,23 @@
    "options": "Network Link"
   },
   {
-   "fetch_from": "linkid.area",
+   "description": "Locality, read from the last word(s) of the operator message's society line (e.g. SIDDHARTH HEIGHTS WANWADI -> Wanowarie).",
    "fieldname": "area",
    "fieldtype": "Link",
    "in_list_view": 1,
    "in_standard_filter": 1,
    "label": "Area",
-   "options": "Area",
-   "read_only": 1
+   "options": "Area"
   },
   {
+   "description": "RKBG team area (Area 1-6): the node's, else the locality's. Colours the list's Team column and picks the default team.",
    "fieldname": "team_area",
    "fieldtype": "Link",
-   "options": "Area",
-   "label": "Team Area",
-   "read_only": 1,
+   "hidden": 1,
    "in_standard_filter": 1,
-   "description": "RKBG team area (Area 1-6): the node's, else the locality's. Shown in the list's Area column."
+   "label": "Team Area",
+   "options": "Area",
+   "read_only": 1
   },
   {
    "fetch_from": "linkid.location",
@@ -218,26 +229,26 @@
    "fetch_if_empty": 1,
    "fieldname": "maintenance_team",
    "fieldtype": "Link",
-   "label": "Assigned Maintenance Team",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Team",
    "options": "Maintenance Team",
-   "read_only_depends_on": "eval:!(frappe.user_roles.includes('Area Manager')||frappe.user_roles.includes('System Manager'))"
+   "read_only_depends_on": "eval:!(frappe.user_roles.includes('Area Manager')||frappe.user_roles.includes('System Manager'))||!doc.workflow_state||['New','NOC Verification'].includes(doc.workflow_state)"
   },
   {
-   "fetch_from": "linkid.mapped_vendor",
-   "fetch_if_empty": 1,
+   "description": "A vendor sends its own people, so Splicer and Assistant Splicer are not assigned here.",
    "fieldname": "mapped_vendor",
    "fieldtype": "Link",
    "label": "Assigned Vendor",
    "options": "Maintenance Vendor",
-   "read_only_depends_on": "eval:!(frappe.user_roles.includes('Area Manager')||frappe.user_roles.includes('System Manager'))",
-   "description": "A vendor sends its own people, so Rider and Splicer are not assigned here."
+   "read_only_depends_on": "eval:!(frappe.user_roles.includes('Area Manager')||frappe.user_roles.includes('System Manager'))||!doc.workflow_state||['New','NOC Verification'].includes(doc.workflow_state)"
   },
   {
    "fieldname": "team_leader_name",
    "fieldtype": "Data",
+   "hidden": 1,
    "label": "Team Leader",
-   "read_only": 1,
-   "hidden": 1
+   "read_only": 1
   },
   {
    "fieldname": "sec_source",
@@ -253,7 +264,7 @@
    "fieldname": "received_via",
    "fieldtype": "Select",
    "label": "Complaint Received Via",
-   "options": "\nWhatsApp\nEmail\nPhone\nOther",
+   "options": "Telegram\nWhatsApp\nEmail\nPhone\nOther",
    "reqd": 1
   },
   {
@@ -297,19 +308,19 @@
    "label": "Assignment"
   },
   {
+   "description": "The team area's manager (Area 1-6), from the node's Team Area.",
    "fieldname": "area_manager_staff",
    "fieldtype": "Link",
-   "options": "Field Staff",
-   "label": "Area Manager",
    "in_standard_filter": 1,
-   "description": "The team area's manager (Area 1-6), from the node's Team Area."
+   "label": "Area Manager",
+   "options": "Field Staff"
   },
   {
+   "fetch_from": "area_manager_staff.contact_no",
    "fieldname": "area_manager_staff_no",
    "fieldtype": "Data",
    "label": "Area Manager No",
    "options": "Phone",
-   "fetch_from": "area_manager_staff.contact_no",
    "read_only": 1
   },
   {
@@ -323,48 +334,66 @@
    "read_only_depends_on": "eval:!(frappe.user_roles.includes('NOC Head')||frappe.user_roles.includes('Area Manager')||frappe.user_roles.includes('System Manager'))"
   },
   {
+   "description": "Filled when the complaint lies between two team areas: automatically when its position is near another team area's boundary (EVision Settings), or by NOC. Both Area Managers are notified.",
+   "fieldname": "second_team_area",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "2nd Team Area",
+   "options": "Area"
+  },
+  {
+   "depends_on": "eval:doc.second_team_area",
+   "fieldname": "second_area_manager_staff",
+   "fieldtype": "Link",
+   "label": "2nd Area Manager",
+   "options": "Field Staff",
+   "read_only": 1
+  },
+  {
    "fieldname": "cb_assignment",
    "fieldtype": "Column Break"
   },
   {
+   "depends_on": "eval:!doc.mapped_vendor",
    "fieldname": "rider",
    "fieldtype": "Link",
    "ignore_user_permissions": 1,
-   "label": "Rider",
+   "label": "Assistant Splicer",
    "options": "Employee",
-   "read_only_depends_on": "eval:!(frappe.user_roles.includes('Area Manager')||frappe.user_roles.includes('System Manager'))",
-   "depends_on": "eval:!doc.mapped_vendor"
+   "read_only_depends_on": "eval:!(frappe.user_roles.includes('Area Manager')||frappe.user_roles.includes('System Manager'))||!doc.workflow_state||['New','NOC Verification'].includes(doc.workflow_state)"
   },
   {
+   "depends_on": "eval:!doc.mapped_vendor",
    "fieldname": "splicer",
    "fieldtype": "Link",
    "ignore_user_permissions": 1,
    "label": "Splicer",
    "options": "Employee",
-   "read_only_depends_on": "eval:!(frappe.user_roles.includes('Area Manager')||frappe.user_roles.includes('System Manager'))",
-   "depends_on": "eval:!doc.mapped_vendor"
+   "read_only_depends_on": "eval:!(frappe.user_roles.includes('Area Manager')||frappe.user_roles.includes('System Manager'))||!doc.workflow_state||['New','NOC Verification'].includes(doc.workflow_state)"
   },
   {
+   "depends_on": "eval:!doc.mapped_vendor",
    "fieldname": "second_rider",
    "fieldtype": "Link",
-   "label": "2nd Rider",
+   "ignore_user_permissions": 1,
+   "label": "2nd Assistant Splicer",
    "options": "Employee",
-   "depends_on": "eval:!doc.mapped_vendor",
-   "ignore_user_permissions": 1
+   "read_only_depends_on": "eval:!doc.workflow_state||['New','NOC Verification'].includes(doc.workflow_state)"
   },
   {
+   "depends_on": "eval:!doc.mapped_vendor",
    "fieldname": "second_splicer",
    "fieldtype": "Link",
+   "ignore_user_permissions": 1,
    "label": "2nd Splicer",
    "options": "Employee",
-   "depends_on": "eval:!doc.mapped_vendor",
-   "ignore_user_permissions": 1
+   "read_only_depends_on": "eval:!doc.workflow_state||['New','NOC Verification'].includes(doc.workflow_state)"
   },
   {
    "fieldname": "assignment_remarks",
    "fieldtype": "Small Text",
    "label": "Assignment Remarks",
-   "read_only_depends_on": "eval:!(frappe.user_roles.includes('Area Manager')||frappe.user_roles.includes('System Manager'))"
+   "read_only_depends_on": "eval:!(frappe.user_roles.includes('Area Manager')||frappe.user_roles.includes('System Manager'))||!doc.workflow_state||['New','NOC Verification'].includes(doc.workflow_state)"
   },
   {
    "fieldname": "assignment_status",
@@ -391,11 +420,11 @@
    "read_only": 1
   },
   {
+   "collapsible": 1,
+   "depends_on": "eval:['Accepted','In Progress','Fiber Restored','Awaiting Operator Confirmation','Resolved','Closed'].includes(doc.workflow_state)||doc.fibre_pulling_required",
    "fieldname": "sec_fiber_pulling",
    "fieldtype": "Section Break",
-   "label": "Fibre Pulling",
-   "collapsible": 1,
-   "depends_on": "eval:!['New','NOC Verification'].includes(doc.workflow_state)"
+   "label": "Fibre Pulling"
   },
   {
    "fieldname": "fibre_pulling_required",
@@ -404,33 +433,34 @@
    "options": "\nYes\nNo"
   },
   {
+   "depends_on": "eval:doc.fibre_pulling_required=='Yes'",
    "fieldname": "fiber_pulling",
    "fieldtype": "Table",
    "label": "Fibre Pulled",
-   "options": "Complaint Fiber Pulling",
-   "depends_on": "eval:doc.fibre_pulling_required=='Yes'"
+   "options": "Complaint Fiber Pulling"
   },
   {
+   "depends_on": "eval:['Accepted','In Progress','Fiber Restored','Awaiting Operator Confirmation','Resolved','Closed'].includes(doc.workflow_state)||doc.rfo",
    "fieldname": "sec_closure",
    "fieldtype": "Section Break",
-   "label": "Restoration & Closure",
-   "depends_on": "eval:!['New','NOC Verification','Assigned to Area Manager'].includes(doc.workflow_state)"
+   "label": "Restoration & Closure"
   },
   {
    "fieldname": "rfo",
    "fieldtype": "Select",
-   "label": "Reason for Outage (RFO)",
-   "options": "\nOwn Fiber Issue\nCompany Fiber Issue\nNot Belongs to RKBG\nNA",
    "in_standard_filter": 1,
-   "mandatory_depends_on": "eval:doc.workflow_state=='Closed'"
+   "label": "Reason for Outage (RFO)",
+   "mandatory_depends_on": "eval:doc.workflow_state=='Closed'",
+   "options": "\nOwn Fiber Issue\nCompany Fiber Issue\nNot Belongs to RKBG\nNA"
   },
   {
+   "description": "From the RFO Type master: NOC can add more types there.",
    "fieldname": "rfo_type",
-   "fieldtype": "Select",
-   "label": "RFO Type",
-   "options": "\nPMC MSEB ACTIVITY\nPMC TREE CUTTING ACTIVITY\nPMC POLE REMOVAL ACTIVITY\nPMC ACTIVITY\nFIBER BURN\nFIBER BEND\nMETRO WORK\nCLOSURE DISTURBED\nODF ISSUE\nLOW RX/ DEGRADE\nSINGLE CORE ISSUE\nHOARDING REMOVAL ACTIVITY\nINTENTIONAL CUT\nNORMAL CUT\nNO FIBER ISSUE\nPOWER ISSUE\nIGNORE\nCOMPANY END FIBER ISSUE/ NOT OUR FIBER ISSUE\nSFP ISSUE\nDOG BITE\nCAT BITE\nANT BITE\nFIBER CUT DUE TO CONSTRUCTION WORK\nFIBER DOES NOT BELONG TO RKBG\nROAD CROSS FIBER CUT\nTERMINATION WORK\nFIBER CUT DUE TO VEHICLE\nFIBER CUT DUE TO KITE (MANJA)\nFIBER CUT/ DAMAGE IN AIR\nFIBER CUT DUE TO RAT BITE\nROAD WIDENING WORK\nPATCH CORD ISSUE AT NODE END\nFIBER CUT IN FOREST AREA\nCORE CUT IN CLOSURE\nFIBER DAMAGE\nSWAPPING CLOSURE DISTURBED\nTERMINATED LINK\nCORE SWAPPING\nTREE CUT DUE TO RAIN\nCUTOVER ACTIVITY\nCORE THROUGH WORK\nMULTIPLE LOCATION FIBER CUT\nFIBER CUT DUE TO FESTIVAL\nODF CORE CUT\nFIBER SHIFTING WORK\nRESTORED BY AIRTEL TEAM\nNA",
+   "fieldtype": "Link",
    "in_standard_filter": 1,
-   "mandatory_depends_on": "eval:doc.workflow_state=='Closed'"
+   "label": "RFO Type",
+   "mandatory_depends_on": "eval:doc.workflow_state=='Closed'",
+   "options": "RFO Type"
   },
   {
    "fieldname": "closure_remarks",
@@ -438,21 +468,44 @@
    "label": "Remarks"
   },
   {
+   "depends_on": "eval:doc.fibre_pulling_required=='Yes'||doc.a_end_photo",
+   "description": "Photo of the A end, uploaded by the Splicer / Assistant Splicer from the mobile app (when fibre pulling is Yes).",
+   "fieldname": "a_end_photo",
+   "fieldtype": "Attach Image",
+   "label": "A End Photo"
+  },
+  {
+   "depends_on": "eval:doc.fibre_pulling_required=='Yes'||doc.b_end_photo",
+   "description": "Photo of the B end, uploaded by the Splicer / Assistant Splicer from the mobile app (when fibre pulling is Yes).",
+   "fieldname": "b_end_photo",
+   "fieldtype": "Attach Image",
+   "label": "B End Photo"
+  },
+  {
+   "depends_on": "eval:doc.fibre_pulling_required=='No'||doc.field_photo",
+   "description": "One photo of the work, uploaded by the Splicer / Assistant Splicer from the mobile app when fibre pulling is No.",
+   "fieldname": "field_photo",
+   "fieldtype": "Attach Image",
+   "label": "Photo"
+  },
+  {
    "fieldname": "cb_closure",
    "fieldtype": "Column Break"
   },
   {
+   "description": "Set when the field team marks Fiber Restored",
    "fieldname": "evision_closed_on",
    "fieldtype": "Datetime",
    "label": "RKBG SR Closed On",
-   "description": "Set when the field team marks Fiber Restored"
+   "read_only_depends_on": "eval:!['Fiber Restored','Awaiting Operator Confirmation','Resolved','Closed'].includes(doc.workflow_state)"
   },
   {
+   "description": "When Airtel / VIL confirmed and closed their ticket",
    "fieldname": "company_closed_on",
    "fieldtype": "Datetime",
    "label": "Company SR Closed On",
-   "description": "When Airtel / VIL confirmed and closed their ticket",
-   "mandatory_depends_on": "eval:['Resolved','Closed'].includes(doc.workflow_state)"
+   "mandatory_depends_on": "eval:['Resolved','Closed'].includes(doc.workflow_state)",
+   "read_only_depends_on": "eval:!['Awaiting Operator Confirmation','Resolved','Closed'].includes(doc.workflow_state)"
   },
   {
    "fieldname": "closed_by",
@@ -478,9 +531,12 @@
    "read_only": 1
   },
   {
+   "depends_on": "eval:doc.call_assigned_on||doc.delay_reason",
+   "description": "Same choices as RFO Type (RFO Type master)",
    "fieldname": "delay_reason",
-   "fieldtype": "Small Text",
-   "label": "Reason for Delay in Aligning the Team"
+   "fieldtype": "Link",
+   "label": "Reason for Delay in Aligning the Team",
+   "options": "RFO Type"
   },
   {
    "fieldname": "cb_times_1",
@@ -495,18 +551,18 @@
   {
    "fieldname": "evision_sla",
    "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
    "label": "RKBG SLA (4 hours)",
    "options": "\nIn\nOut",
-   "read_only": 1,
-   "in_list_view": 1,
-   "in_standard_filter": 1
+   "read_only": 1
   },
   {
+   "description": "From RKBG closed to Company closed",
    "fieldname": "waiting_for_confirmation",
    "fieldtype": "Duration",
    "label": "Waiting for Confirmation",
-   "read_only": 1,
-   "description": "From RKBG closed to Company closed"
+   "read_only": 1
   },
   {
    "fieldname": "cb_times_2",
@@ -526,17 +582,32 @@
    "read_only": 1
   },
   {
+   "description": "Open complaints: time since received (updated hourly)",
    "fieldname": "aging",
    "fieldtype": "Duration",
    "label": "Aging",
-   "read_only": 1,
-   "description": "Open complaints: time since received (updated hourly)"
+   "read_only": 1
+  },
+  {
+   "depends_on": "eval:doc.call_assigned_on||doc.delay_reason||doc.delay_remarks",
+   "fieldname": "sec_delay",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "cb_delay",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Anything the reason above does not say, e.g. no NOC person available at that time",
+   "fieldname": "delay_remarks",
+   "fieldtype": "Small Text",
+   "label": "Delay Remarks"
   },
   {
    "depends_on": "eval:doc.operatorcustomer && (doc.__islocal || doc.paste_message || doc.message_attachment)",
    "fieldname": "sec_paste",
    "fieldtype": "Section Break",
-   "label": "Paste Message or Attach Screenshot"
+   "label": "Paste Message or Screenshot"
   },
   {
    "description": "Paste the operator's message here. Incident No., operator, section, down time and priority fill automatically.",
@@ -549,10 +620,10 @@
    "fieldtype": "Column Break"
   },
   {
-   "description": "The text in the image is read automatically and fills the form. Always check the result.",
+   "description": "Copy the screenshot and press Ctrl+V on the form, or click Paste Image below. The text in the image is read automatically and fills the form. Always check the result.",
    "fieldname": "message_attachment",
    "fieldtype": "Attach Image",
-   "label": "Or Attach Screenshot"
+   "label": "Or Paste Screenshot (Ctrl+V)"
   },
   {
    "depends_on": "eval:doc.operatorcustomer!='Railtel'",
@@ -587,6 +658,17 @@
    "search_index": 1
   },
   {
+   "description": "When the complaint was created in the system. NOC executives can edit it only on this day (till midnight).",
+   "fieldname": "registered_on",
+   "fieldtype": "Datetime",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Registered On",
+   "no_copy": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
    "fieldname": "complaint_code",
    "fieldtype": "Data",
    "label": "Complaint Code",
@@ -605,10 +687,10 @@
   {
    "fieldname": "link_status",
    "fieldtype": "Select",
-   "label": "Link Status",
-   "options": "\nNEED TO ASSIGN\nASSIGNED\nWIP\nRESTORED\nAUTO RESTORED\nACCESS ISSUE - OUR SIDE\nACCESS ISSUE - COMPANY SIDE\nIGNORE\nNO FIBER ISSUE\nCORE THROUGH\nCONFIRMATION PENDING\nJOINT VISIT\nWAITING FOR POWER CONFIRMATION\nPOWER ISSUE\nOTDR WAITED\nLOCAL ISSUE\nTERMINATION OPEN\nTERMINATION CLOSE\nLOW RX ISSUE\nNOT OUR FIBER\nWAITING FOR ACCESS - COMPANY END\nLINK TESTING\nTERMINATED CASE\nCUT OVER ACTIVITY\nWAITING CRQ\nWIP PENDING AT NIGHT\nACCESS PENDING AT NIGHT\nNIGHT PENDING AS OTDR WAITED\nRESTORED BY AIRTEL TEAM\nSHIFTING WORK\nCRQ MORNING\nDEGRADE\nACTIVITY\nPENDING DUE TO RAIN\nWORK NOT POSSIBLE",
    "in_list_view": 1,
-   "in_standard_filter": 1
+   "in_standard_filter": 1,
+   "label": "Link Status",
+   "options": "\nNEED TO ASSIGN\nASSIGNED\nWIP\nRESTORED\nAUTO RESTORED\nACCESS ISSUE - OUR SIDE\nACCESS ISSUE - COMPANY SIDE\nIGNORE\nNO FIBER ISSUE\nCORE THROUGH\nCONFIRMATION PENDING\nJOINT VISIT\nWAITING FOR POWER CONFIRMATION\nPOWER ISSUE\nOTDR WAITED\nLOCAL ISSUE\nTERMINATION OPEN\nTERMINATION CLOSE\nLOW RX ISSUE\nNOT OUR FIBER\nWAITING FOR ACCESS - COMPANY END\nLINK TESTING\nTERMINATED CASE\nCUT OVER ACTIVITY\nWAITING CRQ\nWIP PENDING AT NIGHT\nACCESS PENDING AT NIGHT\nNIGHT PENDING AS OTDR WAITED\nRESTORED BY AIRTEL TEAM\nSHIFTING WORK\nCRQ MORNING\nDEGRADE\nACTIVITY\nPENDING DUE TO RAIN\nWORK NOT POSSIBLE"
   },
   {
    "description": "Link name exactly as the operator wrote it (e.g. 'SBI Zonal to SBI East street 3861', 'Karve road 3 to BMCC ROAD')",
@@ -750,12 +832,23 @@
    "fieldname": "tab_closure",
    "fieldtype": "Tab Break",
    "label": "Closure & SLA"
+  },
+  {
+   "depends_on": "eval:!doc.__islocal",
+   "fieldname": "tab_history",
+   "fieldtype": "Tab Break",
+   "label": "History"
+  },
+  {
+   "fieldname": "history_html",
+   "fieldtype": "HTML",
+   "label": "History"
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-02 12:00:00.000000",
+ "modified": "2026-12-16 14:00:00.000000",
  "modified_by": "Administrator",
  "module": "Emp Tracking",
  "name": "Complaint Information",

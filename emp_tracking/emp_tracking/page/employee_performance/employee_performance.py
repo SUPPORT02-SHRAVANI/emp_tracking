@@ -43,7 +43,9 @@ MONTH_FIELDS = [
 
 COMPLAINT = "Complaint Information"
 # A complaint names up to two splicers and two riders; the person attended it in any of these roles.
-COMPLAINT_ROLES = {"splicer": "Splicer", "second_splicer": "2nd Splicer", "rider": "Rider", "second_rider": "2nd Rider"}
+# 2026-12-12: rider / second_rider are labelled Assistant Splicer now (user); the keys stay
+COMPLAINT_ROLES = {"splicer": "Splicer", "second_splicer": "2nd Splicer", "rider": "Assistant Splicer",
+	"second_rider": "2nd Assistant Splicer"}
 COMPLAINT_FIELDS = [
 	"name", "area", "linkid", "site", "society_name", "operatorcustomer", "complaint_type",
 	"complaint_date_and_time", "call_assigned_on", "evision_closed_on", "delay_in_assigning",

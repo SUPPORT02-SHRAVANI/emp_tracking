@@ -1,6 +1,939 @@
-# Changelog
+d# Changelog
 
 Created 2026-10-21. Earlier changes are recorded in git history and in the change logs inside each file.
+
+## 2026-12-16: Area Manager can open the app's manager tabs (403 fixed)
+
+- **Summary:**
+  - New patch `area_manager_app_permissions` gives the **Area Manager** role read + report (Custom DocPerm, no write) on:
+    - Employee Checkin (with level 1, where its `time` field is), Shift Assignment, Shift Type and Location Ping (Team tab);
+    - Attendance (Report tab);
+    - Employee Regularization Request and Employee Home Location (Approvals tab).
+  - It uses `grant()` from `noc_head_permissions`. Rights the role already has are kept; nothing is removed.
+- **Reason:**
+  - The user logged in to the app's manager login as `areamanager@demo.local`. The Report tab showed "Request failed with status code 403", and `fetchPendingRegularizationRequests` failed too.
+  - The manager tabs read through the manager's own Frappe login. Before this patch, Area Manager could read only Employee, Leave Application and Complaint Information.
+- **Files or modules affected:** `emp_tracking/patches/area_manager_app_permissions.py` (new), `emp_tracking/patches.txt`.
+- **Testing:**
+  - On newsite: `bench run-patch` (run again with `--force` after the level-1 rule was added).
+  - `has_permission`: all seven doctypes readable, none writable.
+  - As `areamanager@demo.local`, `get_list` with the tabs' filters and fields worked for Employee Checkin (by time), Location Ping, Shift Assignment / Type, Leave Application, Attendance (4 rows in December), Regularization, Home Location (4) and Employee (123).
+  - Not checked in the app after the fix.
+- **Pending items:**
+  - The approve / reject buttons write through the app's API user, so they don't depend on this.
+  - Area Manager now reads **all** employees' attendance, check-ins and locations (no per-team limit), like NOC Head.
+  - Main site: runs with the next `bench migrate`.
+
+## 2026-12-16: Operations Overview for the Operations Managers; NOC Summary Excel download
+
+- **Summary:**
+  - **Operations Overview page** (`/app/operations-overview`, NOC sidebar > Complaints). It shows the areas of the managers over the Area Managers (Amol Jagdale, Shyam Morale):
+    - Tiles: open complaints (to assign / in work), open Out of SLA (older than the SLA hours), received and restored in the chosen dates, In SLA %, average MTTR (HH:MM:SS), and crews free / busy / without a partner.
+    - One card per area: Area Manager and number, teams, the same figures and an SLA bar. Clicking a card narrows the tables below to that area.
+    - Crews today (1 Splicer + 1 Assistant Splicer, as on the NOC map): status and the complaint a busy crew is on. Open complaints are listed Out of SLA first, then oldest, linked to the form.
+    - Scope:
+      - The person set as **Operations Manager** on a team Area sees only those areas (through their login, Employee.user_id).
+      - NOC Head, Management and System Manager see all areas and can pick a manager.
+      - An Area Manager sees the areas they are the login of.
+      - Nobody else gets any data.
+      - Complaints are read without the user's own permissions after this check, so a manager with only the Management role still sees their areas.
+    - A complaint counts in an area by its Team Area, 2nd Team Area or its team's area. Totals count it once. The page refreshes every 2 minutes.
+  - **Area: "Operations Manager"** (Link Employee) and its name, on team areas.
+    - Patch `area_operations_managers` fills them by name, only where empty and only when the Area Manager is the expected person:
+      - Amol Jagdale → Area 1, 2, 6;
+      - Shyam Morale → Area 4, 5 (as in the leave-approval list).
+    - Area 3 is left empty.
+  - `noc_dashboard.get_team_availability`: its body moved to `team_availability(day, list_fn)` so the new page can reuse it. The NOC map gets the same result as before.
+  - **NOC Summary: "Download Excel"** (button on the table's title bar and in the menu). New `noc_reports.export_summary_xlsx` writes two sheets in the app's usual Excel format:
+    - **Summary:** the filters, then the table as shown (chosen columns and sort) with its Total row; numbers stay numbers and hours read HH:MM:SS.
+    - **Details:** every unique cut / SR of each row with name, received, closed, SLA, closed by and complaints.
+    - The CSV download is still in the menu.
+- **Reason:** User's requests of 2026-12-16:
+  - "A view for Amol and Shyam covering all their areas: complaints, SLA and crews free or busy" (hierarchy: crew → TEAM 1-6 → Area Manager → Amol / Shyam).
+  - "Also give export excel option for noc summary dashboard."
+- **Files or modules affected:**
+  - `emp_tracking/emp_tracking/page/operations_overview/` (new: `.json`, `.py`, `.js`)
+  - `emp_tracking/emp_tracking/doctype/area/area.json`, `area.py` (header only)
+  - `emp_tracking/patches/area_operations_managers.py` (new), `patches.txt`
+  - `emp_tracking/emp_tracking/page/noc_dashboard/noc_dashboard.py`
+  - `emp_tracking/emp_tracking/page/workforce_dashboard/setup.py`
+  - `emp_tracking/noc_reports.py`, `emp_tracking/emp_tracking/page/noc_summary/noc_summary.js`
+- **Testing (newsite.local only):**
+  - `py_compile` and `node --check` OK; the JSON files parse; `bench migrate` OK.
+  - The patch set Area 1, 2, 6 to Amol (RKBG-MID-00008) and Area 4, 5 to Shyam (RKBG-MID-00020); Area 3 stays empty.
+  - `get_overview` scopes (test logins rolled back):
+    - Administrator: all 6 areas, plus the picker list.
+    - Picking Shyam: Area 4, 5.
+    - A temporary Management-only login linked to Amol: Area 1, 2, 6, even when it asked for Shyam's areas. That login has no complaint permission.
+    - Area Manager demo login: Area 1.
+    - A login with no area is refused, and a range over 366 days is refused.
+  - Figures for September 2026 match direct SQL for Area 3: 342 restored, 221 In / 120 Out, the same average MTTR. The whole page call takes about 1 s.
+  - Excel export, built from real `summary_board` rows for November: 107-line Summary sheet with the Total row and a Details sheet; it opens in openpyxl. An empty table is refused.
+  - **Not tested:**
+    - the two pages in a browser (layout, picker, card click, the downloaded file in Excel);
+    - the main site;
+    - real logins for Amol and Shyam (they have none on newsite).
+- **Pending items:**
+  - Area 3 (Sanket): which Operations Manager? Set it on the Area once known.
+  - On the main site:
+    - Amol and Shyam need logins linked on their Employee (User ID) and the Management role.
+    - Deploy and migrate, then check the patch's output: it skips a manager whose name matches no Employee, or more than one.
+
+## 2026-12-16: Field hours counted in the accepted complaint's area; field staff dashboard API
+
+- **Summary:**
+  - **Field hours rule** (`noc_dashboard.add_location_hours`, new `field_windows`). This rule is used by the Field Staff Location Hours report, the NOC Employee sheet, the app's Home card and the new dashboard.
+    - Each complaint a person is on (Splicer, Assistant Splicer or their 2nd) has a window. It runs from the first time the complaint reached Accepted / In Progress (Version log), else the team-assigned time for imported complaints. It ends at RKBG SR Closed On (Fiber Restored), else the first restored step, else now.
+    - Inside a window, time in that complaint's team area or 2nd team area counts as **field**, whichever team the person is in (an Area 1 splicer on an Area 2 complaint is field).
+    - Order of checks: at the complaint's own site in its window → field; home; office; in the complaint's area in its window → field; else other. Home and office come before the area, so a night at home inside the area during a long open complaint is not field.
+    - **Changed from before:** time near an assigned complaint's site used to count as field at any time. Now it counts only inside that complaint's window, so field hours can drop for days outside a complaint.
+  - **`emp_tracking.field_staff_api.get_staff_dashboard(employee, from_date, to_date)`** (new module) for the app's My Work tab, at most 92 days. It returns:
+    - calls taken (by team-assigned day), open / restored, In / Out of SLA, average RKBG MTTR;
+    - hours by place;
+    - calls and field hours for teams the person is not a member of (Maintenance Team Member);
+    - the latest 30 calls.
+    - Like the other app methods, it trusts the employee sent by the app's shared API user, after checking it is an Employee and that the caller can read complaints.
+- **Reason:** User's requests of 2026-12-16:
+  - The Rider / Splicer dashboard (calls, In / Out SLA, MTTR, field / office / home hours, work for another team).
+  - "Field location will be counted when he accepts the complaint: if he is in that complaint's area it is field, also when an Area 1 splicer works an Area 2 complaint."
+- **Files or modules affected:** `emp_tracking/emp_tracking/page/noc_dashboard/noc_dashboard.py`, `emp_tracking/field_staff_api.py` (new). App: Location-Tracker-Mobile-App CHANGELOG.
+- **Testing (newsite only):**
+  - `py_compile` OK.
+  - `get_staff_dashboard` on the two employees with recent pings: OK in under 1 s. An unknown employee and a 350-day range are refused.
+  - Controlled case, rolled back: a TEAM 4 splicer on a TEAM 2 complaint in Area 2, accepted at 11:00 (Version) and restored at 14:00, with pings 10:30–15:03 and 30 minutes at home. Result: field 2.5 h, home 0.5 h, other 1.5 h (before accepting and after restoring), 1 call In SLA, MTTR 3 h, other teams = TEAM 2: 1 call, 2.5 h.
+  - **Not tested:** the main site; how much existing report numbers change on real data (newsite has almost no recent pings).
+- **Pending items:**
+  - Deploy with the app update. Review Field Staff Location Hours numbers after the deploy, because of the field-rule change above.
+  - Complaints with no 2nd / team area and no position get field time only at their site's KMZ pins.
+
+## 2026-12-16: Photos follow Fibre Pulling (A/B end or one photo), complaint history for the field team, SLA times as HH:MM:SS
+
+- **Summary:**
+  - **Photos follow "Fibre Pulling Required?" (Complaint Information):**
+    - **Yes:** A End Photo + B End Photo.
+    - **No:** one normal **Photo**. This is the new field `field_photo` (Attach Image, after B End Photo).
+    - On the form each photo field shows only for its answer, or while it already has a photo.
+    - `field_job_photo` takes end `P` for the one photo. It refuses any photo until Yes / No is answered, and refuses the wrong kind for the answer.
+    - New `field_job_fibre_pulling` lets the Splicer / Assistant Splicer answer Yes / No from the app. It uses the same person and step checks as the RFO (Accepted / In Progress / Fiber Restored), and a comment records who answered.
+    - When the photos for the answer are complete, the complaint's **Area Manager (Login)** gets a bell notification with the photos, plus a phone push if their login has an app token (`_notify_area_manager_photos`). A failure here goes to the Error Log and never fails the upload.
+  - **History made simple, later the same day** (user, on the app screenshot: "too much info, make it look simple"):
+    - The new `_simple_events` turns this complaint's history into one plain line per step: `{on, title, by}`.
+    - App actions read "Accepted / Rejected: reason / A End photo added / RFO: … / Fibre pulling: …" with the employee's name.
+    - Assignment Status, system notices (e.g. "no phone app registered") and IDs are left out. "Administrator" and the API user are not shown as the author. The stage line is skipped when the app's Accept / Reject comment already says it.
+    - Tested on CMP-2611-40575: 7 lines (assigned Splicer, stage, Assistant Splicer, Accepted · name, A / B photos added · name, RFO).
+  - **`field_job_history` (new, for the app's History sheet):** only for the complaint's Splicer / Assistant Splicer / 2nd ones. It returns:
+    - **This complaint's own events, oldest first:** assignments with employee names, stage changes, rejection reason, RFO, Fibre Pulling and remarks from the Version log, plus Info / Comment comments (the app's actions).
+    - **Up to 10 earlier complaints on the same route** (LINKID, else section, building or node, the same order as the app's route history), each with:
+      - the team (names);
+      - when it was accepted and restored (Version log), and the working time: accepted → Fiber Restored, else assigned → RKBG closed;
+      - RKBG MTTR / SLA, RFO, remarks and rejection reason;
+      - where the fault was: location, coordinates and the Fibre Pulled rows (team, core, length, coordinates);
+      - the photos.
+  - **SLA times as HH:MM:SS:**
+    - **Complaint form and list:** RKBG MTTR, Company MTTR, Aging, Waiting for Confirmation and Delay in Aligning the Team read HH:MM:SS, with hours past 24 (e.g. `52:10:00`). This uses the docfield formatter `frappe.format` reads (checked on Frappe 16.54).
+    - **NOC Summary:** Avg MTTR, MTTR Out of SLA, Day / Night MTTR and Pending aging read HH:MM:SS in tiles, table, footer and the CSV download. The "(h)" was dropped from the column names.
+    - `summary_board` now sends those hours with 4 decimals (`HOURS_PRECISION`) instead of 1, so the seconds are right.
+    - **NOC Performance and NOC SLA TAT Summary** (later the same day; user: "also convert NOC Performance and SLA TAT reports to HH:MM:SS"):
+      - Avg MTTR reads HH:MM:SS in the table and the tiles; "(h)" was dropped from the column name.
+      - The column is text, zero-padded, so it sorts correctly up to 99 hours.
+      - In SLA TAT Summary the column is `avg_mttr_hms`; `avg_mttr` keeps the hours that the tile is worked out from.
+      - `noc_reports.sla_tat_summary` and `figures` round MTTR to `HOURS_PRECISION` (was 2 and 1 decimals). The new `noc_reports.hours_hms()` does the formatting.
+- **Reason:** User's requests of 2026-12-16:
+  - Show the rider / splicer the earlier history of the complaint: who worked on it, for how long, where the fault was, photos and issues.
+  - A / B end photos go to the Area Manager only when fibre pulling is Yes; with No, one normal photo.
+  - The SLA format should be HH:MM:SS.
+- **Files or modules affected:**
+  - `emp_tracking/emp_tracking/doctype/complaint_information/complaint_information.py` (photo rule, `field_job_fibre_pulling`, `field_job_history`, area-manager notification, header).
+  - `complaint_information.json` (`field_photo`; depends_on on the A / B photos; modified 2026-12-16 14:00).
+  - `complaint_information.js` and `complaint_information_list.js` (HH:MM:SS).
+  - `noc_reports.py` (`HOURS_PRECISION`, `hours_hms`).
+  - `emp_tracking/page/noc_summary/noc_summary.js`.
+  - `emp_tracking/report/noc_performance/noc_performance.py` and `emp_tracking/report/noc_sla_tat_summary/noc_sla_tat_summary.py`.
+- **Testing:**
+  - `bench --site newsite.local migrate` ran; the `field_photo` column exists. `py_compile` passed for both Python files; `node --check` passed for the three JS files.
+  - **In-process on newsite, rolled back:**
+    - `field_job_history` returned the earlier complaint on LINKID BLK-PUN-00001 and 5 events with employee names. A wrong employee was refused.
+    - **Photo rule:** before the Yes / No answer, an A photo was refused. With Yes, P was refused and A passed the checks (it stopped only at "Photo is required", since no file was sent). With No, B was refused and P passed the checks. "Maybe" was refused.
+  - **HTTP on newsite, with the app's API key:** `field_job_history` returned the same data, and a wrong employee got HTTP 403.
+  - `summary_board` (2026-09-01 → 2026-12-16) returned hours with 4 decimals (e.g. MTTR 7.4902 h = 07:29:25).
+  - Both reports ran on newsite (2026-09-01 → 2026-12-16; `py_compile` passed):
+    - NOC Performance, September 2026: 07:13:30 overall, day 06:41:30, night 09:46:42; the tiles match.
+    - SLA TAT Summary, Team 1, September: 6.6172 h = 06:37:02; Avg MTTR tile 07:13:30.
+    - `hours_hms`: 52.1667 h = 52:10:00, and None gives "".
+- **Not tested:**
+  - A real photo upload with the new rule.
+  - The Area Manager notification: no upload completed a set, and the push needs a manager login with an app token.
+  - The desk form / list and the NOC Summary page in a browser (cache cleared; not looked at).
+- **Pending items:**
+  - **Main site:** deploy together with the app change, and run `bench migrate` for `field_photo`.
+  - Existing complaints with A / B photos and no Fibre Pulling answer still show the photos (the fields show while they have a value).
+  - Performance Leaderboard still shows Avg MTTR in Frappe's Duration format ("7h 13m").
+  - An MTTR of 100 hours or more sorts out of order in the two reports (the column sorts as text).
+  - The two reports were not looked at in a browser.
+
+## 2026-12-16: NOC executives' edit lock, complaint History tab, Registered On, Next-tab buttons, crews on the NOC map, RFO Type master
+
+- **Summary:**
+  - **Edit lock for NOC executives (Complaint Information):**
+    - Who counts as a NOC executive: a user with the NOC Head role who is not the new EVision Settings field **Complaint edit approver** (meant for Rishi) and not a System Manager. There is no separate NOC Executive role.
+    - For them a complaint is locked once it is restored (Fiber Restored, Awaiting Operator Confirmation, Resolved, Closed), or once it is from an earlier day. The day runs midnight to midnight and counts from when the complaint was created.
+    - **Workflow actions are never held up.** Frappe reloads the complaint for a workflow action, so it changes only the stage.
+    - Empty RFO / RFO Type / Remarks / closed-on times can still be filled in, because Close needs them.
+    - Any other change is refused on the server (`check_edit_lock`). On the form the fields become read only, with a **Request Edit** button.
+    - New doctype **Complaint Edit Request**. The approver gets a bell notification and an **Edit Requests** button on the complaint to approve or reject.
+    - An approval lets that executive edit that complaint until midnight. Requests and decisions are added as comments on the complaint.
+  - **History tab** on the complaint, grouped by day: registered, each stage change (from → to) and each edit, with who and when, plus edit requests and decisions. Built from Frappe's Version log (`get_complaint_history`).
+  - **Registered On** (`registered_on`): the creation time. Shown in the complaint list and its filters. Patch `complaint_registered_on` fills existing complaints and adds the column after Operator in the list's saved columns.
+  - **"Next" button** at the bottom of every complaint tab, opening the next visible tab.
+  - **NOC map, team availability team-wise:**
+    - One crew = 1 Splicer + 1 Assistant Splicer (`make_crews`).
+    - Partners on the same open complaint pair first. Free splicers and free assistants then pair in member order. Anyone left over is "without partner".
+    - Chips show crews free / busy / without partner. The roster shows the same line.
+    - The map draws one two-person pin per crew instead of one per person. People who are not punched in and not on a job are left off the map, but stay in the roster.
+  - **RFO Type master** (new doctype **RFO Type**: name, Enabled, Description; NOC Head can add and rename):
+    - RFO Type and Reason for Delay in Aligning the Team link to it. The form offers only enabled types.
+    - The mobile app's RFO list (`field_job_rfo_options`) and the NOC sheet import read the master.
+    - Patch `rfo_type_master` loads the old dropdown (47 types, same order), any Customize Form options, and every value already on complaints, then removes those Property Setters.
+    - In Master Data as "RFO Types".
+- **Reason:** User's requests of 2026-12-16:
+  - NOC executive cannot edit restored complaints; changes go to Rishi for permission; they edit only today's complaints, counted from midnight to midnight (user's choice). Complaint flow stages must still move on without waiting for permission.
+  - The created date visible in the list.
+  - Complaint history: who solved it the next day, and so on.
+  - A Next button on every tab.
+  - On the map, team availability team-wise (1 splicer + 1 rider = 1 team).
+  - An RFO Type master so more types can be added.
+- **Upgrade safety:** only the emp_tracking app changed: own doctypes, patches and documented form / layout APIs. The Next button uses `frm.layout.tabs` (checked on Frappe 16.54) and is guarded so it never breaks the form.
+- **Files or modules affected:**
+  - `emp_tracking/emp_tracking/doctype/complaint_edit_request/` (new: json, py)
+  - `emp_tracking/emp_tracking/doctype/rfo_type/` (new: json, py)
+  - `emp_tracking/emp_tracking/doctype/complaint_information/complaint_information.{py,js,json}`
+  - `emp_tracking/emp_tracking/doctype/evision_settings/evision_settings.{py,json}`
+  - `emp_tracking/emp_tracking/page/noc_dashboard/noc_dashboard.{py,js}`
+  - `emp_tracking/emp_tracking/page/workforce_dashboard/setup.py`
+  - `emp_tracking/noc_complaint_import.py`
+  - `emp_tracking/patches/complaint_registered_on.py`, `rfo_type_master.py` (new) and `delay_reason_to_remarks.py` (falls back to the master); `emp_tracking/patches.txt`
+- **Testing (newsite.local only):**
+  - `py_compile` on all changed Python files and `node --check` on both JS files: OK. JSON files parse.
+  - `bench --site newsite.local migrate`: OK.
+    - `complaint_registered_on` filled 28,668 complaints, all equal to their creation time, and added the list column.
+    - `rfo_type_master` added 47 RFO Types. No complaint value is missing from the master, and no Property Setters are left.
+  - Edit lock, with temporary users (an executive and an approver), everything rolled back — 13 of 13 checks passed:
+    - The executive's edit was refused on an earlier-day complaint and on a restored one, and allowed on today's open one.
+    - Filling an empty RFO and the Start Verification workflow action went through on a locked complaint.
+    - Requesting is refused for non-executives and repeats return the same request. Only the approver can decide.
+    - After approval the edit is allowed (valid till 2026-12-17 00:00). A rejected request stays locked. The approver and Administrator are not locked.
+  - The first run found that Area Manager (Login) (filled automatically from the Area Manager) counted as an edit and blocked workflow actions. Fixed by skipping auto-fetched fields, then re-tested.
+  - History of a test complaint listed registered, the stage change, the request, the approval and the edits, with names and times.
+  - Crews: `get_team_availability` on newsite gave busy crews for the pairs on open complaints (nobody punched in today). A made-up team checked the pairing rules (busy pair, free pair, one without partner; an absent assistant and a Team Leader left out).
+  - RFO master (rolled back): the app list has 47 types in the old order. A new type is named with single spaces and offered to the app; a disabled one is not offered; a duplicate is refused. A Closed complaint with an RFO Type still saves. A spacing bug in new type names was found and fixed in `autoname`.
+  - **Not tested:**
+    - In a browser: the form lock look, Request Edit / Edit Requests dialogs, History tab, Next buttons, crew pins and chips.
+    - Logging in as a real NOC executive.
+    - The main site (no code deployed there, no data changed).
+- **Pending items:**
+  - Main site: deploy and migrate, then set EVision Settings > Complaint edit approver to Rishi's login. Until it is set, Rishi (NOC Head) is treated as an executive, and requests are refused with a message to set it.
+  - Users with both NOC Head and Area Manager roles would also be locked as executives. Not checked on the main site.
+  - Browser check of the new form and map parts.
+
+## 2026-12-15: Complaint photos re-encoded with Pillow; no shared URLs from de-duplication
+
+- **Summary:** `field_job_photo` re-encodes every photo with Pillow (`_reencode_photo`, replacing `_photo_extension`) before storing it:
+  - Only the picture is kept. Data appended to the file (an HTML "polyglot") and EXIF metadata (GPS position, phone model) are dropped. The picture is first turned upright, since EXIF held its orientation.
+  - PNG stays PNG (transparency kept); JPEG and WEBP are stored as JPEG at quality 85.
+  - A unique image comment (complaint, end, random part) makes each upload's bytes unique. Frappe's File de-duplication by content hash therefore never gives the photo another file's URL. Every photo gets its own `/files/<complaint>-<A|B>-end….jpg`.
+- **Reason:**
+  - User's request ("fix the photo dedupe and re-encode with Pillow"), after field-flow re-test #2.
+  - A photo with the same bytes as an existing public file got that file's URL.
+  - Images with extra data appended were accepted.
+- **Upgrade safety:** Frappe core is not changed. `File.save_file` has no switch to skip de-duplication, so the content is made unique instead.
+- **Files or modules affected:** `emp_tracking/emp_tracking/doctype/complaint_information/complaint_information.py`. No app change.
+- **Testing:**
+  - `py_compile` OK.
+  - `_reencode_photo` on newsite with sample images, no database writes:
+    - A JPEG with EXIF (GPS and orientation) and HTML appended came out rotated upright, with no EXIF and no HTML.
+    - The same input twice gave different bytes.
+    - PNG kept RGBA, and WEBP became JPEG.
+    - HTML, GIF, cut-off JPEG and empty files were refused.
+  - Over HTTP on CMP-2611-40796 as its Splicer, the same JPEG was sent three times (A, A again, B), the first time with the phone name `p.html`. Each got its own URL: `CMP-2611-40796-A-end.jpg`, then `…-A-endbb7671.jpg`, then `…-B-end.jpg`. The replaced A file was deleted.
+  - Cleanup: test Files, comments and Deleted Document rows deleted; fields and `modified` restored. The snapshot matched the one taken before.
+  - Field-flow-tester re-test #3 on newsite, 16:10–16:33:
+    - Dedupe fixed: four uploads of identical bytes got four separate URLs, and no other file's disk file was removed.
+    - Re-encode fixed: EXIF / GPS removed and the photo upright; appended HTML / ZIP removed; WEBP to JPEG; transparent PNG kept; CMYK to RGB.
+    - A 400-megapixel "bomb" PNG was refused in under 0.1 s, and the server stayed responsive.
+    - All earlier fixes still hold. Cleanup was verified against a snapshot.
+  - Not tested: a phone.
+- **Pending items:**
+  - Deploy to the main site with the other changes of today.
+  - Found in re-test #3, not fixed yet:
+    - **R3-1:** a cut-off JPEG is accepted and stored, padded with grey. `frappe/utils/image.py` sets Pillow's `LOAD_TRUNCATED_IMAGES = True` for the whole web worker.
+    - **R3-2:** images between Pillow's warning and error limits (about 90–179 megapixels) are fully decoded, which costs up to about 0.7 GB of memory each.
+    - **R3-3:** MPO JPEGs (a multi-picture format some phone cameras write) are refused.
+
+## 2026-12-15: Complaint photos uploaded in one request; upload file types limited (newsite)
+
+- **Summary:**
+  - **`field_job_photo(complaint, employee, end)`** is now one multipart POST with the image in `file`, replacing the File-name version from earlier today.
+    - It checks end, person and step first.
+    - It reads the image (10 MB max) and detects the format from the content with Pillow: JPEG / PNG / WEBP only.
+    - It creates the File itself (`<complaint>-<A|B>-end.<ext>`) attached to the complaint and field.
+    - It deletes the earlier photo(s) of that end. `_check_photo_file()` is removed.
+  - An invalid RFO value is shortened to 60 characters in the refusal message.
+  - **newsite.local only, a setting (not code):** System Settings → Allowed File Extensions was empty (any type), now JPG, JPEG, PNG, WEBP, GIF, PDF, XLS, XLSX, CSV, KMZ, KML, DOC, DOCX, TXT, JSON, ZIP. That covers images plus the types already stored on the site (xls / xlsx / kmz) and common office / data files. HTML, SVG and JS uploads are refused.
+- **Reason:** Re-test findings:
+  - any recent unattached image of the shared API user, such as a punch photo, could be claimed as a complaint photo (N4);
+  - replaced photos stayed attached (N2);
+  - an over-long RFO was echoed whole (N3);
+  - HTML / SVG uploads were served from the site's address (F8).
+- **Not changed:** Error Log rows on refusals (N1). Frappe's `handle_exception` logs every exception while `developer_mode` is on (as on newsite) and only 500s otherwise.
+- **Files or modules affected:** `complaint_information.py`. Site setting: newsite System Settings. App side: EmployeeTracker app CHANGELOG, 2026-12-15.
+- **Testing:**
+  - `py_compile` OK; the dev server reloaded at 15:44.
+  - App `tsc` 0 errors; unit tests 94/94.
+  - Field-flow-tester re-test #2 on newsite, about 15:45–16:05:
+    - All four fixed: photo checked by content and old photo deleted (N2), RFO message shortened (N3), other uploads can't be claimed (N4), HTML / SVG / JS uploads refused while xlsx / kmz / png still work (F8).
+    - The earlier fixes still hold.
+    - Photos: JPEG / PNG / WEBP stored and served; HTML / SVG / text / GIF / HEIC / empty / cut-off refused; 11 MB refused; a wrong person or step creates no File.
+    - Cleanup verified against a snapshot. That included Workflow Action and Error Log rows left by the earlier run.
+- **Pending items:**
+  - Main site: set the same Allowed File Extensions there too, after checking which types it stores.
+  - Low, found in re-test #2:
+    - When a photo's bytes match an existing public file, Frappe re-uses that file's URL (content de-duplication), so the stored URL can show another file's name. Deleting stays safe.
+    - Images with extra bytes appended are accepted; re-encoding with Pillow would remove that and strip EXIF / GPS.
+  - Deploy the server and app changes together.
+
+## 2026-12-15: Complaint Information: field-job methods hardened after the test run
+
+- **Summary:** fixes in `complaint_information.py` for findings of the field-flow test run on newsite.
+  - **Empty employee:** `_field_job_doc()` is now the single person check for `field_job_action`, `field_job_rfo` and `field_job_photo`. An empty or null employee no longer matches an empty 2nd Rider / 2nd Splicer slot. Before, `employee=null` could save the RFO or Accept, and the comment read "by None".
+  - **Bad parameters:** `_clean_param()` handles them. All parameters default to `None`. A missing, list / dict or over-long (over 140 characters) complaint / employee / end / file is refused with a message. Before, these gave a 500 (TypeError or ProgrammingError, with a filter reaching `db.get_value`). Free text (reject reason) and the RFO values have no length cap; the RFO values must still be dropdown options.
+  - **`field_job_photo(complaint, employee, end, file)`:** takes the File **name** from `upload_file`, not its URL. `_check_photo_file()` accepts only:
+    - a File created by the same API user within 30 minutes;
+    - not attached elsewhere;
+    - .jpg / .jpeg / .png / .webp by both name and stored URL (HEIC dropped);
+    - with real image content (Pillow `verify`);
+    - whose bytes are not already attached to another document.
+  - The response and comment use the cleaned end (A / B).
+- **Reason:** The test run could:
+  - attach the site logo, a re-upload of another complaint's photo, or an HTML file named `.heic` as a photo;
+  - act with a null employee;
+  - get 500s from bad input.
+- **Files or modules affected:** `emp_tracking/emp_tracking/doctype/complaint_information/complaint_information.py` (no doctype or schema change). App side: EmployeeTracker app CHANGELOG, 2026-12-15 (sends the File name).
+- **Testing:**
+  - `py_compile` OK. The newsite dev server reloaded the file at 15:26.
+  - Full re-test by the field-flow-tester agent on newsite, 15:29–15:37:
+    - All five items are fixed (photo files, empty employee, In Progress / Fiber Restored, bad parameters, cleaned end).
+    - Over HTTP: null / empty / missing employee → 417; list or dict values → 417 "must be text"; over-long → 417 without echo.
+    - Photos: the logo file, an old file, a file attached elsewhere, a copy of another complaint's photo, HEIC / GIF / HTML / SVG and HTML bytes named .png were all refused. A fresh PNG / JPG / JPEG / WEBP for A and B was accepted.
+    - In Progress / Fiber Restored were tested in-process with rollback; no complaint is at those steps on newsite.
+    - The final snapshot matched the before-snapshot. Two accidental HTTP writes (Accept on CMP-2611-34943, RFO on CMP-2611-40796) were restored, and the restore was verified.
+  - New low findings, not fixed yet:
+    - each refusal can write an Error Log row;
+    - replaced photos stay attached;
+    - an invalid RFO is echoed in full;
+    - any fresh unattached image from the shared API user (for example a punch photo) can be claimed if its File name is known.
+- **Pending items:**
+  - Main site: deploy with the app update. The old app sends `file_url` and will get "File is required" until it is updated; the photo feature isn't released yet.
+  - Not fixed here, by decision:
+    - the shared API user's broad permissions and key (F1);
+    - public photo files (F7);
+    - no `allowed_file_extensions` (F8);
+    - 500s raised inside Frappe's own `upload_file` (core, not changed).
+
+## 2026-12-15: Complaint Information: A End / B End photos from the mobile app
+
+- **Summary:**
+  - Two new **Attach Image** fields in "Restoration & Closure", under Remarks: **A End Photo** (`a_end_photo`) and **B End Photo** (`b_end_photo`).
+  - New whitelisted `field_job_photo(complaint, employee, end, file_url)` in `complaint_information.py`, for the EmployeeTracker app. It checks the same things as `field_job_rfo`:
+    - the employee is the Splicer / Assistant Splicer / 2nd on the complaint;
+    - the step is Accepted / In Progress / Fiber Restored;
+    - the file exists, is an image, and isn't attached to another document.
+  - It then attaches the File to the complaint (`attached_to_field`), sets the field with `db_set`, and adds an Info comment.
+- **Reason:** The user's request: "give option to them to upload A end and B end photo".
+- **Files or modules affected:** `emp_tracking/emp_tracking/doctype/complaint_information/complaint_information.json` and `complaint_information.py`. App side: EmployeeTracker app CHANGELOG, 2026-12-15.
+- **Note on `modified`:** the doctype JSON's `modified` is now `2026-12-15 16:31:00`.
+  - It was already `16:30` from an earlier change today, later than the actual time (about 14:25 on the server).
+  - Migrate re-reads the doctype only when this value is newer than the database's, so it had to be raised above 16:30.
+- **Testing:**
+  - newsite.local: `frappe.reload_doc` for the doctype; columns `a_end_photo` / `b_end_photo` exist.
+  - Script with rollback (test files removed):
+    - It set the A photo on an Accepted complaint and attached the File.
+    - It refused a wrong employee, end "C", a missing file, a non-image, a complaint at "Assigned to Maintenance Team", and the photo of another complaint.
+  - End to end over HTTP as `mobileapp@newsite.local`: upload, then `field_job_photo`; the field and the image URL worked. Cleaned up afterwards.
+  - Not done: a full `bench migrate`, the desk form in a browser, the main site.
+- **Pending items:**
+  - Main site: deploy, then `bench migrate` (adds the two fields) and restart.
+
+## 2026-12-15: Complaint Information: cleared vendor stays cleared; later-stage fields locked until their stage
+
+- **Summary:**
+  - **Assigned Vendor:** filled from the LINKID's Network Link only when the LINKID is set or changed (server `fill_from_link` and the form's `linkid` handler). The field's `fetch_from: linkid.mapped_vendor` + `fetch_if_empty` was removed. It refilled the vendor on every save after NOC had cleared it.
+  - **Stage locks** on the form (doctype `depends_on` / `read_only_depends_on`):
+    - Team, Assigned Vendor, Splicer / Assistant Splicer and their 2nd, Assignment Remarks: locked at New and NOC Verification, editable from Assigned to Area Manager. The role rule on Team / Vendor / Splicers stays.
+    - Fibre Pulling and Restoration & Closure (RFO, RFO Type, Remarks): shown from Accepted (before: from Assigned to Area Manager / Assigned to Maintenance Team). They stay shown on a complaint that already has data there.
+    - RKBG SR Closed On: editable from Fiber Restored. Company SR Closed On: from Awaiting Operator Confirmation. A time typed early was kept by the server's stamping and made MTTR / SLA wrong.
+    - Reason for Delay / Delay Remarks: shown once the call was assigned to a team (or when already filled).
+- **Reason:** The user reported "i selected no vendor still again it is applying vendor", then "in noc complaint we are able to enter info of further stage before hand that too without moving stage to next stage".
+- **Files or modules affected:** `emp_tracking/doctype/complaint_information/complaint_information.json`, `complaint_information.py`, `complaint_information.js`.
+- **Testing:**
+  - newsite.local migrated; the new rules are in DocField, and no Property Setter overrides them.
+  - Vendor logic tested on newsite without saving (rolled back), on CMP-2611-34940:
+    - cleared vendor on the same LINKID stays empty;
+    - a changed LINKID gives its vendor (J R COMUNICATION);
+    - a new complaint gets its LINKID's vendor.
+  - The new field rules were evaluated in Node for all 11 workflow states, with the Area Manager role; the table matched the stages above.
+  - `node --check` and the JSON parse passed.
+  - Not tested: the form in a browser, and the main site. INC000263055443 is not on newsite.
+- **Pending items:**
+  - Form-level only. The mobile app and API keep their own server checks: RFO from the app is already limited to Accepted / In Progress / Fiber Restored.
+  - Main site needs a deploy and migrate.
+
+## 2026-12-15: Blue form buttons kept readable on hover
+
+- **Summary:** The blue top-right buttons drop Frappe's grey `btn-default` class when made blue: "Send to Area Manager" / "Send to …" (FTTH Work Order), "Match & Import" (KMZ Upload), "Start Import" / "Run Again" (FTTH Import) and "Mark Present" (Employee Checkin).
+- **Reason:** The user asked why "Send to Area Manager" looked blank on hover. `add_custom_button` makes a `btn-default` button. Adding `btn-primary` left both classes, so on hover the light grey background showed under the white text.
+- **Files or modules affected:** `ftth/doctype/ftth_work_order/ftth_work_order.js`, `emp_tracking/doctype/kmz_upload/kmz_upload.js`, `ftth/doctype/ftth_import/ftth_import.js`, `public/js/employee_checkin.js`.
+- **Testing:** `node --check` passed on all four. Not tested: the hover in a browser.
+- **Pending items:** Hard refresh (Ctrl+Shift+R) to see it. The main site needs a deploy.
+
+## 2026-12-15: FTTH Work Order: "Edit KMZ route" button on the Route Map
+
+- **Summary:** The Route Map on the Location & Survey tab now has an **✏️ Edit KMZ route** button at its top left, under the zoom buttons.
+  - It opens the same route drawing map as "Draw Route on Map" in the KMZ section of the Distance & RFS tab: A / B ends pinned, click to add checkpoints, ODF / Encloser insert.
+  - After saving, the form reloads and the Route Map shows the new route.
+  - The button follows the same rule as that one: it shows for a saved work order whose A End Permission is not "No", and only to users who may edit the work order.
+  - Then the old "Draw Route on Map" button (field `draw_kmz_route`) was removed from the KMZ section of the Distance & RFS tab, with its click handler. A End Permission changes now show / hide the Route Map button instead.
+- **Reason:** The user asked: "here only give option to edit kmz file instead of in another tab", then "remove the draw route button from the other tab".
+- **Files or modules affected:** `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.js` (`ftth.route_edit_button`, called from refresh and `lock_stopped_entry`), `ftth_work_order.json` (field `draw_kmz_route` removed, `modified` bumped).
+- **Testing:** `node --check` passed and the JSON parses. newsite.local migrated: the `draw_kmz_route` field is gone from FTTH Work Order (DocField count 0). Not tested: the form in a browser, or on the main site.
+- **Pending items:** Check in a browser after a hard refresh (Ctrl+Shift+R). The main site needs this deployed first.
+
+## 2026-12-15: HR-EMP employees merged into their RKBG employee records (newsite only, data)
+
+- **Summary:** newsite.local, data only. 44 HR-EMP-… Employee records were merged into the RKBG-MID-… record of the same person, with Frappe's rename-with-merge (`frappe.rename_doc(..., merge=True)`).
+  - Every link moved and the HR record was removed. The links covered team members, complaints' splicer / assistant splicer and their 2nd, attendance, check-ins, location pings, Field Staff, team leaders and monthly performance.
+  - 30,000+ links moved. No merge failed, and no link is left on a merged HR id.
+  - The matching was by name, with the user's choices:
+    - 38 clear matches, plus 5 likely ones: Malik Arjun Talwar → Mallikarjun Viranna Talawar, Ajay Hinge → Ajay Bojappa Shinge, Chetan Kadam → Chaitanya Kishor Kadam, Gaurav → Gaurav Makarand Thorat, Deepak → Dipak Madhukar Lad.
+    - Tejas (HR-EMP-00035) → Tejas Gangadhar Chavan (RKBG-MID-00085).
+    - Skipped: Abhishek (HR-EMP-00063) and Pratap Kachave (HR-EMP-00031). No RKBG match: Hemant Chaudhari, Ram Jamadar, Demo Shift Employee and the old test employees HR-EMP-00001–00012. These 16 HR-EMP records stay.
+  - Copied names refreshed to the RKBG spelling (278 rows): Maintenance Team Member, Attendance, Employee Checkin, Staff Monthly Performance and Maintenance Team leader names.
+- **Reason:** The user asked: "replace all HR id person with matching RKBG id". The team member lists used HR-EMP records with no app login, so punches and phone locations from the app (RKBG-MID records) never showed on the NOC map.
+- **Files or modules affected:** none (data on newsite.local). Full database backup taken first: `sites/newsite.local/private/backups/20261215_115820-newsite_local-database.sql.gz`.
+- **Testing:**
+  - Merge tested first on one person (Dhammadeep Jondhale: 1,074 links moved; RKBG-MID-00003 went from 131 to 1,205), then the other 43. For each, links left on the old id = 0 and the old record is gone.
+  - Afterwards all 27 active team members are RKBG ids. `get_team_availability` places Dhammdip Jondhale at his phone location (none before), and 2026-12-01 shows 2 present (1 before).
+  - 1,485 complaints still name an HR id; these belong to the skipped / unmatched people.
+  - Not tested: screens in a browser.
+- **Pending items:**
+  - Decide Abhishek, Pratap Kachave, Ram Jamadar and Hemant Chaudhari (most of the 1,485 complaints).
+  - Main site not touched: it needs the same check, once its API key works.
+
+## 2026-12-15: Demo logins for testing the OverHead (FTTH Work Order) flow (newsite only, data)
+
+- **Summary:** newsite.local, data only. The user asked for a login demo to test the OverHead project flow.
+  - New demo users: `projecthead@demo.local` (role Project Head) and `splicing@demo.local` (role Splicing Team).
+  - With the existing `areamanager@demo.local` (Area Manager, Area 1), `fiberteam@demo.local` (Fiber Team "Amrut Rathod") and `finance@demo.local` (Accounts User), every stage owner now has a login.
+  - All five use the same demo password, the one already in `workforce_dashboard/demo.py`. The password of the three existing users was reset to it. It is not written here.
+- **Reason:** The user asked: "did you made login demo? i want to test the flow". The user chose "Overhead Project Flow".
+- **Files or modules affected:** none (users and roles on newsite.local only).
+- **Testing:** All five were logged in over HTTP on the bench server.
+  - Each login returns "Logged In".
+  - Work orders visible: Project Head, Area Manager, Splicing Team and Accounts 3,013; Fiber Team 14 (only its own team's).
+  - Fiber Team and Splicing Team land on the work order list. Project Head and Area Manager land on Helpdesk, as these roles have no home page; Accounts lands on the Workforce dashboard.
+  - Not tested: walking a work order through the stages in a browser.
+- **Pending items:**
+  - Project Head and Area Manager open Helpdesk after login. The work order list must be opened by hand, or a home page set for those roles.
+  - Main site untouched.
+- **Follow-up, same day:** the user asked for logins matching `Roles_Responsibility_Overhead.docx` and chose "quick logins": one demo login per document role, on the closest existing role. All use the same demo password (`management@demo.local` reset to it too). Missing roles (Project Manager, Field Supervisor, Stock In-charge, Senior Manager, NOC, Splicer, Rider, Assistant Splicer, Maintenance Vendor) were not created.
+  - `projectmanager@` → Project Head; `seniormanager@` → Project Head + FTTH Manager.
+  - `fieldsupervisor@` → Area Manager; `stock@` → Stock User + Stock Manager.
+  - `nochead@` → NOC Head.
+  - `noc@`, `splicer@`, `rider@`, `asstsplicer@`, `vendor@` → Maintenance Agent.
+  - Testing: all 16 demo logins were logged in over HTTP and the visible records counted.
+    - Work orders 3,013 (Fiber Team 14), complaints 28,667, stock entries 1,567, each only for the roles that have access.
+    - Management sees neither work orders nor complaints, although the document gives it view of all.
+  - Limits of the quick logins:
+    - Splicer, Rider, Assistant Splicer and Maintenance Vendor see all complaints, and Field Supervisor all work orders, not only their assigned ones.
+    - Most land on Helpdesk after login.
+
+## 2026-12-15: NOC Map: team availability today
+
+- **Summary:**
+  - The NOC Dashboard's Map tab has a **Teams today** strip above the map, one chip per maintenance team: present / members, how many are free and how many busy.
+    - Hovering a chip lists every member with their state.
+    - Clicking a chip shows only that team's complaints and people; clicking it again shows all.
+  - What the states mean:
+    - **Present:** punched in today (any Employee Checkin) or a submitted Attendance of Present / Half Day / Work From Home. Punches count because attendance marking is paused on the main site until 2027-01-01.
+    - **Busy:** put on a complaint that is open now, as splicer, assistant splicer or their 2nd. **Free:** present and not busy.
+  - **People on the map:** each member's last phone location today (Location Ping) as a pin with their initials and a border in the team colour.
+    - The pin is green when free, orange when busy, grey when not punched in, and faded when the location is over an hour old.
+    - Hovering shows name, role, team, state and the time of the location. "People on map" hides the pins.
+  - **What a busy person is working on:**
+    - Clicking a person pin opens a person card in the side panel: state, where the pin's position comes from, and each open complaint they are on (building, ID, status, how long open, their role on it, e.g. Splicer / 2nd Assistant Splicer).
+    - Dashed lines join the person to those complaints, and clicking a complaint shows it as a pin click does.
+    - Clicking a team chip opens the team roster: busy first, then free, then not punched in, with their complaints and where each one is on the map.
+    - Pin and chip hovers name the building and status, not just the ID.
+  - **Every team member on the map**, not only those with a location today:
+    - Without a location today, the pin uses the last location of an earlier day, else sits beside the complaint they are on, else at their saved home location (⌂).
+    - These pins are faded, and the hover, card and roster say which position is used. Members with none of these show "not on map" in the roster.
+    - Pins on the same spot are spread so each can be clicked.
+  - **Employee symbol:** a map pin with a white person inside (a house when shown at home). The inside is the state colour and the outline the team colour; it replaces the round initials pin.
+    - Its class is now `noc-emp-pin`. The first version's `noc-person` pin style also applied to the Employee Sheet's header, which uses that class name; that clash is gone.
+- **Reason:** The user asked: "show team availability on noc map", then "how we can display information like if occupied then working on which complaint and all", then "also show team members on the noc map", then "give another symbol for employee".
+- **Files or modules affected:**
+  - `emp_tracking/emp_tracking/page/noc_dashboard/noc_dashboard.py` (new `get_team_availability`, with `work` details, `JOB_ROLES` and position `source`)
+  - `emp_tracking/emp_tracking/page/noc_dashboard/noc_dashboard.js` (strip, people pins, styles: `renderTeams`, `teamTitle`, `drawPeople`, `personStatus`, `workRows`, `bindWorkRows`, `showPerson`, `showTeamRoster`, `clearJobLines`, `placeOf`, `whereText`)
+- **Testing:**
+  - Local: `node --check` passed.
+  - newsite.local, today: 6 teams, 27 members, 0 present. That is correct: newsite has no punches or locations today. Runs took 0.05–0.4 s.
+  - newsite.local, 2026-12-01: present matches a direct count of that day's punches (1: Omkar Chavan, TEAM 5, busy on CMP-2611-40575). Busy members show their open complaints.
+  - Person card, roster, chip hover and pin placement were rendered in Node from newsite's real data.
+    - Omkar Chavan's card reads: "Busy · Working on (1) Lunkad Daffodils CMP-2611-40575 · Assigned to Maintenance Team · as Splicer · 16d".
+    - Today, 4 of 27 members can be placed (beside their complaints); 23 show "not on map".
+  - Not tested:
+    - The page in a browser (strip, chips, pins, lines). Location-based pins could not be tried with data: no team member has ever sent a location on newsite.
+    - The function as a non-admin NOC user (no NOC Head user on newsite), and the main site.
+- **Pending items:**
+  - Main site: needs a deploy and a browser hard refresh (no migrate needed).
+  - Presence, busy and pins are only as good as the team member lists and the app's punches / location pings.
+  - Data issue found on newsite: all 27 team members point to HR-EMP-… Employee records with no app login, while the app is used by RKBG-MID-… records. Example: TEAM 4's "Dhammadeep Jondhale" is HR-EMP-00042, but the locations come from RKBG-MID-00003 "Dhammdip Dhondiba Jondhale". Such members never show as present or at a phone location. The main site's member lists need the same check; it could not be done (main-site API key returned 401).
+
+## 2026-12-15: Complaint push with the app's alert tone; RFO from the mobile app
+
+- **Summary:**
+  - **Alert tone:** the "new complaint" push to the Splicer / Assistant Splicer (`complaint_push.build_message`) and the System Manager test push (`send_test_push`) changed from channel/sound "default" to Android channel `complaints` and sound `complaint_alert.wav`. The app creates that channel from version 1.1.0 on. An older app still shows the push on its fallback channel with the phone's normal sound.
+  - **RFO from the app** (`complaint_information.py`):
+    - `field_job_rfo_options()` returns the RFO and RFO Type Select options from the doctype meta, so the app shows the same dropdowns as the desk.
+    - `field_job_rfo(complaint, employee, rfo, rfo_type)` saves both. It checks the same things as `field_job_action`: the employee is the Splicer / Assistant Splicer / 2nd on the complaint, the step is Accepted / In Progress / Fiber Restored, and both values are valid options. It saves with `db_set` and adds an Info comment naming who set it.
+- **Reason:** The user's request: the assigned Splicer / Assistant Splicer get the new-complaint notification with sound, and give the RFO with the existing dropdowns.
+- **Files or modules affected:** `emp_tracking/complaint_push.py`, `emp_tracking/emp_tracking/doctype/complaint_information/complaint_information.py`. App side: EmployeeTracker app CHANGELOG, 2026-12-15.
+- **Testing:**
+  - `py_compile` passed for both files.
+  - newsite.local, a script with rollback (nothing kept):
+    - The options call returned 4 RFO and 47 RFO Type choices.
+    - On Accepted complaint CMP-2611-40796 the save stored "Own Fiber Issue" / "PMC MSEB ACTIVITY".
+    - It refused a wrong employee (PermissionError), an invalid RFO, a missing RFO Type and a complaint at "Assigned to Maintenance Team".
+    - `build_message` gives channel `complaints`, sound `complaint_alert.wav`.
+  - After that test, `db_set` gets a copy of the values, so the method returns only rfo / rfo_type; not re-run after this one-line change.
+  - Not done: bench restart (running workers still have the old code), the HTTP call from the app, the main site.
+- **Pending items:**
+  - Deploy to the main site and restart the bench.
+  - The tone plays only in an app APK of version 1.1.0 or later; pushes with the app closed need Firebase for the APK.
+
+## 2026-12-15: NOC Summary: MTTR of complaints closed Out of SLA, and aging of Pending
+
+- **Summary:**
+  - New **Pending aging** column, right after Pending: the average age of the complaints / cuts still pending at the end of that row's last day (up to now when the row ends today). Hover shows the oldest one. Ages of a day or more read like "3d 4h".
+  - New **Pending aging** tile for the end of the range, with "N pending · oldest …" underneath. The footer shows the same figure.
+  - New **MTTR Out of SLA (h)** column in the SLA group of the summary table: the average received → closed hours of the complaints / unique cuts closed Out of SLA in that row. "–" when none were.
+  - Its footer shows the whole range's figure.
+  - New **MTTR Out of SLA** tile, with the number closed out of SLA underneath.
+  - Both are on by default. Views saved earlier get them switched on once, and Customize can hide them.
+- **Reason:** The user asked: "In NOC summary, add MTTR for close complaint which are out of SLA", then "And for pending complete also, so aging time".
+- **Files or modules affected:**
+  - `emp_tracking/noc_reports.py` (`avg_hours`, `pending_aging`, `summary_board`: row and tile `out_mttr`, `pending_aging`, `pending_oldest`)
+  - `emp_tracking/emp_tracking/page/noc_summary/noc_summary.js` (`ns_age`, tiles, columns, groups, cells, footer, NS_ADDED)
+- **Testing:**
+  - Local: `node --check` passed.
+  - newsite.local: `summary_board` for November 2025 was run 4 ways (SRs / Unique cuts × all days / busiest days only).
+    - The tile gives 23.1 h out-of-SLA MTTR against 13.1 h overall (304 closed out of SLA). Busiest days: 13.5 h against 6.1 h.
+    - In all 176 rows, a row has the figure exactly when it has closures out of SLA.
+  - Pending aging on newsite.local, 4 runs: November 2025 by day / busiest days / month (all teams), and 2026-11-15 to today by week. Each took 0.5 s or less.
+    - The aged count equals the Pending tile each time (7 / 7, 9 / 9).
+    - Every row with Pending has an aging, and rows without Pending have none.
+    - November 2025: average 88.5 h, oldest 540.4 h. The range up to today: average 979.8 h, oldest 1917.2 h.
+  - Not tested: the page in a browser, and the main site.
+- **Pending items:** Main site: needs a deploy and a browser hard refresh (no migrate needed).
+
+## 2026-12-15: Complaint: Reason for Delay in Aligning the Team is the RFO Type dropdown
+
+- **Summary:**
+  - "Reason for Delay in Aligning the Team" changed from free text to a dropdown with the same choices as **RFO Type**.
+  - Old typed reasons that are not one of those choices were moved into the complaint's **Remarks** as "Delay reason: <text>", and the field was cleared. Otherwise those complaints would fail to save.
+  - The NOC sheet import does the same: a sheet value matching an RFO Type is used, other text goes to Remarks.
+  - New **Delay Remarks** field (Small Text) beside the dropdown. The two now sit on their own two-column row under Time & SLA: Reason on the left, Delay Remarks on the right.
+- **Reason:** The user asked: "in Reason for Delay in Aligning the Team it should be same dropdown as RFO". The user chose the RFO Type list, and Remarks for the old text. Then: "also at side give remark option".
+- **Files or modules affected:**
+  - `emp_tracking/emp_tracking/doctype/complaint_information/complaint_information.json` (`delay_reason`: Select, RFO Type options; new `sec_delay`, `cb_delay`, `delay_remarks`)
+  - `emp_tracking/patches/delay_reason_to_remarks.py` (new, pre_model_sync) and `emp_tracking/patches.txt`
+  - `emp_tracking/noc_complaint_import.py` (`build`)
+- **Testing:**
+  - newsite.local: `py_compile` and `bench --site newsite.local migrate` passed.
+    - The patch is logged, and the field is a Select with the same options as RFO Type (column varchar 140).
+    - The 96 complaints that had typed reasons now have them in Remarks, and none still holds free text.
+    - A migrated complaint passes the Select check with "NORMAL CUT".
+    - After the Delay Remarks change, a second migrate passed (exit 0). The `delay_remarks` column exists, and the field order is sec_delay, delay_reason, cb_delay, delay_remarks.
+  - Not tested: the form in a browser, a re-run of the NOC import, and the main site.
+- **Pending items:**
+  - Main site: needs a deploy and `bench migrate`. The patch moves its typed reasons the same way.
+  - The two option lists are kept in sync by hand: a new RFO Type must be added to `delay_reason` too.
+
+## 2026-12-15: New Complaint: screenshot by paste only; Area and building from a WhatsApp-copied society line
+
+- **Summary:**
+  - Airtel FTTH message whose society line ends with the city and WhatsApp's time, e.g. `LOVENEST APARTMENT MOSHI Pune110:39 AM`: the time, the city (Pune / PCMC / Pimpri Chinchwad) and digits glued to the city are now dropped (`clean_society_line`). **Area = Moshi** and **building = Lovenest Apartment** then fill automatically. Before, the last word read was "AM", so no Area, and the building did not match.
+  - On the Complaint Information form, the screenshot field no longer shows Frappe's **Attach** button. A screenshot comes in only by **Ctrl+V** on the form or the **Paste Image** button. It is still read to text and fills the form, as before.
+  - After a paste, the file link and its remove (x) stay, so a wrong screenshot can be removed and pasted again.
+  - Field label and description now say "Or Paste Screenshot (Ctrl+V)". A desk save of the DocType at 09:24 today had brought back the old "Attach Screenshot" wording.
+- **Reason:** The user asked: "remove attach image in new complaint and just keep paste image", and "area is Moshi and building is Lovenest apartment so it should be auto filled".
+- **Files or modules affected:**
+  - `emp_tracking/emp_tracking/doctype/complaint_information/complaint_information.js` (`setup_paste_image`: CSS rule hides `.btn-attach` on the field; new `clean_society_line` used by `parse_complaint_message`)
+  - `emp_tracking/emp_tracking/doctype/complaint_information/complaint_information.json` (section / field label and description)
+- **Testing:**
+  - Local: `node --check` passed. The doctype JSON parses.
+  - Parser run in Node on the real file:
+    - The Moshi message gives node 26P, 0 customers, society "LOVENEST APARTMENT MOSHI".
+    - Older formats are unchanged: "VRUNDAVAN SANKUL,SHIVANE", "SIDDHARTH HEIGHTS WANWADI".
+    - Building numbers are kept: "GOLDEN TOWER 2", "WING B2".
+  - newsite.local:
+    - `locality_from_text("LOVENEST APARTMENT MOSHI")` gives Area Moshi (team area Area 6).
+    - `best_building_match` on node 26P's 11 Sites picks "Lovenest Apartment". On the raw line it matched nothing.
+  - Not tested: the form in a browser (hidden Attach button, Paste Image, full fill) and the main site. The main-site API key returned 401, so main-site data (Moshi Area, 26P Sites) was not checked.
+- **Pending items:**
+  - Main site: needs a deploy, `bench migrate` and a browser hard refresh. Moshi / Lovenest Apartment must exist there as on newsite, or the form asks to create the Area / pick the building.
+  - The main-site API key in Downloads needs renewing.
+
+## 2026-12-14: Employee Checkin: Office, Home and Field Hours on the day row
+
+- **Summary:**
+  - The one-row-per-day Employee Checkin (day entry) now also shows **Office Hours**, **Home Hours** and **Field Hours**, e.g. "0h 20m".
+    - They come from the phone's Location Pings of that day: time within an office's radius (Shift Location), within the employee's home radius (Employee Home Location), and at sites of complaints they were sent on.
+    - The rules are the same as the Field Staff Location Hours report and the NOC Employee sheet (`noc_dashboard.add_location_hours`).
+    - A day with no location from the phone leaves them empty, not "0h 00m".
+  - They are recomputed:
+    - when a punch of that day is saved;
+    - every hour, for today's and yesterday's rows, since pings keep coming while people work.
+  - On migrate, day rows of the last 60 days get them filled once.
+- **Reason:** The user asked: "employee checkin mein office hours, home hours and fields hours bhi dal do".
+- **Files or modules affected:**
+  - `emp_tracking/checkin_merge.py` (3 Custom Fields, `location_split`, `set_location_hours`, `refresh_location_hours`, backfill in `after_migrate`)
+  - `emp_tracking/hooks.py` (hourly `refresh_location_hours`)
+- **Testing:**
+  - Local: `py_compile` passed.
+  - newsite.local: `bench migrate` passed and the fields were created.
+    - 2 of 277 day rows had pings and got hours. The others stayed empty, which is correct: no pings.
+    - Ashok Narayan Dolas on 2026-11-23: office 0h 20m. The Field Staff Location Hours calculation gives 0.34 h office for that day, which matches.
+    - No punch row other than the day row holds hours.
+    - The hourly job ran without errors.
+  - Not tested: the Employee Checkin list in a browser, and the main site.
+- **Pending items:**
+  - Main site: needs a deploy and `bench migrate`.
+  - "Other" time (outside office / home / sites) is not shown on the row. It is still in the Field Staff Location Hours report.
+  - Hours Worked (first IN to last OUT) can be more than office + home + field when the phone was off or elsewhere.
+
+## 2026-12-14: App readiness on rkbg-iptech: attendance paused to 1 Jan 2027, auto-Absents removed, Employee Type aligned (site data)
+
+- **Summary** (user's decisions after a readiness check of the mobile app on the main site):
+  - **Attendance paused:** both Shift Types (Field 12 Hours / Office 09:30-18:30, Mobile App) now have Process Attendance After = **2027-01-01** (was 2026-12-11). HRMS marks nothing for December any more.
+  - **Auto-marked Absents removed:** 228 cancelled (114 on 11 Dec, 114 on 12 Dec), only for employee-days with no Employee Checkin.
+    - Kept: Half Day records, and the 2 Absents of people who punched that day.
+    - One of those (RKBG-MID-00006, 11 Dec) was cancelled by mistake during a test and restored at once as amendment HR-ATT-2026-01077-1, with the same status and shift.
+  - **Employee Type aligned with the shifts** (35 changed: 5 "Office" → Field Employee, 22 Office Employee → Field Employee, 8 Field Employee → Office Employee). Result: Field Employee 89, Office Employee 28.
+  - **Field staff (89) Punch-In Location = "Anywhere"** (88 changed). The app still saves GPS with every punch.
+- **Reason:**
+  - The readiness check found that HRMS marked ~115 people Absent each night because only 5 employees had the new APK.
+  - 80 employees could not punch in at all: field staff must punch from an approved home location or shift location, and only 1 of each existed.
+  - Employee Type contradicted the work people do (36 Riders / Splicers typed Office; Accounts / NOC / Project Manager typed Field).
+- **How:** REST API as the mobile API user, with one-off scripts kept outside the repo. Each ran as a dry run first, then applied. The pause was done before the cancellations so HRMS could not re-mark them.
+- **Files or modules affected:** none in this app (site data: Shift Type, Attendance, Employee).
+- **Testing:**
+  - Re-ran the read-only readiness check. Field / Office 89 / 28; no field employee blocked from punching. Absent since 11 Dec: 1 per day (people who punched); Half Day 2 per day.
+  - Test employee HR-EMP-00043 read back with the new type and rule before the bulk run.
+  - Updates: 96 ok, 0 failed. Cancellations: 228 ok, 0 failed.
+- **Pending items:**
+  - 12 office staff still cannot punch in: 11 with rule "Home or Office" and 1 "Office Only" (RKBG-MID-00019). No home location is approved and no Shift Location is on their shift. Needs an office Shift Location on their Shift Assignments, or approved home locations.
+  - 5 employees (company SWSPL) have no Holiday List; the app treats Sundays as off.
+  - 10 O&M managers are Office Employee but the app still tracks their GPS / location hours as field (designation contains "Maintenance").
+  - Before 1 Jan 2027, set Process Attendance After back to the real start once everyone has the app.
+
+## 2026-12-14: FTTH Work Order: A End "No" locks the form, Section Name before save, feeder partner, "Plan building"
+
+- **Summary:**
+  - **A End Permission "No" stops entry there.** Every editable field after it (71 fields: B end, Mail approval, Survey, Fiber & Splicing, Distance & RFS, Billing) becomes read-only on the form, and the Draw Route / Approve KMZ buttons are hidden. A red notice says why. These stay open:
+    - A End Permission (to change the answer);
+    - A End Photo;
+    - Site Status & Issues (to record why, or cancel).
+  - Saving an existing work order also refuses a change to a locked field. Yes opens everything again. New work orders (Extract & Fill), imports and patches are not checked.
+  - **Section Name is shown before saving.** It is filled as End Location / B End are typed or extracted. It is shown on opening when empty, without marking the form "Not Saved". The rule is the same as the server's, and names typed by hand or from HOTO are kept.
+  - **Check Feeder Partner** asks "Replace it with RKBG Group?". Replace rewrites the Feeder Partner line of the pasted WO Message; Keep leaves it.
+  - **Draw Route: insert a checkpoint as an ODF / Encloser.** Clicking a checkpoint now opens a menu instead of removing it at once. The choices are:
+    - **Insert as ODF** or **Insert as Encloser / JC**: asks for a name, adds the type word if missing ("Shree Heights" → "Shree Heights ODF"), saves a new **KMZ Point** on the work order's GIS, and links the checkpoint to it, so it is saved with the route.
+    - **Remove checkpoint**.
+    
+    The same name at the same spot reuses the existing point. Anyone who can edit the work order can insert. A comment on the work order records it. The user asked: "checkpoint 2 odf ya encloser hoga toh vo insert ka bhi option de do".
+  - **"Plan building" is dropped from the B End name** taken from Nearest ODF / JC, and from the name used to look up B End coordinates. Typos are covered ("Plan builiding Vitthal Seva Sadan" → "Vitthal Seva Sadan"). "Sai Building" stays.
+- **Reason:** The user asked:
+  - "if A end permission is no no moving further we will stop entry there itself";
+  - "before saving show data in section name";
+  - "if this error ask if replace with RKBG Group";
+  - "it should not include plan building na?".
+- **Files or modules affected:**
+  - `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.js` (`lock_stopped_entry`, `stopped_fields`, `approve_kmz_visible`, `fill_section_name`, `show_section_name`, `ask_replace_feeder_partner`)
+  - `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.py` (`check_stopped_entry`, `stopped_locked_fields`, `STOPPED_OPEN_FIELDS`)
+  - `emp_tracking/ftth/logic.py` (`PLAN_BUILDING` in `b_end_from_odf` / `b_end_building`)
+  - `emp_tracking/ftth/tests/test_logic.py`
+- **Testing:**
+  - Local: `node --check` and `py_compile` passed.
+  - Server: `unittest emp_tracking.ftth.tests.test_logic` ran 22 tests, all passed, including the new "Plan building" cases.
+  - newsite.local, with a work order set to No and rolled back:
+    - changing RSU was refused ("entry stops there, so RSU cannot be changed");
+    - Issue Detail saved;
+    - Yes together with RSU saved.
+  - Feeder partner line replacement and Section Name rules were tested in Node with sample data.
+  - `add_checkpoint_kmz_point` on newsite, rolled back:
+    - "Zz Test Heights" + ODF became "Zz Test Heights ODF", typed ODF, on the work order's GIS (S6F);
+    - the same call again returned the same point;
+    - "Zz Corner JC" kept its name and was typed Encloser / JC;
+    - an unknown type was refused.
+  - Not tested: the form in a browser (read-only fields, hidden buttons, the dialog, the checkpoint menu and prompt on the map), and the main site.
+- **Pending items:**
+  - Main site: needs a deploy.
+  - Existing B End values that already contain "Plan building" are not changed.
+  - A point inserted from a checkpoint is saved at once, even if the route is then not saved. It stays in KMZ Points and can be deleted there.
+
+## 2026-12-14: Floating reminder to fill the details of a new master record
+
+- **Summary:**
+  - On **every form**, a record made with **"+ Create a new …"** on a link field (quick entry or full form) is remembered as a **Master Data Reminder**. A new Area from the Complaint form's "Create new Area" dialog is remembered too.
+  - Any form that links to such a record shows a yellow bar in its sticky page header, so the bar stays at the top while scrolling. Example: "⚠ New Area **Wanwadi** was created: fill its details: Team Area, Area Manager **[Fill details Area →]** ×".
+    - The arrow opens the record in a new tab, so the form being filled is not lost.
+    - "×" hides the row for this browser session only.
+    - Back on the tab, the bar is checked again.
+  - **Done** when the new record has been saved again after it was made and none of its main fields is empty. Main fields are the mandatory, list-view, standard-filter or bold fields that can be edited. A deleted record closes its reminder.
+  - Forms make no extra server call unless they link to an open reminder.
+- **Reason:** The user asked: "while filling out details if someone has created new data in master of other, keep a Reminder at top floating to fill that details too and give arrow to that doctype". When asked, they chose: every form, and the reminder stays until the details are filled.
+- **Files or modules affected:**
+  - `emp_tracking/emp_tracking/doctype/master_data_reminder/` (new doctype: `register`, `open_keys`, `for_form`)
+  - `emp_tracking/public/js/master_reminder.js` (new: wraps `frappe.ui.form.update_calling_link`, draws the bar)
+  - `emp_tracking/hooks.py` (`app_include_js`, `EV_ASSET_VERSION` 20261214a)
+  - `emp_tracking/emp_tracking/doctype/area/area.py` (`create_locality` adds the reminder)
+  - `emp_tracking/emp_tracking/doctype/complaint_information/complaint_information.js` (shows the bar right after "Create new Area")
+- **Testing:**
+  - Local: `py_compile` and `node --check` passed.
+  - newsite.local (server): `bench migrate` passed and the doctype was created.
+  - Server-side test, rolled back:
+    - `create_locality("Zztest Locality")` added a reminder.
+    - `for_form` returned it with missing fields Team Area and Area Manager, and the link `/desk/area/Zztest%20Locality`. An Area with no reminder was not returned.
+    - Registering the same record twice kept one reminder, and a Single doctype was skipped.
+    - After Team Area and Area Manager were filled, the reminder stayed open until the record had been modified later. It was then closed as Done, with Details Filled On set.
+  - Not tested: the bar in a browser, a real "+ Create a new …" quick entry, the "×" button, and the main site.
+- **Pending items:**
+  - Main site: needs a deploy, `bench migrate` and a restart.
+  - Reminders are kept only for records created from now on.
+  - A record whose main fields are all filled by quick entry still shows "open it, check its details and save" until someone saves it again.
+  - Only System Manager can open the Master Data Reminder list.
+
+## 2026-12-14: Excel exports are formatted, not plain text
+
+- **Summary:**
+  - Every **Export → Excel** now downloads a formatted sheet. This covers list / Report view exports (e.g. Complaint Information, and the OverHead "Export to Excel" button) and query / script report exports. The sheet gets:
+    - a bold white header on dark blue, centred and wrapped;
+    - thin borders and light banded rows;
+    - a frozen header row and first column, with filter arrows on the header;
+    - column widths that fit the values (up to 50; longer text wraps);
+    - real date / date-time formats (dd-mm-yyyy hh:mm);
+    - for a report exported with "Include filters", the filters block on top with bold labels.
+  - Frappe's own export still runs first, unchanged (permissions, filters, columns, access log). Only the finished .xlsx is restyled.
+  - CSV, background (emailed) exports, files over 600,000 cells, and any file that fails to format download exactly as before. A failure is written to the Error Log.
+  - Same day, after the user sent an OverHead `sites_dashboard` file ("see no change in excel format"): the app's own dashboard downloads, which do not go through Frappe's Export, are formatted the same way. These are the OverHead Sites / Billing dashboards' "Export to Excel" and the Workforce dashboard's Excel. On those files:
+    - the title line is larger;
+    - the Filters / Generated lines are bold;
+    - the grouped table's Total row is bold.
+- **Reason:** The user said: "can you format the export excel properly it is just text".
+- **Files or modules affected:**
+  - `emp_tracking/overrides/xlsx_export.py` (new: `export_query`, `export_query_report`, `format_xlsx`, `format_xlsx_safe`)
+  - `emp_tracking/hooks.py` (`override_whitelisted_methods` for `frappe.desk.reportview.export_query` and `frappe.desk.query_report.export_query`)
+  - `emp_tracking/ftth/dashboards.py` (`export_board`), `emp_tracking/emp_tracking/page/workforce_dashboard/workforce_dashboard.py` (`export_excel`)
+- **Testing:**
+  - Local: `py_compile` passed. Ruff is not installed on the server, so no lint was run.
+  - newsite.local (server, through Frappe's request handler):
+    - Complaint Information export (28,667 rows): header styled, frozen at B2, filter A1:H28668, widths fitted, dates in a date format, banding and border rules present.
+    - "NOC Team Availability" report with a filters block: header found on row 3 (frozen at B4, filter from A3).
+  - Timing for 28,667 complaints × 11 columns: Frappe's export took 6.7 s and the formatting 18.6 s. Before the switch to conditional formats, the formatting took 65 s.
+  - OverHead dashboards on newsite: `export_board("sites")` (3,013 sites) and `export_board("billing")`. Every sheet had a styled header and filter arrows. The Summary header was found on row 5, below the title block. The grouped table's Total row was bold. No formatting errors were logged.
+  - Not tested: the Workforce dashboard download, opening the files in Excel and viewing them, a download from a browser, and the main site.
+- **Pending items:**
+  - Main site: needs a deploy and a restart. No migrate is needed.
+  - Background exports (Frappe emails a link) stay plain.
+  - Frappe's export also adds an "Owner" column on its own. It is still in the file.
+
+## 2026-12-12: Complaint between two team areas: both Area Managers are notified
+
+- **Summary:**
+  - New complaint fields **2nd Team Area** and **2nd Area Manager** (Location tab). The picker lists only the other team areas.
+  - **Automatic:** on a new complaint, or when its node / LINKID / site / position changes, the system finds the complaint's position. It uses the same order as the NOC map: the complaint's own position, the operator's, the LINKID's, the building's KMZ pin, then the middle of the node's KMZ pins. If another team area's boundary is within **EVision Settings → "Between two areas" (default 500 m)**, or the point lies inside that area, it becomes the 2nd Team Area. A short alert says how far away it is and where the position came from.
+  - **By hand:** NOC can set or clear the 2nd Team Area. A cleared value is not filled again until the position changes.
+  - **Notification:** when a complaint reaches **Assigned to Area Manager**:
+    - The managers of the team area and of the 2nd Team Area each get a **phone push** (their Employee's app and their login's app) and a **desk bell** (Notification Log) if they have a login.
+    - If a 2nd Team Area is added later at that step, only the new manager is told.
+    - A comment on the complaint records who was notified and who could not be reached.
+    - Before this change, Area Managers got no notification at all.
+  - NOC dashboard: an Area Manager's complaint count now also includes complaints of their team area and those where their area is the 2nd Team Area.
+- **Reason:** The user asked: "if complaint lies between two area then both area manager should be notified". When asked, they chose: NOC picks the 2nd area plus automatic detection near the boundary, and phone push plus desk bell. The A-end / B-end node fields could not be used: only 2 of 8,237 links have them.
+- **Files or modules affected:**
+  - `emp_tracking/emp_tracking/doctype/complaint_information/complaint_information.json` (2 fields), `.py` (`set_second_team_area`, `complaint_position`), `.js` (2nd Team Area picker)
+  - `emp_tracking/emp_tracking/doctype/area/area.py` (`metres_to_ring`, `other_team_area_near`)
+  - `emp_tracking/emp_tracking/doctype/evision_settings/evision_settings.json` / `.py` (`second_area_distance_m`, default 500)
+  - `emp_tracking/complaint_push.py` (`notify_area_managers`, `send_area_manager_alert`, `build_area_manager_message`; the old body is now `notify_field_team`)
+  - `emp_tracking/emp_tracking/page/noc_dashboard/noc_dashboard.py` (`add_complaint_counts`)
+- **Testing:**
+  - Local: `py_compile` and `node --check` passed.
+  - newsite.local (server): `bench migrate` passed.
+  - At a corner of Area 2's boundary, the nearest other area was Area 2 at 0 m for Area 1 / Area 3, and Area 6 at 237 m for Area 2. The centre of Area 5 found no 2nd area.
+  - A test complaint (node SVR → Area 1, placed at that corner) was saved. It got 2nd Team Area = Area 2 and 2nd Area Manager = Rahul Dilliwala. It was then moved through the workflow (Start Verification, Assign to Area Manager).
+    - The desk bell went to the Area 1 login: "lies between Area 1 and Area 2: please assign a team".
+    - With fake phone tokens and Expo stubbed (no real push sent), both managers got a push: "Assign a team: Airtel · FTTH / Wanowarie / Between Area 1 and Area 2 / INC… / Node SVR". The comment listed both.
+    - Clearing the 2nd Team Area kept it empty.
+    - Everything was rolled back.
+  - Not tested: a real push on a phone, how the mobile app handles a tap on the new `"type": "complaint"` push, and the desk view in a browser.
+- **Pending items:**
+  - Main site: needs a deploy and `bench migrate`.
+  - On newsite, only Area 1 has a login (a demo user) and no manager has a phone token. A manager is reached only once they sign in to the app or get a login. Sanket Khandare (Area 3) has no Employee linked to his Field Staff record, so he can only get the desk bell, once he has a login.
+  - The mobile app may need to handle `data.type = "complaint"` to open the complaint on tap.
+  - If the main site limits Area Managers with User Permissions, the second manager may not be able to open the complaint. This was not checked on the main site.
+  - Existing open complaints are not checked for a 2nd area until they are saved again.
+
+## 2026-12-12: NOC complaints: Team instead of Area, Area from the message, Splicer then Assistant Splicer
+
+- **Summary:**
+  - **Team replaces Area 1-6.** The complaint list's "Area" column (it showed the team area, Area 1-6) is now **Team**: TEAM 1-6 (or the vendor), in the team area's colour. It is followed by **Area**. On the form, "Assigned Maintenance Team" is labelled **Team**, and the hidden Team Area still sets the colours, the default team and the Area Manager.
+  - **Area = locality from the pasted message.** It is read from the last word(s) of the Airtel PON TT society line, e.g. "SIDDHARTH HEIGHTS WANWADI" → **Wanowarie**.
+    - Matching uses the NOC import's spelling list first (WANWADI → Wanowarie, KOREGAON PARK), then the locality names.
+    - If the name is unknown, a dialog asks: pick a close existing spelling (e.g. WANOWRI → Wanowarie), pick any other Area, **create a new Area** (placed under the node's team area, so it gets that Area Manager), or Skip.
+    - Lines ending in a building word (HEIGHTS, TOWER, COMPLEX…) are not taken as a locality.
+    - Area is editable now, and the node no longer overwrites it with Area 1-6.
+  - **Rider → Assistant Splicer, after Splicer.** The order is Splicer, Assistant Splicer, 2nd Splicer, 2nd Assistant Splicer. The field names `rider` / `second_rider` and the stored data are unchanged. The new name is used in:
+    - Maintenance Team member role "Rider" (renamed by a patch);
+    - phone notification text;
+    - mobile accept/reject message;
+    - NOC map panel;
+    - Team Map count;
+    - Field Staff Location Hours role filter;
+    - Employee Performance role labels.
+- **Reason:** The user asked: "in noc module replace Area with Team and area should be picked from [the message's] last word like Wanwadi, first keep splicer then assistant splicer". When asked, they chose:
+  - Team + locality Area;
+  - "create new or ask if it is existing because of spelling mistake";
+  - Rider → Assistant Splicer everywhere.
+- **Files or modules affected:**
+  - `emp_tracking/emp_tracking/doctype/area/area.py` (`locality_from_text`, `create_locality`, `BUILDING_WORDS`)
+  - `emp_tracking/emp_tracking/doctype/complaint_information/complaint_information.py` (`set_team_area_manager`, `fill_from_link`, `field_job_action` texts), `.js` (`fill_locality`, `ask_locality`, `area` handler, `fill_team_area_manager`, `load_team_people`, Assistant Splicer pickers), `.json` (labels, order, Area editable without the `linkid.area` fetch, Team in list / filter, Team Area hidden), `complaint_information_list.js` (Team and Area columns)
+  - `emp_tracking/emp_tracking/doctype/maintenance_team_member/maintenance_team_member.json` / `.py` (role option)
+  - `emp_tracking/complaint_push.py`
+  - `emp_tracking/emp_tracking/page/noc_dashboard/noc_dashboard.js`
+  - `emp_tracking/emp_tracking/page/team_map/team_map.py` / `.js`
+  - `emp_tracking/emp_tracking/page/employee_performance/employee_performance.py`
+  - `emp_tracking/emp_tracking/report/field_staff_location_hours/field_staff_location_hours.js`
+  - New patches `emp_tracking/patches/rider_to_assistant_splicer.py` and `emp_tracking/patches/complaint_list_team_column.py`, and `patches.txt`
+  - `emp_tracking/patches/team_members_from_sheet.py` (writes the new role, so a fresh site does not fail)
+- **Testing:**
+  - Local: `node --check` passed on the 5 changed JS files. `py_compile` passed on the changed Python files. Both JSON files parse.
+  - The form's parser was run in Node on the user's message. Result: INC000261945114, FTTH, down time 2026-11-20 03:44:26, 41 customers, node SVR, society "SIDDHARTH HEIGHTS WANWADI".
+  - newsite.local (server): `bench migrate` passed. Both patches ran: 11 members are now Assistant Splicer and 0 Rider are left; the list columns are now …, Status, Team, Area, ….
+  - `locality_from_text` results:
+    - WANWADI → Wanowarie; SHIVANE → Shivane; KOREGAON PARK → Koregaon Park; "…, BIBWEWADI" → Bibvewadi; "ABC SOCIETY, BANER" → Baner;
+    - WANOWRI → suggestions Wanowarie, Dhanori;
+    - "SIDDHARTH HEIGHTS" → nothing.
+  - `create_locality("wanwadi test", "SVR")` made "Wanwadi Test" under Area 1 with manager Akash Pardeshi. It was rolled back.
+  - A complaint (validated, not saved) with node SVR and Area Wanowarie kept Area = Wanowarie, Team Area = Area 1, Team = TEAM 1, manager Akash Pardeshi. Without a node, Area Baner gave Area 3 and Sanket Khandare.
+  - Doctype labels and order were checked through `get_meta`.
+  - Not tested: the form, the dialog and the list in a browser, and the mobile app's accept/reject text.
+- **Pending items:**
+  - Main site: needs a deploy and `bench migrate` (patches + doctype). Its saved list columns are updated by the patch only if they include "Area".
+  - Existing complaints still hold Area 1-6 in Area (from the old rule). They show correctly, but are not changed back to localities.
+  - Not renamed, as they are other data: Employee / Field Staff designation "Rider", Staff Monthly Performance designation "Rider", NOC Service Request "Rider" fields, and the map hover labels already saved in EVision Settings.
+
+## 2026-12-11: "Employee" tile on the HR Setup page
+
+- **Summary:**
+  - HRMS's **HR Setup** home page now starts with an "Employees" heading and an **Employee** shortcut tile. The tile is green and shows "N Active". Clicking it opens the Employee list.
+  - The Employee link in the HR Setup sidebar was already there and is unchanged.
+- **Reason:** The user asked: "in HR Setup add Employee list". The page showed only a chart and number cards.
+- **How:**
+  - `add_hr_setup_employee_shortcut()` runs at the end of `after_migrate`, in its own try block, because HRMS may re-import its standard workspace on migrate.
+  - It writes the shortcut row and the page layout straight to the database. `Workspace.save()` would export the page into the hrms app in developer mode.
+  - It is idempotent.
+- **Files or modules affected:** `emp_tracking/emp_tracking/page/workforce_dashboard/setup.py` (new function, `after_migrate`, `import json`, change log).
+- **Testing (newsite.local, on the server):**
+  - `py_compile` passed.
+  - The function was run twice and committed on newsite. The result was one shortcut (Employee, Green, "{} Active", status = Active). The page content now starts with header, shortcut, then the HRMS blocks.
+  - `get_desktop_page("HR Setup")` returns the Employee shortcut.
+  - The hrms app's files were not changed by this: `git status` in apps/hrms showed 10 changed files before and after. Those changes were already there.
+  - The cache was cleared.
+  - Not looked at in a browser.
+- **Pending items:**
+  - Main site: the tile appears after the next deploy, when migrate runs `after_migrate`.
+
+## 2026-12-11: "Frappe HR" tile on the desk home asks which company; HR / payroll lists filter to it
+
+- **Summary:**
+  - Clicking **Frappe HR** on the desk home now opens a "Which company?" dialog.
+    - It shows one icon tile per company that has Active employees the user can see. So RKBG IPTECH, RKBG INFRATECH and RKBG AUTOTECH appear, and an empty demo company such as SWSPL does not.
+    - The tiles are styled like the desk home module icons. A tile shows the company's own logo. When the logo is shared, like the RKBG group logo, it shows a short name such as AU / IN / IP on a coloured square instead.
+    - The current company has a ✓.
+  - The choice is saved through Frappe's own **Session Defaults** (user default "company"), the same as Navbar → Session Defaults. HR then opens as before.
+  - The default company is used by:
+    - new documents (Employee, Leave Application, Payroll Entry, Salary Structure…);
+    - the Company filter of reports;
+    - the Employee Roster.
+  - **Soft company filter on lists.** About 40 HR / payroll lists open with **Company = the chosen company**: Employee, Attendance, Leave Application / Allocation, Shift Assignment, Expense Claim, Payroll Entry, Salary Slip, Salary Structure (Assignment), Additional Salary and others (`_HR_COMPANY_LISTS` in hooks.py).
+    - It is a normal filter, so the user can remove it with its ✕.
+    - Choosing another company also re-filters the lists already open in the tab.
+    - HRMS's own list settings still run first (the onload is chained).
+  - Closing the dialog opens nothing. In desk edit mode the tile works as before.
+- **Reason:** The user asked: "HR pe click karne ke baad ask which branch: iptech, infratech or autotech", and then "unka data bhi separate dikhega na?". They chose option 1, the soft filter. Option 2 was strict User Permissions.
+- **Files or modules affected:**
+  - `emp_tracking/public/js/hr_company_picker.js` (new)
+  - `emp_tracking/public/js/hr_company_filter.js` (new)
+  - `emp_tracking/hooks.py`: `app_include_js`, `doctype_list_js` (built from `_HR_COMPANY_LISTS`), `EV_ASSET_VERSION` → "20261211c"
+- **Testing (newsite.local, on the server):**
+  - `node --check` and `py_compile` passed.
+  - The hook loads the files, and the asset is served from `sites/assets/emp_tracking/js/`.
+  - The company query returned exactly RKBG AUTOTECH, RKBG INFRATECH and RKBG IPTECH.
+  - `set_session_default_values({"company": …})` returned "success" and changed the default. This was rolled back, and the cache was cleared afterwards. The default is back to RKBG IPTECH.
+  - The list JS (`get_meta(...).__list_js`) of Leave Application, Salary Slip, Employee and Shift Assignment contains the filter code. Shift Assignment still has its "Weekly Roster" code.
+  - The `_HR_COMPANY_LISTS` names do not leak into the hooks. All 40 doctypes exist on newsite.
+  - **Not tested in a browser:** the click interception, the dialog, and the filter appearing on the lists.
+- **Pending items:**
+  - Workspace number cards and charts still count all companies.
+  - Lists outside `_HR_COMPANY_LISTS` are not filtered.
+  - Needs commit, push and a deploy for the main site.
+
+## 2026-12-11: Employee Roster: day details on click; choose Weekly Off, Leave or Shift at the top
+
+- **Summary:**
+  - New **mode bar** above the calendar: **Info | Weekly Off | Leave | Shift**. Users who cannot edit see only Info.
+  - **Info** (default): clicking a day opens a dialog with:
+    - the weekly off or holiday, with the holiday list;
+    - the shift (Shift Assignment or Default Shift);
+    - leave applications, attendance (in/out, hours, late), checkins and the salary slip.
+    - Each item links to its record.
+  - **Weekly Off**: works as before. Click a day to set or remove the off.
+  - **Leave**: pick a Leave Type (and optionally Half Day), then click a day.
+    - After a confirm, a one-day **approved and submitted Leave Application** is created. HRMS's own checks run: leave balance, overlaps, already-Present attendance.
+    - Clicking a leave day cancels a one-day leave. A longer leave is refused, with a link to open it.
+    - Weekly off and holiday days are refused.
+  - **Shift**: pick a Shift Type, then click a day. The employee gets that shift for that day only. Cells show the shift code in this mode (e.g. O = Office, F = Field), and the legend lists the codes.
+    - An existing assignment that covers the day is never deleted, because checkins or attendance may link to it. If it started earlier, it ends the day before. If it starts that day, it is marked Inactive. If it ran past the day, a copy continues from the next day, and open-ended stays open-ended.
+    - Choosing the shift the employee already has changes nothing.
+- **Reason:** The user asked: "when clicked show information; also give an option at the top to select what they have to assign: WO, leave or shift".
+- **Files or modules affected:**
+  - `emp_tracking/emp_tracking/page/employee_roster/employee_roster.py`: new `get_day_info`, `set_leave`, `cancel_leave`, `set_shift`, `shift_codes`; cell building shared in `_cells`.
+  - `emp_tracking/emp_tracking/page/employee_roster/employee_roster.js`: mode bar, Info dialog, leave and shift clicks, styles.
+- **Testing (newsite.local, on the server, in one transaction rolled back afterwards):**
+  - `node --check` passed for the JS.
+  - `get_roster` for December: 171 employees. Shift codes were F = Field 12 Hours, O = Office 09:30-18:30.
+  - `set_shift` on RKBG-MID-00005, whose Office assignment is open-ended from 2026-01-01, to Field on 16 Dec. Result:
+    - Office 01 Jan – 15 Dec
+    - Field 16 Dec
+    - Office from 17 Dec, still open-ended
+  - The same call again returned "Already on …". Switching back to Office made the Field day Inactive and added an Office day.
+  - `get_day_info` showed the right assignment.
+  - `set_leave` with Leave Without Pay on 17 Dec created and submitted HR-LAP-2026-00006. The cell then showed L, and Info listed the leave. `cancel_leave` cancelled it, and the cell was cleared.
+  - Leave on a weekly off was refused. A Guest user was refused (PermissionError).
+  - Not checked in a browser: the mode bar layout, the Info dialog look, the confirms.
+- **Pending items:**
+  - Needs commit, push and a Frappe Cloud deploy before it is on the main site.
+  - Switching a day back to the original shift leaves an extra one-day assignment, instead of merging it back. This is harmless, but the Shift Assignment list grows.
 
 ## 2026-12-11: Employee Checkin shows check in + check out on one row with hours worked; missing punch reminders
 

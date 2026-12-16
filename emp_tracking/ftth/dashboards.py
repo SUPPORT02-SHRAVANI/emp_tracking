@@ -31,6 +31,7 @@ How it works
 
 Change log
 	2026-12-10  Created: sites_board(), billing_board(), export_board().
+	2026-12-14  export_board(): the Excel file is formatted (overrides/xlsx_export.format_xlsx_safe).
 	2026-12-10  Cleaner look (user: "too much, make it look beautiful"): tiles split into 4 "hero"
 	            cards plus small "mini" figures; per-status tiles dropped (they sit in the status
 	            bar); new "Work in progress" (not RFS yet) figure; charts typed "stack" / "hbar" so the
@@ -551,8 +552,12 @@ def export_board(board, filters=None):
 	make_xlsx(site_grid, _("Sites"), wb=wb)
 	wb.close()
 
+	# 2026-12-14: coloured header, borders, widths, frozen header, bold Total row (the plain sheets
+	# looked like text; user: "see no change in excel format")
+	from emp_tracking.overrides.xlsx_export import format_xlsx_safe
+
 	frappe.response["filename"] = f"{frappe.scrub(title)}_{nowdate()}.xlsx"
-	frappe.response["filecontent"] = buf.getvalue()
+	frappe.response["filecontent"] = format_xlsx_safe(buf.getvalue(), total_sheets=(sheet_name(table["title"]),))
 	frappe.response["type"] = "binary"
 
 

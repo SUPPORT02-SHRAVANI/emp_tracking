@@ -26,6 +26,9 @@
 #               page shows calls per splicer / area with their times).
 #   2026-11-26  UNIQUE CUT also goes into the new Unique Cut field (NOC reports count cuts by it);
 #               it stays in the complaint details too.
+#   2026-12-15  Reason for Delay in Aligning the Team takes an RFO Type option; other sheet text
+#               goes to the remarks as "Delay reason: ...".
+#   2026-12-16  RFO Type choices come from the RFO Type master (the field is a Link now).
 # ---------------------------------------------------------------------------------------------
 
 import re
@@ -163,6 +166,9 @@ class Lookups:
 		self.places = sorted(((norm(k), v) for k, v in PLACES.items()), key=lambda kv: -len(kv[0]))
 		meta = frappe.get_meta(COMPLAINT)
 		self.options = {f: set((meta.get_field(f).options or "").split("\n")) for f in ("link_status", "rfo_type")}
+		# 2026-12-16: RFO Type is a master now (Link): its records are the choices
+		if meta.get_field("rfo_type").fieldtype == "Link":
+			self.options["rfo_type"] = set(frappe.get_all("RFO Type", pluck="name"))
 
 	def employee(self, name):
 		return self.employees.get(norm(name).strip()) if clean(name) else None
@@ -226,6 +232,12 @@ def build(row, lk):
 	details = [link_name, f"Company TT: {tt}" if tt else "", f"Unique cut: {clean(row.get('UNIQUE CUT'))}"
 		if clean(row.get("UNIQUE CUT")) else ""]
 	remarks = [clean(row.get("REMARK")), clean(row.get("RFO DISCRUPTION /LOCATION"))]
+	# 2026-12-15: Reason for Delay is the RFO Type dropdown now; sheet text that is not one of its
+	# options goes to the remarks (as patches/delay_reason_to_remarks.py did for existing rows)
+	delay_text = clean(row.get("DEALY RESONE FOR TEAM ALIGN"))
+	delay = rfo_type(delay_text, lk.options["rfo_type"])
+	if delay_text and not delay:
+		remarks.append(f"Delay reason: {delay_text}")
 	tl = clean(row.get("TL"))
 	values = {
 		"noc_sheet_no": int(row["NO"]),
@@ -252,7 +264,7 @@ def build(row, lk):
 		"rfo_type": r_type,
 		"registered_by": clean(row.get("NOC EXECUTIVE")).title() or None,
 		"closed_by": clean(row.get("NOC EXECUTIVE TT CLOSE")).title() or None,
-		"delay_reason": clean(row.get("DEALY RESONE FOR TEAM ALIGN")) or None,
+		"delay_reason": delay,
 		"closure_remarks": "\n".join(r for r in remarks if r) or None,
 		**people,
 	}

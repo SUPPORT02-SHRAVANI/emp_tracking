@@ -50,13 +50,59 @@
 #               complaints of one cut, shown under the field.
 #   2026-11-30  field_job_action(): the 2nd Rider / 2nd Splicer may accept or reject too (they get the
 #               phone notification, emp_tracking/complaint_push.py).
+#   2026-12-12  Area is the locality (from the message's society line); the node only sets the team
+#               area (set_team_area_manager). Rider is called Assistant Splicer (user's request; the
+#               field names rider / second_rider stay).
+#   2026-12-12  2nd Team Area (set_second_team_area): a complaint lying between two team areas gets the
+#               other area and its manager, so both Area Managers are notified (complaint_push.py).
+#   2026-12-15  field_job_rfo() / field_job_rfo_options(): the Splicer / Assistant Splicer fill in
+#               Reason for Outage (RFO) and RFO Type from the mobile app, with the doctype's dropdowns.
+#   2026-12-15  Assigned Vendor comes from the LINKID only when the LINKID is set or changed
+#               (fill_from_link); a vendor NOC clears is no longer put back on save.
+#   2026-12-15  A End Photo / B End Photo (Attach Image, Restoration & Closure) and field_job_photo():
+#               the Splicer / Assistant Splicer upload them from the mobile app.
+#   2026-12-15  Fixes from the field-flow test run on newsite (security / input checks):
+#               - _field_job_doc(): one person check for the three app methods; an empty or null
+#                 employee no longer matches an empty 2nd Rider / 2nd Splicer slot.
+#               - _clean_param(): missing, list / dict, or over-long parameters get a clear refusal
+#                 instead of a 500 (TypeError / ProgrammingError).
+#               - field_job_photo() takes the File's name from upload_file (not its URL) and accepts
+#                 only a recent upload by the same API user, with an image URL and image content,
+#                 whose bytes are not already another document's file. The response and comment use
+#                 the cleaned end (A / B).
+#   2026-12-15  Second fix round (re-test findings): field_job_photo() receives the image itself
+#               (multipart "file"), checks its content with Pillow and creates the File attached to the
+#               complaint, so no other upload can be claimed; the previous photo of that end is deleted.
+#               This replaces _check_photo_file() and the File-name parameter above. An invalid RFO is
+#               shortened in the refusal message.
+#   2026-12-15  Photos re-encoded with Pillow (_reencode_photo, replaces _photo_extension): appended
+#               data and EXIF / GPS are dropped, WEBP becomes JPEG, and a unique image comment stops
+#               Frappe's content-hash de-duplication from giving the photo another file's URL.
+#   2026-12-16  NOC executives' edit lock (user's request): validate() first calls check_edit_lock and
+#               onload() gives the form edit_lock_info (both in complaint_edit_request.py). A restored
+#               complaint, or one created before today (midnight to midnight), can be edited only with
+#               the Complaint edit approver's permission; workflow actions are never held up. History
+#               tab: get_complaint_history (same file) lists who did what and when. Registered On
+#               (registered_on) = creation time, shown in the list (patch complaint_registered_on).
+#   2026-12-16  RFO Type (and Reason for Delay) link to the RFO Type master (user: "make a master so
+#               they can add more"); _select_options gives the app the master's enabled types.
+#   2026-12-16  Field team photos follow Fibre Pulling Required? (user's request): Yes = A end + B end
+#               photos, No = one normal photo (new field field_photo, end "P"). field_job_fibre_pulling
+#               lets the field team answer Yes / No from the app. When the photos are complete the Area
+#               Manager (Login) gets a notification (_notify_area_manager_photos).
+#               field_job_history: for the Splicer / Assistant Splicer, what happened on this complaint
+#               so far and the earlier complaints on the same route (who worked, how long, RFO, where
+#               the fault was, fibre pulled, photos).
 # ---------------------------------------------------------------------------------------------
+
+import json
+import re
 
 import frappe
 from frappe import _
 from frappe.model.document import Document
 from frappe.model.workflow import apply_workflow
-from frappe.utils import get_datetime, now_datetime, time_diff_in_seconds
+from frappe.utils import cstr, get_datetime, now_datetime, time_diff_in_seconds
 
 # Workflow actions a Rider/Splicer can take from the EmployeeTracker mobile app.
 APP_ACTIONS = ("Accept", "Reject")
@@ -94,15 +140,32 @@ DONE_STATES = ("Resolved", "Closed")
 
 
 class ComplaintInformation(Document):
+	# Date: 2026-12-16
+	def onload(self):
+		"""Form opened: tell the form whether it is locked for this NOC executive, and give the
+		approver the pending edit requests (complaint_information.js setup_edit_lock)."""
+		from emp_tracking.emp_tracking.doctype.complaint_edit_request.complaint_edit_request import edit_lock_info
+
+		self.set_onload("edit_lock", edit_lock_info(self))
+
 	# Date: 2026-09-30
 	def validate(self):
 		"""Runs before every save: fill from the link and site, then check the operator rules.
 
 		2026-10-09: also records who registered / closed it, stamps the workflow times, moves
 		the Link Status along and works out MTTR, SLA and aging.
+		2026-12-16: first the NOC executives' edit lock (restored or earlier-day complaints need
+		the approver's permission; workflow actions always pass), before any field is filled in.
 		"""
+		from emp_tracking.emp_tracking.doctype.complaint_edit_request.complaint_edit_request import check_edit_lock
+
+		check_edit_lock(self)
+		# 2026-12-16: Registered On = when it was created (shown in the list; the lock counts from it)
+		if not self.registered_on:
+			self.registered_on = self.creation or now_datetime()
 		self.fill_from_link()
 		self.fill_from_site()
+		self.set_second_team_area()  # 2026-12-12
 		self.set_default_team()
 		self.validate_operator_fields()
 		self.set_people()
@@ -110,6 +173,67 @@ class ComplaintInformation(Document):
 		self.set_times_and_sla()
 		self.set_unique_cut()
 		self.clear_people_for_vendor()
+
+	# Date: 2026-12-12
+	# Fields whose change means the complaint may sit somewhere else: look for a 2nd team area again.
+	POSITION_FIELDS = ("node_id", "linkid", "site", "latitude", "longitude", "operator_latitude", "operator_longitude")
+
+	def set_second_team_area(self):
+		"""2nd Team Area for a complaint lying between two team areas (user: "if complaint lies
+		between two areas then both area managers should be notified").
+
+		Automatic: on a new complaint, or when its node / link / site / position changes, and only
+		while NOC has not set one: the nearest other team area whose boundary is within EVision
+		Settings > "Between two areas" metres of the complaint's position. NOC can set or clear it
+		by hand; a cleared value is not filled again until the position changes. Its Area Manager
+		(Field Staff) is always copied, and the main team area is never the 2nd one."""
+		from emp_tracking.emp_tracking.doctype.area.area import area_managers, other_team_area_near
+		from emp_tracking.emp_tracking.doctype.evision_settings.evision_settings import setting
+
+		before = self.get_doc_before_save()
+		moved = not before or any(self.get(f) != before.get(f) for f in self.POSITION_FIELDS)
+		if moved and not self.second_team_area and self.team_area:
+			lat, lon, source = self.complaint_position()
+			area, metres = other_team_area_near(lat, lon, self.team_area, setting("second_area_distance_m"))
+			if area:
+				self.second_team_area = area
+				frappe.msgprint(_("This complaint lies {0} m from {1} ({2}), so {1}'s Area Manager is notified too.").format(
+					metres, area, source), indicator="blue", alert=True)
+		if self.second_team_area == self.team_area:
+			self.second_team_area = None
+		self.second_area_manager_staff = area_managers(self.second_team_area)[0] if self.second_team_area else None
+
+	# Date: 2026-12-12
+	def complaint_position(self):
+		"""(lat, lon, where from) of the complaint, in the NOC map's order (noc_dashboard
+		get_complaint_map): its own position, the operator's, its LINKID's, its Site's KMZ pin;
+		then the middle of its node's KMZ pins. (None, None, None) when nothing is known."""
+		def pos(lat, lon):
+			lat, lon = float(lat or 0), float(lon or 0)
+			return (lat, lon) if lat and lon else None
+
+		found = pos(self.latitude, self.longitude)
+		if found:
+			return (*found, _("complaint position"))
+		found = pos(self.operator_latitude, self.operator_longitude)
+		if found:
+			return (*found, _("operator's position"))
+		if self.linkid:
+			found = pos(*(frappe.db.get_value("Network Link", self.linkid, ["latitude", "longitude"]) or (None, None)))
+			if found:
+				return (*found, _("LINKID {0}").format(self.linkid))
+		if self.site:
+			row = frappe.db.get_value("KMZ Point", {"custom_site": self.site}, ["latitude", "longitude"])
+			found = pos(*(row or (None, None)))
+			if found:
+				return (*found, _("building pin"))
+		if self.node_id:
+			pins = [p for p in (pos(a, b) for a, b in frappe.db.sql(
+				"select latitude, longitude from `tabKMZ Point` where gis = %s", self.node_id)) if p]
+			if pins:
+				return (sum(p[0] for p in pins) / len(pins), sum(p[1] for p in pins) / len(pins),
+					_("node {0}'s pins").format(self.node_id))
+		return None, None, None
 
 	# Date: 2026-11-28
 	def set_default_team(self):
@@ -222,7 +346,8 @@ class ComplaintInformation(Document):
 			self.node_id = self.node_id.strip().upper()
 		if self.linkid:
 			link = frappe.db.get_value(
-				"Network Link", self.linkid, ["network_type", "section", "society_building", "area", "node_id"], as_dict=True
+				"Network Link", self.linkid, ["network_type", "section", "society_building", "area", "node_id", "mapped_vendor"],
+				as_dict=True,
 			)
 			if link:
 				# The LINKID must be on the node named in the operator's message.
@@ -241,8 +366,14 @@ class ComplaintInformation(Document):
 					self.section = link.section
 				if not self.society_name and link.society_building:
 					self.society_name = link.society_building
-				if not self.area and link.area:
+				# 2026-12-12: the Area is a locality; a link filed under a team area (Area 1-6) gives none
+				if not self.area and link.area and not frappe.db.get_value("Area", link.area, "is_team_area"):
 					self.area = link.area
+				# 2026-12-15: the link's vendor only when the LINKID is set or changed (this replaces the
+				# field's fetch_from + fetch_if_empty, which put the vendor back on every save after NOC
+				# had cleared it). A vendor cleared on the same LINKID stays cleared.
+				if not self.mapped_vendor and link.mapped_vendor and self.has_value_changed("linkid"):
+					self.mapped_vendor = link.mapped_vendor
 		self.set_team_area_manager()
 		if self.area and not self.area_manager:
 			self.area_manager = frappe.db.get_value("Area", self.area, "area_manager")
@@ -255,16 +386,17 @@ class ComplaintInformation(Document):
 		is only filled when empty, so NOC can still pick someone else."""
 		from emp_tracking.emp_tracking.doctype.area.area import area_managers, team_area_of
 
+		# CHANGE NOTE
+		# Date: 2026-12-12
+		# Change: the node's team area no longer overwrites the Area; the Area stays the locality
+		#         (e.g. Wanowarie, read from the message's society line) and only team_area is set.
+		# Reason: user's request "replace Area with Team, area picked from the last word like Wanwadi".
+		before = self.get_doc_before_save()
 		team_area = frappe.db.get_value("GIS Node", self.node_id, "team_area") if self.node_id else None
-		if team_area:
-			area_changed = self.area != team_area
-			self.area = team_area
-		else:
-			# no node (e.g. imported NOC complaints): the Area is a locality such as Baner, which
-			# stays; its Team Area gives the manager
-			team_area = team_area_of(self.area)
-			area_changed = self.has_value_changed("area")
-		self.team_area = team_area  # 2026-11-27: shown (coloured) in the list's Area column
+		# no node (e.g. imported NOC complaints): the locality's own Team Area gives the manager
+		team_area = team_area or team_area_of(self.area)
+		area_changed = team_area != (before.team_area if before else None)
+		self.team_area = team_area  # colours the list's Team column; picks the default team
 		if not team_area:
 			return
 		staff, user = area_managers(team_area)
@@ -416,22 +548,68 @@ def get_cut_complaints(cut, exclude=None):
 			"complaint_date_and_time", "complaint_code"], order_by="complaint_date_and_time asc")
 
 
+# Date: 2026-12-15
+# Longest complaint / employee / RFO / end value the app methods accept (real ones are far shorter);
+# keeps refusals from echoing a huge input back.
+MAX_PARAM_LENGTH = 140
+
+
+# Date: 2026-12-15
+def _clean_param(value, label, required=True, max_length=MAX_PARAM_LENGTH):
+	"""A request parameter as trimmed text. A list or dict (which could reach a database lookup as a
+	filter), a missing required value or an over-long one is refused with a clear message instead of
+	a server error (field-flow test run, 2026-12-15). max_length=None for free text."""
+	if isinstance(value, (list, tuple, dict)):
+		frappe.throw(_("{0} must be text").format(label))
+	value = cstr(value).strip()
+	if required and not value:
+		frappe.throw(_("{0} is required").format(label))
+	if max_length and len(value) > max_length:
+		frappe.throw(_("{0} is too long").format(label))
+	return value
+
+
+# Date: 2026-12-15
+def _field_job_doc(complaint, employee):
+	"""The complaint and the cleaned employee ID, after checking that the employee is its Splicer,
+	Assistant Splicer, 2nd Splicer or 2nd Assistant Splicer. The app signs in as one shared API user,
+	so this check stands in for the person's own login.
+
+	Only filled slots count: before 2026-12-15 an empty (null) employee matched an empty 2nd slot."""
+	complaint = _clean_param(complaint, _("Complaint"))
+	employee = _clean_param(employee, _("Employee"))
+	doc = frappe.get_doc("Complaint Information", complaint)
+	doc.check_permission("read")
+	assigned = {e for e in (doc.rider, doc.splicer, doc.second_rider, doc.second_splicer) if e}
+	if employee not in assigned:
+		frappe.throw(_("{0} is not the Splicer or Assistant Splicer on {1}").format(employee, doc.name), frappe.PermissionError)
+	return doc, employee
+
+
+# Date: 2026-12-15
+def _app_role(doc, employee):
+	"""How the employee is named in the complaint's comments ("Rider" is called Assistant Splicer)."""
+	return _("Splicer") if employee in (doc.splicer, doc.second_splicer) else _("Assistant Splicer")
+
+
 # Date: 2026-09-30
+# 2026-12-15: parameters default to None and are checked by _clean_param / _field_job_doc, so a
+# missing one is refused clearly instead of raising a TypeError (500).
 @frappe.whitelist(methods=["POST"])
-def field_job_action(complaint, employee, action, reason=None):
+def field_job_action(complaint=None, employee=None, action=None, reason=None):
 	"""Accept or reject a complaint from the mobile app on behalf of its Rider or Splicer."""
+	action = _clean_param(action, _("Action"))
 	if action not in APP_ACTIONS:
 		frappe.throw(_("Unknown action {0}").format(action))
 
-	doc = frappe.get_doc("Complaint Information", complaint)
-	doc.check_permission("read")
 	# 2026-11-30: the 2nd Rider / 2nd Splicer are notified too (complaint_push.py), so they may answer
-	if employee not in (doc.rider, doc.splicer, doc.second_rider, doc.second_splicer):
-		frappe.throw(_("{0} is not the Rider or Splicer on {1}").format(employee, complaint), frappe.PermissionError)
+	doc, employee = _field_job_doc(complaint, employee)
+	complaint = doc.name
 	if doc.workflow_state != AWAITING_ACCEPTANCE:
 		frappe.throw(_("{0} is no longer waiting for acceptance (now: {1})").format(complaint, doc.workflow_state))
 
-	reason = (reason or "").strip()
+	# The reason is free text (no length cap); required only for Reject.
+	reason = _clean_param(reason, _("Reason"), required=False, max_length=None)
 	if action == "Reject":
 		if not reason:
 			frappe.throw(_("A rejection reason is required"))
@@ -447,7 +625,429 @@ def field_job_action(complaint, employee, action, reason=None):
 	finally:
 		frappe.set_user(session_user)
 
-	role = _("Splicer") if employee in (doc.splicer, doc.second_splicer) else _("Rider")
-	note = _("{0} from the mobile app by {1} ({2})").format(action, employee, role)
+	# 2026-12-12: "Rider" is called Assistant Splicer now (user)
+	note = _("{0} from the mobile app by {1} ({2})").format(action, employee, _app_role(doc, employee))
 	doc.add_comment("Info", note + (f": {reason}" if reason else ""))
 	return {"workflow_state": doc.workflow_state, "assignment_status": doc.assignment_status}
+
+
+# Date: 2026-12-15
+# Steps at which the assigned field team may fill in the RFO from the app: after accepting, until the
+# NOC informs the operator. Later the NOC owns the closure fields (they are mandatory to Close).
+RFO_EDIT_STATES = ("Accepted", "In Progress", "Fiber Restored")
+RFO_FIELDS = ("rfo", "rfo_type")
+
+
+# Date: 2026-12-15
+def _select_options(fieldname):
+	"""The choices of a Select field on Complaint Information, without the blank one.
+	2026-12-16: a Link field (RFO Type, now a master) gives the master's enabled records."""
+	df = frappe.get_meta("Complaint Information").get_field(fieldname)
+	if df and df.fieldtype == "Link" and df.options == "RFO Type":
+		from emp_tracking.emp_tracking.doctype.rfo_type.rfo_type import enabled_rfo_types
+
+		return enabled_rfo_types()
+	return [o for o in (df.options or "").split("\n") if o.strip()] if df else []
+
+
+# Date: 2026-12-15
+@frappe.whitelist()
+def field_job_rfo_options():
+	"""Dropdown choices for the app's RFO sheet: the doctype's own RFO / RFO Type options, so a change
+	made in Customize Form or the doctype reaches the app without an app update."""
+	return {field: _select_options(field) for field in RFO_FIELDS}
+
+
+# Date: 2026-12-15
+@frappe.whitelist(methods=["POST"])
+def field_job_rfo(complaint=None, employee=None, rfo=None, rfo_type=None):
+	"""Save Reason for Outage (RFO) and RFO Type from the mobile app for the complaint's Splicer or
+	Assistant Splicer (user's request: the assigned field team gives the RFO with the existing dropdowns)."""
+	# Same person check as field_job_action: the app signs in as one shared API user.
+	doc, employee = _field_job_doc(complaint, employee)
+	if doc.workflow_state not in RFO_EDIT_STATES:
+		frappe.throw(_("RFO can be given only after accepting and before the NOC informs the operator (now: {0})").format(doc.workflow_state))
+
+	# No length cap: each value must be one of the dropdown's options anyway (checked below).
+	values = {
+		"rfo": _clean_param(rfo, doc.meta.get_label("rfo"), required=False, max_length=None),
+		"rfo_type": _clean_param(rfo_type, doc.meta.get_label("rfo_type"), required=False, max_length=None),
+	}
+	if not values["rfo"] or not values["rfo_type"]:
+		frappe.throw(_("Choose both Reason for Outage (RFO) and RFO Type"))
+	for field, value in values.items():
+		if value not in _select_options(field):
+			# Shortened in the message (2026-12-15 re-test: a 5000-character value came back whole).
+			shown = value if len(value) <= 60 else value[:60] + "…"
+			frappe.throw(_("{0} is not a valid {1}").format(shown, doc.meta.get_label(field)))
+
+	# db_set, like the rejection reason above: the workflow lets only the Maintenance Agent role edit
+	# at these steps, and the shared API user does not have it; the checks above stand in for it.
+	# A copy: db_set adds modified / modified_by to the dict it is given.
+	doc.db_set(dict(values), notify=True)
+	doc.add_comment("Info", _("RFO from the mobile app by {0} ({1}): {2} / {3}").format(
+		employee, _app_role(doc, employee), values["rfo"], values["rfo_type"]))
+	return values
+
+
+# Date: 2026-12-15
+# Which complaint field each end's photo goes to.
+# 2026-12-16: "P" = the one normal photo, used when no fibre was pulled.
+PHOTO_FIELDS = {"A": "a_end_photo", "B": "b_end_photo", "P": "field_photo"}
+# 2026-12-16: the "Fibre Pulling Required?" answer each photo belongs to (user: A end / B end photos
+# only when fibre pulling is Yes; with No, one normal photo).
+PHOTO_PULLING = {"A": "Yes", "B": "Yes", "P": "No"}
+PULLING_CHOICES = ("Yes", "No")
+# 2026-12-15: image formats accepted, as detected from the content by Pillow (never from the name).
+# HEIC is left out: the app re-encodes photos to JPEG.
+PHOTO_FORMATS = ("JPEG", "PNG", "WEBP")
+# Largest photo accepted. The app sends JPEGs at quality 0.6, normally well under 2 MB.
+PHOTO_MAX_BYTES = 10 * 1024 * 1024
+# Quality of the re-encoded JPEG (the app already compresses to 0.6, so this loses little more).
+PHOTO_JPEG_QUALITY = 85
+
+
+# Date: 2026-12-15
+def _reencode_photo(content, tag):
+	"""Check that the uploaded bytes are a JPEG / PNG / WEBP photo and re-encode them with Pillow.
+	Returns (bytes, extension). PNG stays PNG (it may be transparent); JPEG and WEBP become JPEG.
+
+	Re-encoding (user's request after re-test #2) keeps only the picture:
+	- anything appended to or hidden in the file (an HTML "polyglot") is dropped;
+	- EXIF metadata, including the phone's GPS position and model, is dropped (the picture is first
+	  turned upright, since EXIF carried its orientation);
+	- `tag` (complaint, end and a random part) goes into the image comment, so every upload has unique
+	  bytes. Frappe re-uses the URL of any earlier File with the same bytes (content-hash de-duplication
+	  in File.save_file), which made a photo's URL show another file's name."""
+	from io import BytesIO
+
+	from PIL import Image, ImageOps, PngImagePlugin
+
+	try:
+		# verify() checks the file structure but leaves the image unusable, so it is opened again.
+		with Image.open(BytesIO(content)) as image:
+			image_format = image.format
+			image.verify()
+		if image_format not in PHOTO_FORMATS:
+			raise ValueError(image_format)
+		with Image.open(BytesIO(content)) as image:
+			# Also decodes the whole picture: a cut-off file or a decompression bomb fails here.
+			image = ImageOps.exif_transpose(image)
+			out = BytesIO()
+			if image_format == "PNG":
+				info = PngImagePlugin.PngInfo()
+				info.add_text("Comment", tag)
+				image.save(out, "PNG", optimize=True, pnginfo=info)
+				return out.getvalue(), "png"
+			if image.mode not in ("RGB", "L"):
+				image = image.convert("RGB")
+			image.save(out, "JPEG", quality=PHOTO_JPEG_QUALITY, optimize=True, comment=tag.encode())
+			return out.getvalue(), "jpg"
+	except Exception:
+		frappe.throw(_("Only a photo can be used"))
+
+
+# Date: 2026-12-15
+# 2026-12-15 (second fix round, after the re-test): the photo comes in this request (multipart field
+# "file") and the server creates the File itself, attached to the complaint. Before, the app uploaded
+# with upload_file first and passed the File here; any recent unattached image of the shared API user
+# (a punch photo, for example) could then be claimed, and replaced photos stayed attached.
+@frappe.whitelist(methods=["POST"])
+def field_job_photo(complaint=None, employee=None, end=None):
+	"""Set the A End or B End photo from the mobile app for the complaint's Splicer or Assistant Splicer
+	(user's request: "give option to them to upload A end and B end photo").
+
+	Multipart POST: complaint, employee, end (A / B, or P for the one normal photo) and the image as
+	"file". The checks come first, so nothing is stored for a wrong person, step or fibre-pulling answer.
+	The previous photo of that end is then deleted."""
+	end = _clean_param(end, _("End")).upper()
+	field = PHOTO_FIELDS.get(end)
+	if not field:
+		frappe.throw(_("Unknown end {0}: use A, B or P").format(end))
+	# Same person and step checks as field_job_rfo: the app signs in as one shared API user.
+	doc, employee = _field_job_doc(complaint, employee)
+	if doc.workflow_state not in RFO_EDIT_STATES:
+		frappe.throw(_("Photos can be added only after accepting and before the NOC informs the operator (now: {0})").format(doc.workflow_state))
+	# 2026-12-16: which photos depend on Fibre Pulling Required? (Yes: A end + B end; No: one photo).
+	pulling = doc.fibre_pulling_required
+	if pulling not in PULLING_CHOICES:
+		frappe.throw(_("First answer Fibre Pulling Required? (Yes / No)"))
+	if PHOTO_PULLING[end] != pulling:
+		frappe.throw(_("A end and B end photos are only for fibre pulling Yes") if pulling == "No"
+			else _("With fibre pulling Yes, add the A end and B end photos"))
+
+	upload = frappe.request.files.get("file") if frappe.request and frappe.request.files else None
+	if not upload:
+		frappe.throw(_("{0} is required").format(_("Photo")))
+	content = upload.stream.read(PHOTO_MAX_BYTES + 1)
+	if len(content) > PHOTO_MAX_BYTES:
+		frappe.throw(_("The photo is too large (more than {0} MB)").format(PHOTO_MAX_BYTES // (1024 * 1024)))
+	# Re-encoded: only the picture is stored, with unique bytes (see _reencode_photo).
+	what = f"{end} end" if end in ("A", "B") else "photo"
+	content, extension = _reencode_photo(content, f"{doc.name} {what} {frappe.generate_hash(length=10)}")
+
+	# Earlier photos of this end, deleted once the new one is stored.
+	old_files = frappe.get_all("File", pluck="name", filters={
+		"attached_to_doctype": doc.doctype, "attached_to_name": doc.name, "attached_to_field": field})
+
+	# The file name comes from the complaint and the detected format, never from the phone. Public like
+	# the punch photo (the app shows it as a thumbnail without a login). ignore_permissions: the checks
+	# above stand in for the person's rights, as for db_set below.
+	file_doc = frappe.get_doc({
+		"doctype": "File",
+		"file_name": f"{doc.name}-{what.replace(' ', '-')}.{extension}",
+		"attached_to_doctype": doc.doctype,
+		"attached_to_name": doc.name,
+		"attached_to_field": field,
+		"is_private": 0,
+		"content": content,
+	})
+	file_doc.save(ignore_permissions=True)
+
+	# db_set for the same reason as field_job_rfo (workflow edit rights of the shared API user).
+	doc.db_set(field, file_doc.file_url, notify=True)
+	for name in old_files:
+		if name != file_doc.name:
+			# Frappe keeps the file on disk while another File row still uses the same URL.
+			frappe.delete_doc("File", name, ignore_permissions=True)
+	label = _("{0} End photo").format(end) if end in ("A", "B") else _("Photo")
+	doc.add_comment("Info", _("{0} from the mobile app by {1} ({2})").format(label, employee, _app_role(doc, employee)))
+	_notify_area_manager_photos(doc, employee)
+	return {"end": end, "file_url": file_doc.file_url}
+
+
+# Date: 2026-12-16
+def _photos_done(doc):
+	"""The photos the field team owes for the Fibre Pulling answer, once all are there, else None."""
+	ends = [e for e, answer in PHOTO_PULLING.items() if answer == doc.fibre_pulling_required]
+	urls = [doc.get(PHOTO_FIELDS[e]) for e in ends]
+	return urls if ends and all(urls) else None
+
+
+# Date: 2026-12-16
+def _notify_area_manager_photos(doc, employee):
+	"""Tell the complaint's Area Manager (Login) that the field team's photos are in (user: the A / B
+	end photos, or the one photo, go to the Area Manager): a desk notification with the photos and a
+	phone notification when the manager's login has an app token. Sent each time the set is complete
+	(a replaced photo sends it again). Never fails the upload."""
+	urls = _photos_done(doc)
+	if not urls or not doc.area_manager:
+		return
+	try:
+		who = frappe.db.get_value("Employee", employee, "employee_name") or employee
+		subject = _("{0}: photos from {1} (fibre pulling {2})").format(doc.name, who, doc.fibre_pulling_required)
+		frappe.get_doc({
+			"doctype": "Notification Log",
+			"for_user": doc.area_manager,
+			"type": "Alert",
+			"document_type": doc.doctype,
+			"document_name": doc.name,
+			"subject": subject,
+			"email_content": "".join(f'<p><a href="{u}"><img src="{u}" style="max-width:240px"></a></p>' for u in urls),
+		}).insert(ignore_permissions=True)
+
+		from emp_tracking.app_push import _queue, user_tokens
+
+		_queue(user_tokens([doc.area_manager]).values(), _("Complaint photos"), subject,
+			{"type": "complaint_photos", "complaint": doc.name})
+	except Exception:
+		frappe.log_error(title=f"Complaint photo notification {doc.name}")
+
+
+# Date: 2026-12-16
+@frappe.whitelist(methods=["POST"])
+def field_job_fibre_pulling(complaint=None, employee=None, required=None):
+	"""Answer "Fibre Pulling Required?" (Yes / No) from the mobile app for the complaint's Splicer or
+	Assistant Splicer. It decides which photos they add: Yes = A end + B end, No = one photo.
+	Photos already added for the other answer are kept (the desk shows them while they have a value)."""
+	required = _clean_param(required, _("Fibre Pulling Required?")).capitalize()
+	if required not in PULLING_CHOICES:
+		frappe.throw(_("Fibre Pulling Required? must be Yes or No"))
+	# Same person and step checks as field_job_rfo: the app signs in as one shared API user.
+	doc, employee = _field_job_doc(complaint, employee)
+	if doc.workflow_state not in RFO_EDIT_STATES:
+		frappe.throw(_("This can be given only after accepting and before the NOC informs the operator (now: {0})").format(doc.workflow_state))
+	if doc.fibre_pulling_required != required:
+		doc.db_set("fibre_pulling_required", required, notify=True)
+		doc.add_comment("Info", _("Fibre Pulling Required? {0} from the mobile app by {1} ({2})").format(
+			required, employee, _app_role(doc, employee)))
+	return {"fibre_pulling_required": required}
+
+
+# Date: 2026-12-16
+# Field that identifies the complaint's route for its history, most specific first (same order as
+# historyKey in the app's fieldJobLogic.ts).
+HISTORY_KEYS = ("linkid", "section", "site", "node_id")
+HISTORY_LIMIT = 10
+PEOPLE_FIELDS = ("rider", "splicer", "second_rider", "second_splicer")
+
+
+# Date: 2026-12-16
+def _versions(names):
+	"""{complaint: [(creation, owner, changed rows)]} from the Version log, oldest first."""
+	out = {}
+	for v in frappe.get_all("Version", filters={"ref_doctype": "Complaint Information", "docname": ["in", names]},
+			fields=["docname", "owner", "creation", "data"], order_by="creation asc"):
+		try:
+			changed = json.loads(v.data or "{}").get("changed") or []
+		except ValueError:
+			continue
+		out.setdefault(v.docname, []).append((v.creation, v.owner, changed))
+	return out
+
+
+# Date: 2026-12-16
+def _stage_time(versions, state):
+	"""When the complaint first reached a workflow step, from its Version log (None if never)."""
+	for creation, _owner, changed in versions:
+		for field, _old, new in changed:
+			if field == "workflow_state" and new == state:
+				return creation
+	return None
+
+
+# Date: 2026-12-16
+# An app action's comment, as field_job_action / field_job_rfo / field_job_photo / field_job_fibre_pulling
+# write it: "<what> from the mobile app by <employee> (<role>)[: <extra>]".
+APP_NOTE = re.compile(r"^(?P<what>.+?) from the mobile app by (?P<emp>\S+) \([^)]*\)(?::\s*(?P<extra>.*))?$", re.S)
+# Workflow steps worth a line in the field team's history; Accepted / Rejected come from the app's own
+# comment instead (it names who did it), unless that comment is missing.
+HISTORY_STEPS = ("Assigned to Maintenance Team", "Accepted", "Rejected", "In Progress", "Fiber Restored",
+	"Awaiting Operator Confirmation", "Resolved", "Closed")
+# Users whose name means nothing to the field team (the change itself says what happened).
+SYSTEM_USERS = ("Administrator", "Guest")
+
+
+# Date: 2026-12-16
+def _simple_events(doc, versions, person):
+	"""This complaint's history as short lines for the app, oldest first: [{on, title, by}].
+
+	User, on the first version: "too much info, make it look simple". So:
+	- one plain line per real step: assigned (who), stage reached, accepted / rejected (who, why),
+	  RFO, fibre pulling, photos, remarks;
+	- left out: Assignment Status (repeats the stage), system notices (e.g. "no phone app
+	  registered"), employee IDs, and "Administrator" / the app's API user as the author;
+	- a desk user's own comment stays, with their name."""
+	from frappe.utils import strip_html
+
+	api_user = frappe.session.user
+	events = []
+
+	def add(on, title, by=""):
+		events.append({"on": str(on), "title": title, "by": "" if by in SYSTEM_USERS or by == api_user else by})
+
+	# App actions (comments), mapped to plain words with the employee's name.
+	app_steps = set()
+	for c in frappe.get_all("Comment", filters={"reference_doctype": doc.doctype, "reference_name": doc.name,
+			"comment_type": ["in", ("Info", "Comment")]}, fields=["creation", "owner", "comment_type", "content"],
+			order_by="creation"):
+		text = strip_html(cstr(c.content)).strip()
+		m = APP_NOTE.match(text)
+		if m:
+			what, who, extra = m["what"].strip(), person(m["emp"]), (m["extra"] or "").strip()
+			if what in ("Accept", "Reject"):
+				app_steps.add(("Accepted" if what == "Accept" else "Rejected", str(c.creation)[:16]))
+				title = _("Accepted") if what == "Accept" else _("Rejected: {0}").format(extra) if extra else _("Rejected")
+			elif what == "RFO":
+				title = _("RFO: {0}").format(extra.replace(" / ", " · "))
+			elif what.startswith("Fibre Pulling Required?"):
+				title = _("Fibre pulling: {0}").format(what.rsplit(" ", 1)[-1])
+			else:  # "A End photo", "B End photo", "Photo"
+				title = _("{0} added").format(what)
+			add(c.creation, title, who)
+		elif c.comment_type == "Comment" and text:
+			# a person's own note on the desk form
+			add(c.creation, text[:200], frappe.utils.get_fullname(c.owner))
+		# other Info comments are system notices: left out
+
+	labels = {"rider": _("Assistant Splicer"), "splicer": _("Splicer"), "second_rider": _("2nd Assistant Splicer"),
+		"second_splicer": _("2nd Splicer")}
+	for creation, owner, changed in versions:
+		by = frappe.utils.get_fullname(owner) if owner else ""
+		values = {f: (old, new) for f, old, new in changed}
+		for f, label in labels.items():
+			if f in values:
+				old, new = values[f]
+				add(creation, _("{0}: {1}").format(label, person(new)) if new
+					else _("{0} removed: {1}").format(label, person(old)), by)
+		if "workflow_state" in values:
+			state = values["workflow_state"][1]
+			# skip Accepted / Rejected when the app's comment (with the person) already says it
+			if state in HISTORY_STEPS and (state, str(creation)[:16]) not in app_steps:
+				add(creation, _("Stage: {0}").format(_(state)), by)
+		if "rfo" in values or "rfo_type" in values:
+			rfo = values.get("rfo", (None, doc.rfo))[1]
+			rfo_type = values.get("rfo_type", (None, doc.rfo_type))[1]
+			if rfo or rfo_type:
+				add(creation, _("RFO: {0}").format(" · ".join(filter(None, (rfo, rfo_type)))), by)
+		if values.get("fibre_pulling_required", (None, None))[1]:
+			add(creation, _("Fibre pulling: {0}").format(values["fibre_pulling_required"][1]), by)
+		if values.get("closure_remarks", (None, None))[1]:
+			add(creation, _("Remarks: {0}").format(cstr(values["closure_remarks"][1])[:200]), by)
+
+	events.sort(key=lambda e: e["on"])
+	return events
+
+
+# Date: 2026-12-16
+@frappe.whitelist()
+def field_job_history(complaint=None, employee=None):
+	"""History for the mobile app's History sheet, for the complaint's Splicer or Assistant Splicer
+	(user's request: who worked on it before, for how long, where the fault was, photos and issues).
+
+	{events: this complaint's steps, (re)assignments, rejections, RFO and app actions, oldest first,
+	 key: {field, value} of the route, previous: up to HISTORY_LIMIT earlier complaints on that route,
+	 newest first, each with the team (names), accepted / restored times, worked_seconds (accepted to
+	 Fiber Restored, else assigned to RKBG closed), evision_mttr / evision_sla, RFO, remarks, the fault
+	 place (location, coordinates, fibre pulled rows) and the photos}."""
+	# Same person check as the other field-job methods: the app signs in as one shared API user.
+	doc, employee = _field_job_doc(complaint, employee)
+
+	key = next(((f, cstr(doc.get(f)).strip()) for f in HISTORY_KEYS if cstr(doc.get(f)).strip()), None)
+	previous = frappe.get_all("Complaint Information",
+		filters={key[0]: key[1], "name": ["!=", doc.name], "docstatus": ["<", 2]},
+		fields=["name", "complaint_date_and_time", "workflow_state", "operatorcustomer", "complaint_type",
+			"location", "latitude", "longitude", "maintenance_team", *PEOPLE_FIELDS, "call_assigned_on",
+			"evision_closed_on", "evision_mttr", "evision_sla", "rfo", "rfo_type", "closure_remarks",
+			"rejection_reason", "complaint_details", "fibre_pulling_required", "a_end_photo", "b_end_photo",
+			"field_photo"],
+		order_by="complaint_date_and_time desc", limit_page_length=HISTORY_LIMIT) if key else []
+
+	# Employee names for every person shown (this complaint's changes and the earlier teams).
+	versions = _versions([doc.name] + [p.name for p in previous])
+	ids = {p.get(f) for p in previous for f in PEOPLE_FIELDS} | {doc.get(f) for f in PEOPLE_FIELDS}
+	for _c, _o, changed in versions.get(doc.name, []):
+		ids |= {v for f, old, new in changed if f in PEOPLE_FIELDS for v in (old, new)}
+	ids.discard(None)
+	ids.discard("")
+	names = dict(frappe.get_all("Employee", filters={"name": ["in", list(ids) or [""]]},
+		fields=["name", "employee_name"], as_list=True))
+
+	# 2026-12-16 (user, on the first version: "too much info, make it look simple"): names only, no IDs.
+	def person(e):
+		return names.get(e) or e or ""
+
+	events = _simple_events(doc, versions.get(doc.name, []), person)
+
+	# Fibre pulled on the earlier complaints (where the fault was, with how much fibre).
+	pulled = {}
+	if previous:
+		for r in frappe.get_all("Complaint Fiber Pulling", filters={"parenttype": "Complaint Information",
+				"parent": ["in", [p.name for p in previous]]},
+				fields=["parent", "fiber_pulling_team", "fibre_core", "fibre_length", "latitude", "longitude"],
+				order_by="idx"):
+			pulled.setdefault(r.pop("parent"), []).append(r)
+
+	out = []
+	for p in previous:
+		v = versions.get(p.name, [])
+		accepted = _stage_time(v, "Accepted")
+		restored = _stage_time(v, "Fiber Restored") or p.evision_closed_on
+		start = accepted or p.call_assigned_on
+		worked = time_diff_in_seconds(restored, start) if start and restored else None
+		out.append({**p, **{f + "_name": person(p.get(f)) for f in PEOPLE_FIELDS if p.get(f)},
+			"accepted_on": str(accepted) if accepted else None, "restored_on": str(restored) if restored else None,
+			"worked_seconds": worked if worked and worked > 0 else None,
+			"complaint_details": cstr(p.complaint_details)[:300], "fibre_pulled": pulled.get(p.name, [])})
+
+	return {"key": {"field": key[0], "value": key[1]} if key else None, "events": events, "previous": out}

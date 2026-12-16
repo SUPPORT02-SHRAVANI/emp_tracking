@@ -55,6 +55,11 @@
 #               ignore_permissions after the write check, so the KMZ Route link is kept for any editor.
 #   2026-12-10  Section Name = "<A end> to <B end>" (set_section_name, section_name_of): A end new, B end
 #               existing; filled when empty and kept in step while automatic. HOTO Distance field (Billing).
+#   2026-12-14  A End Permission "No" stops entry there (user: "if A end permission is no no moving
+#               further we will stop entry there itself"): check_stopped_entry() refuses a change to any
+#               field after it (stopped_locked_fields) except STOPPED_OPEN_FIELDS; the form locks them.
+#   2026-12-14  add_checkpoint_kmz_point(): a route checkpoint inserted as a new ODF / Encloser KMZ Point
+#               (user: "checkpoint 2 odf ya encloser hoga toh vo insert ka bhi option de do").
 
 import json
 import math
@@ -88,10 +93,20 @@ MAX_KMZ_MATCH_DISTANCE_M = 500
 PROGRESS_FIELDS = ["fiber_team", "fiber_id", "route_video", "splicer", "splicer_2", "splicer_3", "splicer_4",
 				   "splicing_snap_a", "splicing_snap_b", "ho_date", "rfs_date", "work_completed_date", "hoto_date"]
 
+# 2026-12-14: A End Permission "No" stops entry at that field (user: "if A end permission is no no moving
+# further we will stop entry there itself"): every field after it is locked, except these, which stay
+# open to change the answer, keep the refusal's photo and record why / cancel (same list in the form JS,
+# STOPPED_OPEN_FIELDS).
+STOPPED_OPEN_FIELDS = {"a_end_permission", "a_end_photo", "site_status", "issue_type", "rework_required_date",
+					   "issue_detail", "next_action"}
+# field types that hold no value of their own
+LAYOUT_FIELDTYPES = {"Section Break", "Column Break", "Tab Break", "HTML", "Heading", "Image", "Fold", "Button"}
+
 
 class FTTHWorkOrder(Document):
 	# ------------------------------------------------------------ validation
 	def validate(self):
+		self.check_stopped_entry()  # 2026-12-14: first, before the server fills anything itself
 		self.wo_number = " ".join((self.wo_number or "").split()) or None
 		self.unique_id = (self.unique_id or "").strip().upper() or None
 		if not self.wo_received_date:
@@ -124,6 +139,26 @@ class FTTHWorkOrder(Document):
 			name = b_end_from_odf(self.nearest_odf)
 			if name:
 				self.b_end = name
+
+	# Date: 2026-12-14
+	def check_stopped_entry(self):
+		"""A End Permission "No": no field after it may be changed (stopped_locked_fields), on a work
+		order that was already saved. Run first in validate(), so only what the user changed counts, not
+		what the server fills itself (B end from the ODF, HOTO values ...). Values already there stay.
+		A new work order is not checked: what Extract & Fill took from the WO message is not progress.
+		Imports / patches (is_bulk_save) are not checked either."""
+		if self.a_end_permission != "No" or self.is_new() or self.is_bulk_save():
+			return
+		if not self.get_doc_before_save():
+			return
+		changed = [df for df in stopped_locked_fields(self.meta) if self.has_value_changed(df.fieldname)]
+		if changed:
+			frappe.throw(
+				_("A End Permission is {0}: entry stops there, so {1} cannot be changed. Set it to Yes once "
+				  "the A end permission is received.").format(
+					frappe.bold(_("No")), ", ".join(_(df.label or df.fieldname) for df in changed)),
+				title=_("Work order stopped"),
+			)
 
 	# Date: 2026-12-04
 	def check_a_end_permission(self):
@@ -513,6 +548,56 @@ def pin_type_index(types, title):
 	return next((i for i, ty in enumerate(types) if ty["test"].search(t)), len(types) - 1)
 
 
+# 2026-12-14: kinds of KMZ point a route checkpoint can be inserted as -> the word that makes KMZ Map
+# Settings type it ("Name has word": ODF -> odf, Encloser / JC -> encl* / jc), added when the name lacks it
+CHECKPOINT_KINDS = {"ODF": ("ODF", re.compile(r"\bodf\b", re.I)),
+					"Encloser": ("Encloser", re.compile(r"\bencl\w*|\bjc\b", re.I))}
+
+
+# Date: 2026-12-14
+@frappe.whitelist(methods=["POST"])
+def add_checkpoint_kmz_point(name, point_name, kind, lat, lon):
+	"""Route drawing map: a checkpoint inserted as a new ODF / Encloser (user: "suppose mera checkpoint
+	2 odf ya encloser hoga toh vo insert ka bhi option de do"). Creates a KMZ Point at the checkpoint, on
+	the work order's GIS, named so its pin type comes out right ("Shree Heights" + ODF -> "Shree Heights
+	ODF"). Anyone who may edit the work order may add one (the KMZ Point itself is written as system
+	data: Area Managers cannot create KMZ Points). The same name at the same spot (KMZ upload's dedupe
+	key) returns the existing point instead of a second one.
+	Returns {name, title, type, colour} for the checkpoint, like nearby_kmz_points' points."""
+	from emp_tracking.ftth.logic import norm
+
+	doc = frappe.get_doc("FTTH Work Order", name)
+	doc.check_permission("write")
+	if kind not in CHECKPOINT_KINDS:
+		frappe.throw(_("Unknown point type: {0}").format(kind))
+	word, has_word = CHECKPOINT_KINDS[kind]
+	title = " ".join((point_name or "").split())[:120]
+	if not title:
+		frappe.throw(_("Please give the point a name."))
+	if not has_word.search(title):
+		title = f"{title} {word}"
+	lat, lon = flt(lat), flt(lon)
+	if not (-90 <= lat <= 90 and -180 <= lon <= 180) or not (lat and lon):
+		frappe.throw(_("The checkpoint has no valid position."))
+
+	key = f"{norm(title)}|{lat:.5f}|{lon:.5f}"[:255]
+	existing = frappe.db.get_value("KMZ Point", {"dedupe_key": key}, "name")
+	if not existing:
+		point = frappe.get_doc({
+			"doctype": "KMZ Point", "point_name": title, "gis": doc.gis or None,
+			"latitude": lat, "longitude": lon, "dedupe_key": key,
+			"node_folder": _("Added on route of {0}").format(doc.name)[:140],
+			"source_file": _("Route drawing")[:140],
+		})
+		point.insert(ignore_permissions=True)
+		existing = point.name
+		doc.add_comment("Info", _("Added KMZ point {0} ({1}) from the route drawing map").format(
+			frappe.bold(title), _(kind)))
+	types = kmz_pin_types()
+	t = types[pin_type_index(types, title)]
+	return {"name": existing, "title": title, "type": t["label"], "colour": t["colour"]}
+
+
 # Date: 2026-12-10
 @frappe.whitelist(methods=["POST"])
 def save_drawn_route(name, points, links=None):
@@ -585,6 +670,21 @@ def section_name_of(doc):
 	a = " ".join((doc.get("end_location") or "").split())
 	b = " ".join((doc.get("final_b_end") or doc.get("new_b_end") or doc.get("b_end") or "").split())
 	return f"{a} to {b}"[:140] if a and b else None
+
+
+# Date: 2026-12-14
+def stopped_locked_fields(meta):
+	"""The fields locked while A End Permission is "No": every field after it on the form that a person
+	can edit (not read-only / hidden / virtual, no layout or buttons), except STOPPED_OPEN_FIELDS. The
+	form JS (stopped_fields) uses the same rule to make them read-only."""
+	order = [df.fieldname for df in meta.fields]
+	if "a_end_permission" not in order:
+		return []
+	return [
+		df for df in meta.fields[order.index("a_end_permission") + 1:]
+		if df.fieldtype not in LAYOUT_FIELDTYPES and df.fieldname not in STOPPED_OPEN_FIELDS
+		and not (df.read_only or df.hidden or df.is_virtual)
+	]
 
 
 # Date: 2026-12-10

@@ -10,6 +10,7 @@
 #
 # Change log
 #   2026-11-26  Created (user's request: per day, how many splicers a team had and who was assigned).
+#   2026-12-12  Role "Rider" renamed Assistant Splicer (.json; patch rider_to_assistant_splicer).
 # ---------------------------------------------------------------------------------------------
 
 from frappe.model.document import Document

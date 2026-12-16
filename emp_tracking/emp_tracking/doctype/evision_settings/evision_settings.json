@@ -9,6 +9,8 @@
   "sb_rules",
   "sla_hours",
   "unique_cut_days",
+  "second_area_distance_m",
+  "complaint_edit_approver",
   "own_fiber_rfo",
   "outage_days_per_month",
   "cb_complaints",
@@ -80,6 +82,20 @@
    "label": "Unique Cut dropdown: days back",
    "default": "3",
    "description": "The Unique Cut dropdown on a complaint lists every cut that still has an open complaint, plus closed cuts received in this many days. Default 3."
+  },
+  {
+   "default": "500",
+   "description": "A complaint whose position lies this close to another team area's boundary (or inside it) gets that area as its 2nd Team Area, and both Area Managers are notified. Default 500.",
+   "fieldname": "second_area_distance_m",
+   "fieldtype": "Int",
+   "label": "Between two areas: distance to the other boundary (metres)"
+  },
+  {
+   "description": "NOC head who allows NOC executives to edit a locked complaint (restored, or created before today). Other NOC Head users are NOC executives: they ask this user with Request Edit. Workflow actions are never held up.",
+   "fieldname": "complaint_edit_approver",
+   "fieldtype": "Link",
+   "label": "Complaint edit approver",
+   "options": "User"
   },
   {
    "fieldname": "own_fiber_rfo",
@@ -331,7 +347,7 @@
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-12-11 12:00:00.000000",
+ "modified": "2026-12-16 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Emp Tracking",
  "name": "EVision Settings",

@@ -559,8 +559,11 @@ def export_excel(dashboard: str, filters: str | dict | None = None, key: str | N
 		make_xlsx(header + table if name == "Summary" else table, name, wb=wb)
 	wb.close()
 
+	# 2026-12-14: same formatting as every other Excel export (overrides/xlsx_export.py)
+	from emp_tracking.overrides.xlsx_export import format_xlsx_safe
+
 	frappe.response["filename"] = f"{dashboard}-dashboard-{nowdate()}.xlsx"
-	frappe.response["filecontent"] = buf.getvalue()
+	frappe.response["filecontent"] = format_xlsx_safe(buf.getvalue())
 	frappe.response["type"] = "binary"
 
 
