@@ -4,6 +4,14 @@ d# Changelog
 
 Created 2026-10-21. Earlier changes are recorded in git history and in the change logs inside each file.
 
+## 2026-12-24: NOC Head may edit a complaint at "Assigned to Maintenance Team", "Accepted" and "In Progress"
+
+- **Summary:** The complaint workflow "OHP Maintenance Workflow" (Complaint Information) gets a second state row with Allow Edit = **NOC Head** for "Assigned to Maintenance Team", "Accepted" and "In Progress" (Frappe allows several edit roles per state). Maintenance Agent keeps its edit right; transitions are unchanged. Each new row has the same update field / value as the existing row of that state and Send Email off, so no extra mail is sent. "Rejected" stays Area Manager only.
+- **Reason:** User, on CMP-2612-41527 (Assigned to Maintenance Team, vendor SPINE TELICOM): "This form is not editable due to a Workflow" - "give permission to edit, it should go to noc head"; then "also give NOC Head edit in Accepted and In Progress". Only Maintenance Agent could edit at those states.
+- **Files or modules affected:** `emp_tracking/fixtures/workflow.json` (OHP Maintenance Workflow: 3 new state rows, modified set to 2026-12-24 14:45 so the sync applies it).
+- **Testing (newsite.local):** JSON valid; `sync_fixtures` for emp_tracking applied it (14 states, 17 transitions; the three states list Maintenance Agent and NOC Head). In a headless browser as RKBG-MID-00080 (NOC Head): CMP-2612-41527 (Assigned to Maintenance Team) and CMP-2611-40796 (Accepted) open editable (`frappe.workflow.is_read_only` false, no "not editable" message). Not tested: In Progress (no complaint in that state on newsite), saving a change, other NOC Head logins, the main site.
+- **Pending items:** Main site needs a deploy + migrate (fixtures sync on migrate).
+
 ## 2026-12-24: Work orders limited to their own for Area Managers and splicers; splicing photos only at Splicing; Employee Type values fixed
 
 - **Summary:**
