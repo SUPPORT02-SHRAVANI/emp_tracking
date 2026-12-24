@@ -1,0 +1,126 @@
+{
+ "actions": [],
+ "allow_import": 1,
+ "allow_rename": 0,
+ "autoname": "field:work_status",
+ "creation": "2026-12-23 15:00:00.000000",
+ "description": "Choices of the FTTH Work Order's \"Work Status / Issue\" (created 2026-12-23). Completed, Cancelled, WIP and Yet to Start are used by the status rules and cannot be removed.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "work_status",
+  "on_hold",
+  "enabled",
+  "sort_order",
+  "description"
+ ],
+ "fields": [
+  {
+   "bold": 1,
+   "fieldname": "work_status",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Work Status / Issue",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "default": "0",
+   "description": "Ticked: an issue that holds the site up; the work order shows Status \"On Hold\". Unticked: progress (e.g. WIP).",
+   "fieldname": "on_hold",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Puts the work on hold"
+  },
+  {
+   "default": "1",
+   "description": "Unticked: no longer offered on work orders; work orders that have it keep it.",
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Enabled"
+  },
+  {
+   "default": "100",
+   "description": "Position in the drop-down (lower comes first).",
+   "fieldname": "sort_order",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Order"
+  },
+  {
+   "fieldname": "description",
+   "fieldtype": "Small Text",
+   "label": "Description"
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "issingle": 0,
+ "istable": 0,
+ "links": [
+  {
+   "link_doctype": "FTTH Work Order",
+   "link_fieldname": "issue_type"
+  }
+ ],
+ "modified": "2026-12-23 15:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "FTTH",
+ "name": "FTTH Work Status",
+ "naming_rule": "By fieldname",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "import": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "import": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "FTTH Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Project Head",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "FTTH User",
+   "share": 1
+  }
+ ],
+ "quick_entry": 1,
+ "show_title_field_in_link": 0,
+ "sort_field": "sort_order",
+ "sort_order": "ASC",
+ "states": [],
+ "track_changes": 1
+}

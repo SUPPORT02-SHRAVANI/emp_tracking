@@ -5,7 +5,7 @@
  "doctype": "Page",
  "icon": "octicon octicon-globe",
  "idx": 0,
- "modified": "2026-11-28 22:00:00.000000",
+ "modified": "2026-12-17 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Emp Tracking",
  "name": "team-map",
@@ -15,7 +15,7 @@
  "roles": [
   { "role": "System Manager" },
   { "role": "Project Head" },
-  { "role": "NOC Head" },
+  { "role": "NOC Manager" },
   { "role": "Area Manager" },
   { "role": "Maintenance Agent" }
  ],

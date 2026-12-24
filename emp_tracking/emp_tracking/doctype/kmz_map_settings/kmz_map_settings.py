@@ -13,6 +13,8 @@
 #   2026-10-27  Created.
 #   2026-10-27  No GIS Node colour default grey -> fuchsia #c026d3 (grey routes were hard to see).
 #   2026-10-27  ODF, Encloser / JC, Pole / Light, Tree, Chamber / HH hidden by default (click in Index to show).
+#   2026-12-19  Pole / Light default grey #64748b -> brown #92400e (user: "dont use grey color"); saved
+#               rows still on the old grey are changed by patch kmz_no_grey.
 # ---------------------------------------------------------------------------------------------
 
 import re
@@ -30,7 +32,7 @@ HAS_WORD = "Name has word"
 DEFAULT_PIN_TYPES = [
 	{"label": "ODF", "match_type": HAS_WORD, "keywords": "odf", "colour": "#0f766e", "show": 0},
 	{"label": "Encloser / JC", "match_type": HAS_WORD, "keywords": "encl*, jc, tapping", "colour": "#eab308", "show": 0},
-	{"label": "Pole / Light", "match_type": HAS_WORD, "keywords": "pole, light", "colour": "#64748b", "show": 0},
+	{"label": "Pole / Light", "match_type": HAS_WORD, "keywords": "pole, light", "colour": "#92400e", "show": 0},  # brown (2026-12-19: was grey)
 	{"label": "Tree", "match_type": HAS_WORD, "keywords": "tree", "colour": "#22c55e", "show": 0},
 	{"label": "Chamber / HH", "match_type": HAS_WORD, "keywords": "hh, chamber, manhole, mh", "colour": "#0ea5e9", "show": 0},
 	{"label": "Code point", "match_type": "Short code (e.g. 1PZ21)", "keywords": "", "colour": "#ec4899", "show": 1},

@@ -48,7 +48,11 @@ app_logo_url = "/assets/emp_tracking/images/rkbg_group_logo.png"
 # "20261210a" + oh_tools.js (OverHead dashboards, Export to Excel, Paste Image); "20261210b" dashboards redesigned
 # "20261211a" + hr_company_picker.js; "20261211b" company icon tiles; "20261211c" soft company filter on HR lists
 # "20261214a" + master_reminder.js (floating "fill its details" reminder for new master records)
-EV_ASSET_VERSION = "20261214a"
+# "20261217a" evision.js: empty sidebar headings not drawn (NOC executives' hidden sections)
+# "20261219a" evision.js: Billing Dashboard link not in a Project Head's sidebar (SIDEBAR_DENIED)
+# "20261219b" oh_tools.js: Sites Dashboard drill-down boxes (render_drill)
+# "20261219c" evision.js: team area block reads Area 1-6 from the Team Area master
+EV_ASSET_VERSION = "20261219c"
 # 2026-12-02: + the RKBG desk themes (rkbg_themes.css / .js, server side emp_tracking/rkbg_theme.py)
 app_include_css = [
 	f"/assets/emp_tracking/css/evision.css?v={EV_ASSET_VERSION}",
@@ -216,9 +220,23 @@ after_install = "emp_tracking.ftth.install.after_install"
 # 2026-12-16: an Area Manager login (no HR / NOC Head / Management role) sees only its own team's
 # employees and their check-ins, attendance, pings, shifts, regularizations, home locations and
 # leaves (emp_tracking/area_manager_access.py)
+# 2026-12-17: a NOC executive's complaint lists leave out Resolved and Closed (emp_tracking/noc_access.py)
+# 2026-12-18: an Area Manager login (same limit as above) sees only its own complaints (Area Manager
+# (Login) is the user, or its 2nd Team Area is theirs). Two rules on Complaint Information: Frappe
+# runs every method in the list and joins their conditions with AND.
+# 2026-12-18: the same login's Master Data lists (and opening one of those records) show only its team
+# areas; drop-downs stay open (area_manager_access.master_conditions / master_permission).
+# 2026-12-19: + Team Area (Area 1-6 moved out of Area into their own master)
+# 2026-12-22: Master Data for everyone, not only Area Managers (emp_tracking/master_access.py): all but
+# NOC Head / NOC Manager / Project Head / System Manager see only the rows linked to the complaints or
+# FTTH work orders they can see (Area Managers keep their whole team areas too); + RFO Type.
 _AM = "emp_tracking.area_manager_access."
+_MA = "emp_tracking.master_access."
+_AM_MASTERS = ("Team Area", "Area", "GIS Node", "Site", "Network Link", "Maintenance Team", "Maintenance Vendor", "RFO Type")
 permission_query_conditions = {
+	**{dt: _MA + "master_conditions" for dt in _AM_MASTERS},
 	"FTTH Work Order": "emp_tracking.ftth_access.get_permission_query_conditions",
+	"Complaint Information": ["emp_tracking.noc_access.complaint_conditions", _AM + "complaint_conditions"],
 	"Employee": _AM + "employee_conditions",
 	"Employee Checkin": _AM + "employee_checkin_conditions",
 	"Attendance": _AM + "attendance_conditions",
@@ -230,6 +248,8 @@ permission_query_conditions = {
 }
 has_permission = {
 	"FTTH Work Order": "emp_tracking.ftth_access.has_permission",
+	"Complaint Information": _AM + "complaint_permission",
+	**{dt: _MA + "master_permission" for dt in _AM_MASTERS},
 	**{dt: _AM + "has_permission" for dt in (
 		"Employee", "Employee Checkin", "Attendance", "Location Ping", "Shift Assignment",
 		"Employee Regularization Request", "Employee Home Location", "Leave Application",
@@ -296,6 +316,10 @@ after_migrate = [
 	"emp_tracking.ftth.install.ensure_roles",
 	# 2026-12-11: Employee Checkin "Check Out" / "Hours Worked" / "Day Entry" fields + fill older days
 	"emp_tracking.checkin_merge.after_migrate",
+	# 2026-12-22: "Demo Admin" role, landing on the Admin Dashboard after login
+	"emp_tracking.emp_tracking.page.admin_dashboard.admin_dashboard.after_migrate",
+	# 2026-12-23: FTTH Work Status master (Work Status / Issue): the old drop-down's values, where missing
+	"emp_tracking.ftth.doctype.ftth_work_status.ftth_work_status.ensure_defaults",
 ]
 
 # 2026-10-26: Fiber Store stock entries: check drum readings, fill the metres the dashboard sums
@@ -329,6 +353,8 @@ doc_events = {
 	"Employee": {
 		"before_insert": "emp_tracking.overrides.employee.before_insert",
 		"before_save": "emp_tracking.app_attendance.employee_before_save",
+		# 2026-12-19: Splicer / Assistant to the Splicer employees kept as Field Staff (field_staff_sync.py)
+		"on_update": "emp_tracking.field_staff_sync.on_employee_update",
 	},
 	# 2026-11-21: leave encashment per day = Gross / 30 when left blank (field staff encash leaves)
 	"Salary Structure Assignment": {
@@ -337,6 +363,9 @@ doc_events = {
 	# 2026-11-28: masters get a Series No (NOD-00001, ARE-00001 ...) on insert (master_series.py)
 	**{dt: {"before_insert": "emp_tracking.master_series.set_series_no"} for dt in (
 		"GIS Node", "Area", "Site", "Network Link", "Maintenance Team", "Maintenance Vendor", "Field Staff", "Fiber Team")},
+	# 2026-12-22: field value checks (phone, pincode, lat-long, numbers not negative ...) on every form of this
+	# app's own modules; other apps' doctypes return at once (field_validation.py)
+	"*": {"validate": "emp_tracking.field_validation.validate"},
 }
 
 # 2026-10-09: refresh the Aging of open complaints every hour.
@@ -391,6 +420,9 @@ override_whitelisted_methods = {
 	# arrows, date formats) after Frappe's own export runs (emp_tracking/overrides/xlsx_export.py)
 	"frappe.desk.reportview.export_query": "emp_tracking.overrides.xlsx_export.export_query",
 	"frappe.desk.query_report.export_query": "emp_tracking.overrides.xlsx_export.export_query_report",
+	# 2026-12-23: a work order's KMZ File is kept as an old version (History tab) instead of being deleted
+	# when cleared; every other attachment is removed by Frappe's own function (ftth/kmz_versions.py)
+	"frappe.desk.form.utils.remove_attach": "emp_tracking.ftth.kmz_versions.remove_attach",
 }
 #
 # each overriding function accepts a `data` argument;
@@ -482,8 +514,9 @@ HR_FORM_DOCTYPES = [
 ]
 
 fixtures = [
+    # 2026-12-17: + NOC Manager (NOC reports, pages, settings and editable master data; noc_access.py)
     {"dt": "Role", "filters": [["name", "in", ["NOC Head", "Area Manager", "Maintenance Agent", "Project Head", "Fiber Team",
-        "Splicing Team"]]]},
+        "Splicing Team", "NOC Manager"]]]},
     {"dt": "Workflow State", "filters": [["name", "in", [
         "New", "NOC Verification", "Assigned to Area Manager", "Assigned to Maintenance Team", "Accepted",
         "Rejected", "In Progress", "Restoration", "Fiber Restored", "Awaiting Operator Confirmation",

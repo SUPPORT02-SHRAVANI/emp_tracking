@@ -7,8 +7,9 @@ from frappe.tests.utils import FrappeTestCase
 # 2026-11-24: setUp() makes the GIS Node and IBD Team these tests need, so Frappe must not build
 # sample records for the linked doctypes. Its generator follows links deep into ERPNext and stops
 # at Payment Gateway (payments app, not installed), which failed the whole CI test run.
+# 2026-12-19: IBD Team is renamed OH Vendor.
 IGNORE_TEST_RECORD_DEPENDENCIES = ["FTTH Import", "FTTH Link", "Fiber Team", "Field Staff", "GIS Node",
-	"IBD Team", "KMZ Point", "KMZ Route", "Network Link", "User"]
+	"OH Vendor", "KMZ Point", "KMZ Route", "Network Link", "User"]
 
 WO = "BAL-ANG-UASL-ROM-Maharashtra/PUNE/Capex/FTTH/B2C/New Rollout/Midrise/IBW/20022025/{}"
 
@@ -23,8 +24,8 @@ class TestFTTHWorkOrder(FrappeTestCase):
 		if not frappe.db.exists("GIS Node", "ZZT"):
 			frappe.get_doc({"doctype": "GIS Node", "gis_code": "ZZT", "area": "Test Area", "team": "Team 9",
 							"area_manager": "Test Manager", "area_manager_no": "9000000000"}).insert()
-		if not frappe.db.exists("IBD Team", "Test IBD"):
-			frappe.get_doc({"doctype": "IBD Team", "team_name": "Test IBD"}).insert()
+		if not frappe.db.exists("OH Vendor", "Test IBD"):
+			frappe.get_doc({"doctype": "OH Vendor", "team_name": "Test IBD"}).insert()
 
 	def make(self, wo_id, fresh=True, **kw):
 		if fresh:

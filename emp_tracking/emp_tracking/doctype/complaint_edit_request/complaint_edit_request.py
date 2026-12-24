@@ -10,6 +10,8 @@
 #   - A NOC executive is a user with the NOC Head role who is neither the Complaint edit approver
 #     (EVision Settings, Rishi) nor a System Manager. There is no separate NOC Executive role:
 #     executives and the NOC head share NOC Head (see CHANGELOG 2026-12-01).
+#     2026-12-17: a user who also has the new NOC Manager role is not an executive either; what an
+#     executive may see in NOC Operations is in emp_tracking/noc_access.py.
 #   - For an executive a saved complaint is locked when it is restored (RESTORED_STATES), or when it
 #     was created before today (the day runs midnight to midnight, user's choice 2026-12-16).
 #   - check_edit_lock() (Complaint Information.validate) refuses an executive's save that changes a
@@ -58,13 +60,15 @@ def approver():
 
 
 # Date: 2026-12-16
+
 def is_noc_executive(user=None):
 	"""True for a NOC Head user who is not the approver, a System Manager or Administrator."""
 	user = user or frappe.session.user
 	if user in ("Administrator", "Guest") or user == approver():
 		return False
 	roles = frappe.get_roles(user)
-	return "NOC Head" in roles and "System Manager" not in roles
+	# 2026-12-17: a NOC Manager (Rishi and the managers, noc_access.py) is not an executive either
+	return "NOC Head" in roles and "System Manager" not in roles and "NOC Manager" not in roles
 
 
 # Date: 2026-12-16

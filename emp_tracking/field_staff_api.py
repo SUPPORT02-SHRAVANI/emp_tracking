@@ -13,6 +13,8 @@
 #     - field / home / office / other hours from the phone's pings, with the 2026-12-16 field rule
 #       (noc_dashboard.add_location_hours: from accepting a complaint until it is restored, time in
 #       that complaint's team area is field, whichever team the person is in);
+#       2026-12-17: now time in the person's own team area is field at any time, and from accepting
+#       a complaint until it is restored all time is field wherever they are (home / office first);
 #     - other teams: calls and field hours for complaints of a team the person is not a member of.
 #   The app signs in as one shared API user (like field_job_action), so the employee comes from the
 #   app; the method checks it is an existing Employee and that the caller can read complaints.

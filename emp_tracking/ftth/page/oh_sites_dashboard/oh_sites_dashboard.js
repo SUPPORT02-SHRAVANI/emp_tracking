@@ -13,6 +13,8 @@
 //
 // Change log
 //   2026-12-10  Created.
+//   2026-12-19  "IBD Team / Vendor" filter and grouping labelled "Vendor" (user's request).
+//   2026-12-19  Vendor filter picks from "OH Vendor" (the IBD Team master was renamed).
 // ---------------------------------------------------------------------------------------------
 
 frappe.pages["oh-sites-dashboard"].on_page_load = function (wrapper) {
@@ -25,13 +27,13 @@ frappe.pages["oh-sites-dashboard"].on_page_load = function (wrapper) {
 			{ fieldname: "to_date", label: __("WO Received To"), fieldtype: "Date" },
 			{ fieldname: "gis", label: __("GIS"), fieldtype: "Link", options: "GIS Node" },
 			{ fieldname: "area", label: __("Area"), fieldtype: "Data" },
-			{ fieldname: "ibd_team", label: __("IBD Team / Vendor"), fieldtype: "Link", options: "IBD Team" },
+			{ fieldname: "ibd_team", label: __("Vendor"), fieldtype: "Link", options: "OH Vendor" },
 			{ fieldname: "area_manager_user", label: __("Area Manager"), fieldtype: "Link", options: "User" },
 		],
 		group_options: [
 			["gis", __("GIS")],
 			["area", __("Area")],
-			["ibd_team", __("IBD Team / Vendor")],
+			["ibd_team", __("Vendor")],
 			["area_manager_user", __("Area Manager")],
 		],
 		default_group: "gis",

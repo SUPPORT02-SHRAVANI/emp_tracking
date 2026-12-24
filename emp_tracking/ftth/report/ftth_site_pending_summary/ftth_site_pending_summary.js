@@ -3,6 +3,7 @@
 //
 // FTTH Site Pending Summary (created 2026-12-02): open sites per process step and aging band.
 // "Show sites" lists the sites (oldest first), optionally for one "Pending At" bucket.
+// 2026-12-19: Vendor filter (was "IBD Team") picks from the renamed "OH Vendor" master.
 
 frappe.query_reports["FTTH Site Pending Summary"] = {
 	filters: [
@@ -10,7 +11,7 @@ frappe.query_reports["FTTH Site Pending Summary"] = {
 		{ fieldname: "to_date", label: __("WO Received To"), fieldtype: "Date" },
 		{ fieldname: "gis", label: __("GIS"), fieldtype: "Link", options: "GIS Node" },
 		{ fieldname: "area", label: __("Area"), fieldtype: "Data" },
-		{ fieldname: "ibd_team", label: __("IBD Team"), fieldtype: "Link", options: "IBD Team" },
+		{ fieldname: "ibd_team", label: __("Vendor"), fieldtype: "Link", options: "OH Vendor" },
 		{ fieldname: "segment", label: __("Segment"), fieldtype: "Select", options: "\nB2C\nB2B" },
 		{ fieldname: "show_sites", label: __("Show sites"), fieldtype: "Check" },
 		{

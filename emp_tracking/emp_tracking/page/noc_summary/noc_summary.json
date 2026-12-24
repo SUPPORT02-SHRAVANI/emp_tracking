@@ -5,7 +5,7 @@
  "doctype": "Page",
  "icon": "octicon octicon-graph",
  "idx": 0,
- "modified": "2026-11-28 23:30:00.000000",
+ "modified": "2026-12-17 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Emp Tracking",
  "name": "noc-summary",
@@ -14,7 +14,7 @@
  "restrict_to_domain": null,
  "roles": [
   { "role": "System Manager" },
-  { "role": "NOC Head" },
+  { "role": "NOC Manager" },
   { "role": "Area Manager" },
   { "role": "Maintenance Agent" },
   { "role": "Management" }

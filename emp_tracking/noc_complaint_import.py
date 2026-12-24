@@ -14,7 +14,8 @@
 #      written into the remarks, never dropped silently.
 #   4. Area: the sheet has none, so it is read from the link name (place names such as BANER,
 #      WANWADI). Known spellings map to the existing Area records (e.g. Wanwadi -> Wanowarie);
-#      places not in the Area list are created as new Areas (area_code "NOC-<NAME>", not a PIN).
+#      places not in the Area list are created as new Areas (no PIN: since 2026-12-19 their Area
+#      Code is their Series No, ARE-00182 ...; was "NOC-<NAME>").
 #   5. These are finished, historical complaints: the live-entry rules in the controller (Airtel
 #      INC No. required, RFO before closing, link/site checks) are skipped with
 #      flags.ignore_validate, but MTTR / SLA / aging are still worked out by the controller's own
@@ -29,6 +30,7 @@
 #   2026-12-15  Reason for Delay in Aligning the Team takes an RFO Type option; other sheet text
 #               goes to the remarks as "Delay reason: ...".
 #   2026-12-16  RFO Type choices come from the RFO Type master (the field is a Link now).
+#   2026-12-19  New Areas get their Series No as Area Code (no "NOC-<NAME>" code any more).
 # ---------------------------------------------------------------------------------------------
 
 import re
@@ -283,8 +285,8 @@ def ensure_areas(rows, lk, create):
 	needed = {lk.area(clean(r.get("LINK NAME"))) for r in rows} - {None} - lk.areas
 	if create:
 		for name in sorted(needed):
-			frappe.get_doc({"doctype": "Area", "area_name": name, "status": "Active",
-				"area_code": NEW_AREA_CODE_PREFIX + re.sub(r"[^A-Z0-9]+", "-", name.upper()).strip("-")}).insert(ignore_permissions=True)
+			# 2026-12-19: no area_code: the Area gets its Series No as code (Area.before_insert)
+			frappe.get_doc({"doctype": "Area", "area_name": name, "status": "Active"}).insert(ignore_permissions=True)
 			lk.areas.add(name)
 	return sorted(needed)
 

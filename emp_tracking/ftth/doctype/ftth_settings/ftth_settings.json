@@ -31,7 +31,9 @@
   "road_route_provider",
   "ors_api_key",
   "cb_road",
-  "road_route_profile"
+  "road_route_profile",
+  "sb_test_notify",
+  "test_notify"
  ],
  "fields": [
   {
@@ -76,7 +78,7 @@
   {
    "fieldname": "ibd_contact_no",
    "fieldtype": "Data",
-   "label": "IBD Team Contact No"
+   "label": "Vendor Contact No"
   },
   {
    "fieldname": "sb_checks",
@@ -179,13 +181,25 @@
    "fieldtype": "Select",
    "label": "Route Along",
    "options": "foot-walking\ndriving-car\ncycling-regular"
+  },
+  {
+   "fieldname": "sb_test_notify",
+   "fieldtype": "Section Break",
+   "label": "Testing"
+  },
+  {
+   "default": "0",
+   "description": "For testing only. When a work order is sent on (the Send button, or automatically on Save), a box asks for the email address(es) to notify, and only they get the bell and phone notification. The usual people (Area Manager, Fiber Team, Project Head ...) get no bell, phone notification or WhatsApp while this is ticked. Untick it when testing is done.",
+   "fieldname": "test_notify",
+   "fieldtype": "Check",
+   "label": "Testing: ask who to notify on Send"
   }
  ],
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "istable": 0,
  "links": [],
- "modified": "2026-12-10 12:01:44.643281",
+ "modified": "2026-12-23 13:00:00.000000",
  "modified_by": "Administrator",
  "module": "FTTH",
  "name": "FTTH Settings",

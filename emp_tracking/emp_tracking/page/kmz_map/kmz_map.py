@@ -36,6 +36,9 @@
 #   2026-11-27  Area filter: a node's EVision team area (GIS Node team_area, Area 1-6) or its locality.
 #   2026-11-27  Drawing limits from EVision Settings (kmz_route_limit / kmz_point_limit / kmz_polygon_limit).
 #   2026-11-28  Area filter on a team area also draws its boundary in the team's colour.
+#   2026-12-19  fault_overlay(): a user who may not read Complaint Information gets the map without the
+#               fault layer (was "Insufficient Permission for Complaint Information" for the whole map).
+#   2026-12-19  A team area's boundary is read from the new Team Area master (Area 1-6 moved out of Area).
 # ---------------------------------------------------------------------------------------------
 
 import json
@@ -176,8 +179,8 @@ def get_map_data(gis=None, area=None, source_file=None, path=None, matched_by=No
 
 	# 2026-11-28: Area filter on a team area (e.g. "View team on map"): that area's boundary, in the
 	# colour of the team working it (Maintenance Team > Team Colour); the area's own shape has no node
-	if area and show != "Pins Only" and frappe.db.get_value("Area", area, "is_team_area"):
-		boundary = frappe.db.get_value("Area", area, "boundary")
+	if area and show != "Pins Only" and frappe.db.exists("Team Area", area):
+		boundary = frappe.db.get_value("Team Area", area, "boundary")
 		try:
 			ring = json.loads(boundary or "[]")
 		except ValueError:
@@ -217,6 +220,11 @@ def fault_overlay():
 	"""
 	empty = {"down_sites": [], "affected_sites": [], "nodes": {}, "markers": []}
 	if not frappe.db.exists("DocType", "Complaint Information"):
+		return empty
+	# 2026-12-19: OverHead users without NOC complaint access (Project Head, Fiber / Splicing Team,
+	# FTTH Manager) get the map without the fault layer, instead of "Insufficient Permission for
+	# Complaint Information" for the whole map (user's report). Complaint rights are not widened.
+	if not frappe.has_permission("Complaint Information", "read"):
 		return empty
 	faults = frappe.get_list("Complaint Information", filters=[["workflow_state", "not in", CLOSED_STATES],
 		["docstatus", "<", 2]], fields=["name", "site", "node_id", "workflow_state", "society_name", "latitude",

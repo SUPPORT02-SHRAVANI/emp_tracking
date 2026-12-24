@@ -45,7 +45,7 @@ frappe.query_reports["Performance Leaderboard"] = {
 			label: __("Rank"),
 			fieldtype: "Select",
 			options: "Vendor\nEmployee\nFiber Pulling Team\nArea\nArea Manager\nGIS",
-			// Vendor / IBD Team first: the FTTH data has almost no Splicer / Rider filled in yet
+			// Vendor (OH Vendor, was IBD Team) first: the FTTH data has almost no Splicer / Rider filled in yet
 			default: "Vendor",
 			reqd: 1,
 		},

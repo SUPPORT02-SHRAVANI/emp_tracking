@@ -43,9 +43,28 @@ Change log
   2026-12-14  "Plan building" is not part of the B End name (user: "it should not include plan building
               na?" about "Plan builiding Vitthal Seva Sadan"): PLAN_BUILDING words dropped by
               b_end_from_odf() and b_end_building(), typos included ("builiding", "bulding", "bldg").
+  2026-12-19  ISSUE_REASONS (Issue At -> its Issue Reasons), OLD_ISSUE_MAP and issue_reason_allowed()
+              for the Sites Dashboard's issue drill-down.
+  2026-12-19  Warning "IBD Team / Vendor missing." reads "Vendor missing." (user's request).
+  2026-12-19  Connect From (Primary / Secondary, from the MWO's "Connect From Primary:- Y" /
+              "Connect From Secondary:- Y" lines, connect_from_message) and Cores Required
+              (cores_required): Primary = 1 core up to 64 HP, 2 up to 128, 3 above; Secondary =
+              1 core per 8 HP (user's rule). Both filled by derive().
+  2026-12-19  "AT & HOTO by Project Head" -> "AT & HOTO by Accounts", owner Accounts (user: "send AT &
+              HOTO stage to accounts"; only Accounts see the Billing tab now). Saved work orders are
+              renamed by patch ftth/patches/at_hoto_to_accounts.
+  2026-12-21  compute_status() uses fiber_work_done() / splicing_done() like compute_stage() (user:
+              "why the status is still on survey then?" - Stage had moved to Splicer on reading snaps
+              without a Fiber ID). Saved work orders recalculated by patch ftth/patches/recalc_status.
+  2026-12-23  derive(): with B End Issue ticked, a readable New B End Lat, Long gives the B end
+              coordinates (Route Map, distances); warnings() flags a wrong format in it.
+  2026-12-23  is_on_hold(): which Work Status / Issue values put the work on hold now comes from the FTTH
+              Work Status master (user: "make its master"); BLOCKING_ISSUES is the fallback without it.
+  2026-12-23  financial_year(): "2026-27" for a date (April-March), the Billing Year's default.
+  2026-12-23  payment_totals(): Amount Received / Pending and the Payment Status from the Payments Received rows.
 
-Nothing in this module imports frappe, so it can be unit-tested anywhere and is
-shared by the DocType controller and the zip importer.
+Nothing in this module imports frappe at load time (is_on_hold reads the master only when Frappe is
+there), so it can be unit-tested anywhere and is shared by the DocType controller and the zip importer.
 """
 
 import datetime as dt
@@ -80,6 +99,47 @@ BLOCKING_ISSUES = {
 }
 
 
+# Date: 2026-12-23
+def is_on_hold(issue):
+	"""True when the Work Status / Issue puts the work on hold. 2026-12-23: read from the FTTH Work Status
+	master ("Puts the work on hold"; user: "make its master"), so values added there count too. The import
+	is done here and fails quietly: without Frappe (or before the master exists) BLOCKING_ISSUES decides,
+	so this module still runs without Frappe."""
+	if not issue:
+		return False
+	try:
+		from emp_tracking.ftth.doctype.ftth_work_status.ftth_work_status import on_hold_statuses
+
+		names = on_hold_statuses()
+	except Exception:
+		names = None
+	return issue in (names if names is not None else BLOCKING_ISSUES)
+
+# 2026-12-19: where an Issue Site is stuck (Issue At) and why (Issue Reason), the user's own list for the
+# Sites Dashboard drill-down: A end -> permission / customer not available; B end -> permission /
+# splitter point / terrace key; OLT end -> port availability / permission; planning approval ->
+# distance / end issue. Same lists in ftth_work_order.js (ISSUE_REASONS); order = order shown.
+ISSUE_REASONS = {
+	"A End": ("Permission Issue", "Customer Not Available"),
+	"B End": ("Permission Issue", "Splitter Point Issue", "Terrace Key Issue"),
+	"OLT End": ("Port Availability Issue", "Permission Issue"),
+	"Planning Approval": ("Distance Issue", "End Issue"),
+}
+# 2026-12-19: old Issue Type -> (Issue At, Issue Reason) for Issue Sites, used once by the
+# ftth_issue_at patch (user chose "map clear ones"); other types stay without an Issue At.
+OLD_ISSUE_MAP = {
+	"Permission Issue A End": ("A End", "Permission Issue"),
+	"Permission Issue B End": ("B End", "Permission Issue"),
+	"OLT Pending": ("OLT End", "Port Availability Issue"),
+	"Mail Approval Required": ("Planning Approval", None),
+}
+
+
+def issue_reason_allowed(issue_at, reason):
+	"""True when the Issue Reason belongs to the Issue At (a blank reason is always allowed)."""
+	return not reason or reason in ISSUE_REASONS.get(issue_at or "", ())
+
+
 def classify_issue(*texts):
 	"""Pick a standard issue type from one or more remark texts (first text has priority)."""
 	for text in texts:
@@ -97,6 +157,34 @@ def fiber_type(value):
 	"""'24' / '24F' / '24 F' -> '24F'"""
 	m = re.search(r"(12|24|48|96)", str(value or ""))
 	return f"{m.group(1)}F" if m else None
+
+
+# Date: 2026-12-19
+# The MWO says where the new building is fed from, one line each:
+#   "Connect From Primary:- -"   "Connect From Secondary:- Y"
+# The one marked Y / Yes wins; none (or both) marked gives None, so nothing is guessed.
+CONNECT_FROM_RE = re.compile(r"connect\s*from\s*(primary|secondary)\b[^:\n]*[:\-=]+\s*([^\n\r]*)", re.I)
+
+
+def connect_from_message(text):
+	"""'Primary' / 'Secondary' from the MWO message, or None."""
+	marked = {m.group(1).capitalize() for m in CONNECT_FROM_RE.finditer(str(text or ""))
+		if re.match(r"\s*y(es)?\b", m.group(2), re.I)}
+	return marked.pop() if len(marked) == 1 else None
+
+
+# Date: 2026-12-19
+# User's rule for the cores the building needs:
+#   Primary:   up to 64 home passes = 1 core, 65-128 = 2 cores, above 128 = 3 cores (never more)
+#   Secondary: 1 core per 8 home passes (8 = 1, 16 = 2, 17 = 3 ...)
+def cores_required(connect_from, hp):
+	"""Cores for a work order from Connect From and HP (Home Pass); None when either is missing."""
+	hp = to_float(hp) or 0
+	if hp <= 0 or connect_from not in ("Primary", "Secondary"):
+		return None
+	if connect_from == "Primary":
+		return 1 if hp <= 64 else 2 if hp <= 128 else 3
+	return math.ceil(hp / 8)
 
 
 def excel_date(value):
@@ -308,17 +396,20 @@ def effective_distances(planning, survey, final, shared):
 	return s, f, sh
 
 
+
 def compute_status(d):
 	issue = d.get("issue_type")
 	if issue == "Cancelled":
 		return "Cancelled"
 	if d.get("rfs_date") or d.get("work_completed_date") or issue == "Completed":
 		return "RFS Done"
-	if d.get("splicing_snaps_done"):
+	# 2026-12-21: same "done" checks as compute_stage(), so Status and Stage agree (FTTH-41270 had
+	# both reading snaps + Route Video and no Fiber ID: Stage was Splicer, Status stayed Survey).
+	if splicing_done(d):
 		return "Splicing Done"
-	if d.get("fiber_id"):
+	if fiber_work_done(d):
 		return "Fiber Laid"
-	if issue in BLOCKING_ISSUES:
+	if is_on_hold(issue):  # 2026-12-23: FTTH Work Status master (was BLOCKING_ISSUES)
 		return "On Hold"
 	if d.get("planning_distance"):
 		return "Survey"
@@ -334,7 +425,8 @@ STAGE_FIBER_WORK = "Fiber Work by Fiber Team"
 STAGE_SPLICER = "Splicer Assignment by Area Manager"
 STAGE_SPLICING = "Splicing by Splicing Team"
 STAGE_FINAL = "Final Details by Project Head"
-STAGE_AT_HOTO = "AT & HOTO by Project Head"
+STAGE_AT_HOTO = "AT & HOTO by Accounts"  # 2026-12-19: was "AT & HOTO by Project Head"
+STAGE_AT_HOTO_OLD = "AT & HOTO by Project Head"  # for the rename patch
 STAGE_BILLING = "Billing by Accounts"
 STAGE_CLOSED = "Closed"
 STAGE_CANCELLED = "Cancelled"
@@ -352,7 +444,7 @@ STAGE_OWNERS = {
 	STAGE_SPLICER: "Area Manager",
 	STAGE_SPLICING: "Splicing Team",
 	STAGE_FINAL: "Project Head",
-	STAGE_AT_HOTO: "Project Head",
+	STAGE_AT_HOTO: "Accounts",  # 2026-12-19: was Project Head
 	STAGE_BILLING: "Accounts",
 	STAGE_CLOSED: None,
 	STAGE_CANCELLED: None,
@@ -539,7 +631,7 @@ def pending_bucket(d, stage):
 		return BUCKET_WIP
 	if not d.get("survey_distance"):
 		return BUCKET_SURVEY
-	if issue in BLOCKING_ISSUES:
+	if is_on_hold(issue):  # 2026-12-23: FTTH Work Status master (was BLOCKING_ISSUES)
 		return BUCKET_ON_HOLD
 	return BUCKET_WIP
 
@@ -551,6 +643,18 @@ def aging_band(days):
 	for label, upto in AGING_BANDS:
 		if upto is None or days <= upto:
 			return label
+
+
+# Date: 2026-12-23
+def financial_year(date):
+	"""Indian financial year (April-March) of a date, written as in the billing sheet: 1 Mar 2023 -> "2022-23",
+	1 Apr 2026 -> "2026-27". None without a date. Accepts a date or a "YYYY-MM-DD" text."""
+	if not date:
+		return None
+	if isinstance(date, str):
+		date = dt.date.fromisoformat(date[:10])
+	start = date.year if date.month >= 4 else date.year - 1
+	return f"{start}-{str(start + 1)[-2:]}"
 
 
 # Date: 2026-10-29
@@ -587,13 +691,27 @@ def final_amount(base, gst):
 	return None if b is None and g is None else (b or 0) + (g or 0)
 
 
+# Date: 2026-12-23
+def payment_totals(final, amounts, status=None):
+	"""(amount_received, amount_pending, payment_status) from the Payments Received rows (user: "how much paid
+	how much remaining"). Pending = Final Amount - received, never below 0; None without a Final Amount.
+	With rows, the status follows them: everything in -> "Fully Received", part -> "Partially Received".
+	Without rows, or when the work order is "Cancelled/ Written Off", the status is left as it was."""
+	received = round(sum(to_float(a) or 0 for a in amounts or []), 2)
+	final = to_float(final)
+	pending = None if final is None else round(max(final - received, 0), 2)
+	if amounts and status != "Cancelled/ Written Off" and received > 0:
+		status = "Fully Received" if final and received >= final else "Partially Received"
+	return received, pending, status
+
+
 def compute_warnings(d, survey_diff_pct=50, kmz_diff_pct=30):
 	"""d: dict of work-order values (after derived values are filled)."""
 	w = []
 	if not d.get("gis"):
 		w.append("GIS missing.")
 	if not d.get("ibd_team"):
-		w.append("IBD Team / Vendor missing.")
+		w.append("Vendor missing.")
 	if not d.get("wo_number") or not d.get("wo_id"):
 		w.append("No WO number yet.")
 	elif not d.get("wo_date"):
@@ -602,6 +720,9 @@ def compute_warnings(d, survey_diff_pct=50, kmz_diff_pct=30):
 		w.append("End Lat/Long format is wrong.")
 	if d.get("b_end_lat_long") and d.get("b_end_latitude") in (None, 0):
 		w.append("B End Lat/Long format is wrong.")
+	# 2026-12-23: New B End Lat, Long (B End Issue)
+	if d.get("new_b_end_lat_long") and parse_lat_long(d.get("new_b_end_lat_long"))[0] is None:
+		w.append("New B End Lat/Long format is wrong.")
 	plan, s_eff = to_float(d.get("planning_distance")), to_float(d.get("eff_survey_distance"))
 	if plan and s_eff and abs(s_eff - plan) > plan * survey_diff_pct / 100:
 		w.append(f"Survey distance ({s_eff:g} m) differs from Planning ({plan:g} m) by more than {survey_diff_pct:g}%.")
@@ -634,6 +755,11 @@ def derive(d, survey_diff_pct=50, kmz_diff_pct=30, keep_stage=None):
 	out.update(parse_wo_number(d.get("wo_number")))
 	out["latitude"], out["longitude"] = parse_lat_long(d.get("end_lat_long"))
 	out["b_end_latitude"], out["b_end_longitude"] = parse_lat_long(d.get("b_end_lat_long"))
+	# 2026-12-23: a changed B end (B End Issue) has its own coordinates (New B End Lat, Long, user: "if new B
+	# end location then ask for new B end lat long too"); the Route Map and distances use them when readable
+	new_ll = parse_lat_long(d.get("new_b_end_lat_long")) if d.get("b_end_issue") else (None, None)
+	if new_ll[0] is not None:
+		out["b_end_latitude"], out["b_end_longitude"] = new_ll
 	out["final_b_end"] = d.get("new_b_end") or d.get("b_end")
 	# 2026-12-02: Handover (HO) Date and RFS Date are the same day (user: "keep only handover date").
 	# HO Date is the one on the form; RFS Date (hidden) follows it, so stage, status, aging and the
@@ -647,6 +773,11 @@ def derive(d, survey_diff_pct=50, kmz_diff_pct=30, keep_stage=None):
 		out["rfs_date"] = out["ho_date"] = rfs
 	if d.get("fiber_type"):
 		out["fiber_type"] = fiber_type(d.get("fiber_type"))
+	# 2026-12-19: Connect From read from the MWO message when not chosen; Cores Required from it and HP
+	connect_from = d.get("connect_from") or connect_from_message(d.get("wo_message"))
+	if connect_from and not d.get("connect_from"):
+		out["connect_from"] = connect_from
+	out["cores_required"] = cores_required(connect_from, d.get("hp"))
 	s, f, sh = effective_distances(to_float(d.get("planning_distance")), to_float(d.get("survey_distance")),
 								   to_float(d.get("final_distance")), to_float(d.get("distance_shared")))
 	out["eff_survey_distance"], out["eff_final_distance"], out["eff_shared_distance"] = s, f, sh

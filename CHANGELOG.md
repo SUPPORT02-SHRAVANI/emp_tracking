@@ -1,3 +1,5 @@
+
+
 d# Changelog
 
 Created 2026-10-21. Earlier changes are recorded in git history and in the change logs inside each file.
@@ -22,6 +24,1854 @@ Created 2026-10-21. Earlier changes are recorded in git history and in the chang
   - Main site: needs a deploy and `bench migrate` (runs the patch).
   - The first line of this file reads "d# Changelog" (already so in git); not changed here.
 
+## 2026-12-24: Area Manager (Login) from the Team Area when the Area Manager has no login
+
+- **Summary:** `FTTHWorkOrder.set_area_manager_user` now falls back to `team_area_login()`: when the work order's Area Manager has no login of their own (`login_of` finds none), the Area Manager (Login) set on the GIS Node's Team Area is used, but only when the work order's Area Manager is that Team Area's Area Manager (`field_manager`) and the user is enabled.
+- **Reason:** User: "fix the Area Manager login for S9X". GIS Node S9X (Team Area "Area 1") has Area Manager Akash Pardeshi, whose Employee RKBG-MID-00007 has no User ID, so new work orders got no Area Manager (Login) and Send went to every Area Manager user (4 people). Team Area "Area 1" already had the login areamanager@demo.local. Setting S9X's Area Manager by hand would not last: `GISNode.validate` always takes it from the Team Area. The user chose this fix over moving S9X to its own Team Area or filling logins by hand.
+- **Files or modules affected:** `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.py` (`set_area_manager_user`, new `team_area_login`).
+- **Testing (newsite.local):** `py_compile` OK. In-process, rolled back: a new work order on S9X got areamanager@demo.local and its Send went only to Demo Area Manager; an Area Manager typed as Sanket Khandare (not Area 1's) got no login; a new work order on node IOW (Area 2, Team Area without a login) got none. Committed: FTTH-41501 and FTTH-41500 saved and now have areamanager@demo.local.
+  - Over real HTTP on the running bench (port 8005) as the demo logins, with temporary API keys removed afterwards: new work order FTTH-41504 on S9X created through the form save by projecthead (Area Manager login filled), Send went only to Demo Area Manager, then Survey, Fiber Team, Fiber Work, Splicers, Splicing photos, Area Manager send, Final Details, AT, HOTO Date (Network Link, Link Register, FMD-09733, SITE-41505, SITE-41506 created) and Close all went through. Blocked as expected: Fiber Team opening the work order at Survey (403), Splicing Team sending on (403); fields outside a role's part (Area Manager's WO Number, Project Head's AT status) were not kept.
+  - Not tested: clicking through the browser form itself, the main site.
+- **Pending items:**
+  - Other existing Area 1 work orders without a login (about 256 on newsite) get it on their next save; none were saved in bulk.
+  - Areas 2-6 have no Area Manager (Login) on their Team Area on newsite, so their work orders still get none unless the person has a login.
+  - The main site needs a deploy, and its Team Areas need their Area Manager (Login) filled for the fallback to do anything.
+
+## 2026-12-24: close_sync.py restored (HOTO Date and Close crashed, nothing reached the masters)
+
+- **Summary:** `emp_tracking/ftth/close_sync.py` had been emptied to 0 bytes (about 15:03 on 2026-12-23; the file was not in git yet). It was restored unchanged from the 2026-12-23 edit history, with a header note about the restore. No logic changed.
+- **Reason:** Found while testing the FTTH Work Order flow with the demo logins: `ftth_stages.on_update` imports `on_closed` / `push_to_masters` from this file, so entering a HOTO Date, closing a work order, or the "Create Network Link" button failed with `ImportError`, and no work order data reached Network Link, Link Register, FTTH Master Data, Node Site, Site or the KMZ map.
+- **Files or modules affected:** `emp_tracking/ftth/close_sync.py`.
+- **Testing (newsite.local, as the demo logins):**
+  - Before restoring, the rebuilt file was compared with the compiled copy of 14:57 on 2026-12-23: all 16 functions had the same bytecode, constants and docstrings (comments cannot be checked this way). After the restore the module imports with `on_closed` and `push_to_masters`.
+  - New QA work order FTTH-41500 taken from creation (projecthead) → Survey and Fiber Team (areamanager) → Fiber Work (fiberteam) → Splicer Assignment (areamanager) → Splicing photos (splicing) → Area Manager sends → Final Details (projecthead) → AT & HOTO (accounts). Before the restore the HOTO Date save failed with the ImportError.
+  - After the restore, as accounts@demo.local: HOTO Date saved and the handover created Network Link, Link Register (+ HOTO row), FTTH Master Data FMD-09732, Node Site SITE-41502 and Site SITE-41503 (Area "Salunke Vihar" already existed); Payment Fully Received + Send → stage Closed, final closure date 2026-12-24. No Error Log entries. KMZ map step not tested (the QA work order has no KMZ file).
+  - Not tested: the browser form, the main site.
+- **Pending items:**
+  - Add `close_sync.py` to git so it cannot be lost again; it reaches the main site only with a deploy.
+  - Restart the newsite bench processes if a worker or web process still has the empty module loaded.
+  - New work orders on GIS Node S9X get no Area Manager (Login): its Area Manager "Akash Pardeshi" has no login on newsite, so a Send to the Area Manager goes to every Area Manager user (3,013 of 3,014 work orders on newsite have no login).
+  - The "fiberteam@demo.local does not have access to FTTH Master Data" message seen when the Fiber Team saved the Route Video was explained later the same day: the test reused a private video already attached to FMD-09731, and Frappe's own File check (`validate_private_file_access`) looks at that record. A newly uploaded video does not trigger it; no change made.
+  - QA records on newsite to delete after review: FTTH-41500 (Closed) with Network Link / FTTH Link QA-TEST-LINK-2412, FMD-09732, SITE-41502, SITE-41503; FTTH-41501 (at Fiber Work).
+
+## 2026-12-23: Security fixes: home location approval on the server; Master Data limits also on the APIs
+
+- **Summary:**
+  - **Employee Home Location** now checks approval on the server (`validate`):
+    - only HR Manager, HR User, System Manager, Area Manager or Leave Approver may set Approved / Rejected; never the app's shared API user (role Mobile App API) and never the employee themselves;
+    - a new record from anyone else starts as Pending;
+    - moving the location (latitude, longitude, radius) sends it back to Pending unless the person saving may decide;
+    - `approved_by` / `approved_on` are set by the server from the real login and time.
+  - **Master Data and Area Manager master limits** now also apply to `frappe.client.get_list` / `get_count` / `get` and REST reads (`/api/resource`, `/api/v2/document`, `/api/v2/doctype/<dt>/count`), not only the desk screens. Link search, link-and-fetch and `frappe.client.get_value` stay open (drop-downs and fetches on forms). The app's shared API user is exempt by role (Mobile App API), so the app is unchanged.
+- **Reason:** Security review 2026-12-23. (1) Anyone who can edit the record (Employee role, the shared API key inside the app) could approve their own home or move an approved one; since today only an Approved home gives Home Hours. (2) A limited user got all 610 GIS Nodes through REST while the desk list showed 0. User: "yes fix both".
+- **Files or modules affected:** `emp_tracking/emp_tracking/doctype/employee_home_location/employee_home_location.py`, `emp_tracking/area_manager_access.py` (`DOC_METHODS`, `_rest_read`, `is_list_request`, `is_doc_request`; list methods widened), `emp_tracking/master_access.py` (uses them; Mobile App API exempt).
+- **Testing (newsite.local):**
+  - In-process, rolled back. GIS Nodes seen:
+
+    | User | desk list | client.get_list | REST | link search | server code |
+    |---|---|---|---|---|---|
+    | fieldsupervisor | 0 | 0 | 0 | 610 | 610 |
+    | vendor | 6 | 6 | 6 | 610 | 610 |
+    | areamanager (demo) | 151 | 151 | 151 | 610 | 610 |
+    | mobileapp (app) | 610 | 610 | 610 | 610 | 610 |
+
+    A node outside the vendor's: form, `frappe.client.get` and REST read refused; `get_value` allowed (by design).
+  - Home location (in-process, rolled back): shared app user sets Approved → refused; HR approves → saved, `approved_by` = hr@demo.local (the sent value "fake" ignored); Leave Approver amit rejects → saved; app user moves an Approved home → Pending; app user inserts a new one as Approved → saved as Pending.
+  - Real HTTP on the running bench with the app's key: Maintenance Team list 7 rows and GIS Node list 610 (app unaffected); PUT approval_status=Approved on RKBG-MID-00048 → HTTP 403 "Only the approver can approve or reject a home location."; record still Pending.
+  - `py_compile` OK on the three files. Not tested with a real employee's own desk login, or on a phone.
+- **Pending items:**
+  - `frappe.client.get_value` and custom whitelisted methods can still return single master fields to limited users (kept open for form fetches).
+  - areamanager@demo.local has no write permission on Employee Home Location (Area Manager role: read only, no Employee role), so it cannot approve from the app; that was already so.
+  - The app shows a home location with no status as Approved, while the server (since today) counts only Approved; on newsite RKBG-MID-00005 and HR-EMP-00001 have no status.
+  - The shared API key in the app (earlier finding) is still the bigger risk; the employee ID trust remains.
+
+## 2026-12-23: Location hours: approved home only, check-in to check-out only
+
+- **Summary:**
+  - Only an **Approved** Employee Home Location counts as home. Pending, Rejected or blank ones are ignored, so that time becomes field / other instead. This applies everywhere location hours are counted (Employee Checkin, Field Staff Location Hours report, NOC sheets, staff dashboard).
+  - Office / Home / Field Hours on the Employee Checkin day entry now count only from the day's check-in until its check-out. Before check-out they count up to now. Time before check-in or after check-out (e.g. at home in the evening) is no longer added.
+- **Reason:** User, 2026-12-23, after a location test showed both: "only count approved home and till checkout".
+- **Files or modules affected:** `emp_tracking/emp_tracking/page/noc_dashboard/noc_dashboard.py` (`add_location_hours` home filter), `emp_tracking/checkin_merge.py` (`location_split` start / end, `set_location_hours` passes check-in / check-out).
+- **Testing (newsite.local, in-process, rolled back):**
+  - Synthetic day for RKBG-MID-00072 (Team 6), pings every 5 min, check-in 08:00 as the app user: 07–08 home (before check-in), 08–09 office, 09–10 home, 10–11 own area, 11–12 outside all areas, 12–13 at an accepted Area 4 complaint, check-out 13:00, 13–15 home.
+  - Before check-out: Office 1h 00m, Home 1h 00m, Field 2h 00m. After check-out: same, Hours Worked 5h 00m; the 07–08 and 13–15 home time is not counted. ✅
+  - Home location Pending / Rejected / blank: Home 0h 00m. ✅ (Before the change both cases were counted.)
+  - Real rows: of the 2 day entries with hours, RKBG-MID-00011 (2026-11-23) is unchanged; RKBG-MID-00003 (2026-12-01) would go from Home 1h 45m to 1h 39m (6 min before check-in).
+  - `py_compile` on both files OK.
+- **Pending items:**
+  - Stored rows are recomputed only for today / yesterday (hourly job) or when a punch of that day is saved, so older rows keep their old values (on newsite: the RKBG-MID-00003 row above).
+  - Home locations with no status (RKBG-MID-00005, HR-EMP-00001 on newsite) and Pending ones (RKBG-MID-00048) no longer give home hours until approved.
+  - The background worker may run the hourly refresh with the old code until the bench is restarted; not checked.
+  - The time between check-in and the first ping, and between the last ping and check-out, is not counted (at most one ping interval each), as before.
+
+## 2026-12-23: Masters filled at the handover (Network Link), + FTTH Master Data
+
+- **Summary:**
+  - The masters are now filled as soon as the **Network Link** is made, not only at Close. That happens when the HOTO Date is entered or with the form's **Create Network Link** button.
+  - The order is: Network Link first, then FTTH Master Data, Link Register, Area, Node Site, Site and the KMZ map.
+  - If the Network Link cannot be made (details missing), the other masters wait.
+  - At Close the same runs again and fills whatever was added since. A save that does both runs it once.
+  - **FTTH Master Data** is new in this flow:
+    - The site's row is found by WO number, else by RKBG Link ID, else by End Location + GIS Node.
+    - An existing row is only filled where empty.
+    - Otherwise a new row is created with the WO, site, survey, approval, fiber, splicing, distances, KMZ, RFS and Link ID, noted "From work order FTTH-…".
+- **Reason:** User: "after creating link network it should also get the data into FTTH master data, then link register, KMZ file, area master data, ... node site."
+- **Files or modules affected:**
+  - `emp_tracking/ftth/close_sync.py` (`push_to_masters`, `sync_master_data`, `find_master_row`)
+  - `emp_tracking/ftth_stages.py` (`on_update`, `create_network_link`)
+- **Testing (newsite.local):**
+  - FTTH-41496, rolled back:
+    - The button and a HOTO Date save each gave: Network Link 12345 updated, Link Register 12345 created, FTTH Master Data FMD-09731 created, Node Site and Site created.
+  - FTTH-32500: the existing Link Register / FTTH Master Data rows were filled, none created.
+  - Then, on purpose and committed: FTTH-41496 pushed once, because its link was made earlier with the old code.
+    - Created: FTTH Link 12345, FMD-09731, Node Site SITE-41498, Site SITE-41499.
+    - No Error Log.
+- **Pending items:**
+  - No browser test of the button's message.
+  - The KMZ part was not re-run here: FTTH-41496 has no KMZ File.
+  - Other work orders whose Network Link was made earlier get their masters only at Close (no bulk run).
+  - The main site needs a deploy.
+
+## 2026-12-23: Payments Received (how much paid, how much pending)
+
+- **Summary:** On the work order's Billing tab:
+  - A new **Payments Received** table (new child DocType **FTTH Payment**). Each row is one payment: Received On, Amount, Mode, Reference No, Remark, and Entered By (set automatically).
+  - **Amount Received** (the total of the rows) and **Amount Pending** (Final Amount − received, never below 0) are shown under Final Amount.
+  - With rows, **Payment Status** follows them:
+    - part paid → Partially Received;
+    - all paid → Fully Received;
+    - "Cancelled/ Written Off" is kept;
+    - all rows deleted → Awaiting Payment.
+  - Old work orders without rows keep their status.
+  - Paying more than the Final Amount is allowed, with a warning.
+  - **Final Amount** is now worked out on the form as Base and GST are entered (it showed ₹0.00 until saved).
+  - The **History** tab lists each payment added, changed or removed (amount, date, mode, reference), with who and when.
+  - Amounts Frappe stores as a bare "0.0" now show as "₹ 0.00".
+  - Permissions follow the Billing levels: the table is on level 5 (Accounts edit), the totals on level 6. Project Head sees neither, in the form or in the History.
+- **Reason:** User: "we should get history of this too like how much paid how much remaining".
+- **Files or modules affected:**
+  - `emp_tracking/ftth/doctype/ftth_payment/` (new)
+  - `ftth_work_order.json` (`amount_received`, `amount_pending`, `sb_payments`, `payments`)
+  - `ftth_work_order.py` (`set_payment_totals`)
+  - `ftth_work_order.js` (`update_payment_totals`, triggers)
+  - `ftth/logic.py` (`payment_totals`)
+  - `ftth/wo_history.py` (`payment_changes`)
+  - `ftth_stages.py` (`FIELD_LEVELS`)
+- **Testing (newsite.local):**
+  - `bench migrate` OK; the new fields have levels 5 / 6.
+  - `payment_totals` was checked on 5 cases.
+  - FTTH-32652 as Demo Accounts (rolled back):
+    - 61,000 with 20,000 paid → 41,000 pending, Partially Received.
+    - A 2nd payment → 0 pending, Fully Received.
+    - A row edited and then removed: the History shows "Payment received", "Payment 1: Amount ₹ 20,000.00 → ₹ 25,000.00" and "Payment removed".
+    - Removing all rows → Awaiting Payment.
+    - Project Head's History shows no payment lines.
+    - An old Fully Received work order without rows kept its status.
+  - In headless Chrome as Demo Accounts, the totals and status updated while entering amounts, without saving.
+  - `test_logic`: 22 tests OK; py_compile and node syntax checks OK.
+- **Pending items:**
+  - Amounts update when the user leaves the field, not on every keystroke.
+  - No payment report across work orders yet.
+  - The main site needs a deploy + migrate.
+
+## 2026-12-23: Network Link no longer blocked by an Area spelling
+
+- **Summary:**
+  - `make_network_link` (run when the HOTO Date is entered) now uses the GIS Node's Team Area when the work order's Area text matches no Area record.
+  - The "close → masters" Area match also accepts a spelling one letter off, so it does not create a duplicate Area.
+- **Reason:** On FTTH-41496 (Scenario Apartment) the message "Please fill: Area (must match an Area record)" came up. Its GIS Node S9X says "Salunkhe Vihar" and the Area master says "Salunke Vihar". The Network Link only keeps the Team Area (Area 1), which the node has.
+- **Files or modules affected:**
+  - `emp_tracking/ftth_stages.py` (`make_network_link`)
+  - `emp_tracking/ftth/close_sync.py` (`match_area`)
+- **Testing (newsite.local, rolled back):**
+  - FTTH-41496 → Network Link 12345 created with Area 1, location Scenario Apartment and its work order.
+  - `match_area("Salunkhe Vihar")` → Salunke Vihar.
+- **Pending items:**
+  - The GIS Node's spelling itself was not changed.
+  - FTTH-41496 still has no Network Link on newsite; it is made on its next save that changes the HOTO Date, or with the form's "Create Network Link" button.
+
+## 2026-12-23: Billing Year filled by default
+
+- **Summary:** Billing Year (FTTH Work Order, Billing tab) is filled by default:
+  - It takes the financial year (April–March) of the **HOTO Date**, e.g. 01-03-2023 → 2022-23 and 01-04-2026 → 2026-27.
+  - On the form this happens as soon as the HOTO Date is picked; the server does the same on save.
+  - The default also shows as soon as the form is opened (user: "still did not came"). It is put into the form without marking it "Not Saved", and the next save stores it. Checked in headless Chrome as Demo Accounts on FTTH-33926: it showed 2026-27 and the form was not marked dirty.
+  - With no HOTO Date yet, a save at AT & HOTO / Billing / Closed fills in the current financial year.
+  - A changed HOTO Date moves the year on, unless Accounts typed a different year, which is kept.
+- **Reason:** User: "should come default". Every billed work order on the sheet follows the financial year of its HOTO Date.
+- **Files or modules affected:**
+  - `emp_tracking/ftth/logic.py` (`financial_year`)
+  - `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.py` (`set_billing_year`)
+  - `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.js` (`financial_year`, `hoto_date` trigger)
+- **Testing (newsite.local, rolled back):**
+  - FTTH-33926 at AT & HOTO with no HOTO Date: 2026-27.
+  - HOTO 2026-03-15: 2025-26.
+  - HOTO changed to 2026-05-02: 2026-27.
+  - A typed 2025-26 was kept when the HOTO Date changed.
+  - A work order at Survey stayed empty.
+  - JS and Python `financial_year` were checked on sample dates.
+  - `test_logic`: 22 tests OK.
+  - `node --check` OK.
+- **Pending items:**
+  - Not clicked through in a browser.
+  - Existing work orders are filled only when next saved; no bulk fill.
+  - The main site needs a deploy.
+
+## 2026-12-23: A closed work order goes into the masters
+
+- **Summary:** When an FTTH Work Order's stage becomes **Closed**, its data is pushed into the masters:
+  - **Area:** the work order's Area is matched to an Area record. If none matches, a new Area is created, in its GIS Node's team area.
+  - **Link Register (FTTH Link):**
+    - The record with the RKBG Link ID is created, or filled only where empty, and gets the work order's HOTO row.
+    - The work order's Link Register field is set.
+  - **Network Link:** it is made, or an existing one is linked, as at the HOTO Date. Then its empty Work Order, node and lat-long fields are filled.
+  - **Node Site:** the work order's Node Site is linked or created.
+  - **Site:** a Site with the End Location under the GIS Node is created when missing (B location, vendor / team, RFS month). The ETIPL code is left blank.
+  - **KMZ map:**
+    - The work order's KMZ File goes through the KMZ map's own import, in the background.
+    - Routes and pins it cannot place get the work order's GIS Node.
+    - The work order gets the route as its KMZ Route when it had none.
+  - **GIS Node / Vendors:** nothing new is created. Their Connections already list the work order and the new Link Register / Node Site rows.
+  - Existing master values are never overwritten.
+  - Each part runs on its own savepoint. If one fails, it is logged and the close goes on.
+  - What was done is shown to the user and kept as a comment on the work order.
+- **Reason:** User: "after closing the wo the data should be there in link registers, KMZ map, areas, GIS node, sites, network links, and vendors". The user's choices:
+  - create missing records;
+  - both Site masters;
+  - import the KMZ into the map;
+  - only for work orders closed from now on.
+- **Files or modules affected:**
+  - `emp_tracking/ftth/close_sync.py` (new)
+  - `emp_tracking/ftth_stages.py` (`on_update`)
+- **Testing (newsite.local):**
+  - FTTH-32652, rolled back:
+    - Closed.
+    - Link Register updated with its HOTO row.
+    - The existing Network Link was linked and its Work Order filled.
+    - The existing Node Site was found by work order.
+    - A Site was created.
+    - Resaving the closed work order pushed nothing again.
+  - FTTH-32500, rolled back; it has no RKBG Link ID and its GIS Node was given a test locality:
+    - The Area was created in Area 2.
+    - Link Register and Network Link were skipped, with a message.
+    - A Site was created.
+    - No Error Log.
+  - KMZ: a test KML on FTTH-32652 was imported:
+    - 1 route and 1 pin, both on GIS Node KBE.
+    - The work order's KMZ Route was set.
+    - A second run did not import it again.
+    - All test rows and files were deleted afterwards, and the work order's values restored.
+  - py_compile passed.
+- **Pending items:**
+  - No browser test of the Close button with the summary message.
+  - The background KMZ job was run directly in the test, not through the worker queue.
+  - Areas come from the GIS Node's area, which has spelling variants ("Kondhawa", "wadgaonsheri"). Closing such a work order creates that variant as a new Area.
+  - Work orders already closed or at AT & HOTO / Billing are not pushed (user's choice).
+  - Maintenance Vendor is not filled (the work order has no maintenance vendor).
+  - The main site needs a deploy.
+
+## 2026-12-23: Old KMZ files kept and listed in the History tab
+
+- **Summary:**
+  - Clearing a work order's **KMZ File** (to upload a new one) no longer deletes the old file. It stays attached, is marked as an old version, and a comment is added on the work order.
+  - The **History** tab now starts with a **KMZ files** list: every KMZ file, newest first, marked **Current** or **Old**, with a download link, the upload date and the uploader.
+  - Every other attachment is deleted by Frappe's own function, as before.
+  - Deleting a whole work order still removes all its files.
+- **Reason:** User: "keep old in history tab". In Frappe 16, the **Clear** on an Attach field calls `frappe.desk.form.utils.remove_attach`, which deleted the old KMZ File.
+- **Files or modules affected:**
+  - `emp_tracking/ftth/kmz_versions.py` (new)
+  - `emp_tracking/hooks.py` (`override_whitelisted_methods`)
+  - `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.js` (`render_wo_history`, `kmz_files_html`)
+- **Testing (newsite.local, all rolled back):**
+  - The override is used for `remove_attach`.
+  - A cleared KMZ File was kept (`attached_to_field` = `kmz_file_old`).
+  - The list showed the new file as current and the old one as old.
+  - A non-KMZ attachment was still deleted.
+  - No test files were left behind.
+  - Node and py_compile syntax checks passed.
+- **Pending items:**
+  - The History tab list was not checked in a browser: no work order on newsite has a KMZ File yet.
+  - Frappe's confirm box still says "delete the attachment?" when the KMZ is cleared.
+  - The main site needs a deploy and `bench clear-cache` (hooks).
+
+## 2026-12-23: KMZ File and KMZ Done moved to "Mail approval (Planning)"
+
+- **Summary:** On the FTTH Work Order, **KMZ File** and **KMZ Done** moved from the KMZ section (Distance & RFS tab) to the **Mail approval (Planning)** section (Location & Survey tab), after "KMZ Sent with Mail".
+  - Approve KMZ, KMZ Approved Date / By, KMZ Route, its length and Route Via stay in the KMZ section.
+  - Layout only: the fields, their data, permission level (Project Head) and the automatic KMZ Done tick are unchanged.
+  - The Mail approval section stays hidden from Area Managers who hold no mail role (`hide_mail_approval`), as before.
+- **Reason:** User, 2026-12-23, on a screenshot of the KMZ File / KMZ Done fields: "this give in mail planning tab".
+- **Files or modules affected:** `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.json` (`field_order`, `fields`).
+- **Testing (newsite):**
+  - The JSON parses; `migrate` OK.
+  - In the live meta the Mail approval section reads: Mail to Planning Date, Site Approved Date, Approval Snap, KMZ Sent with Mail, KMZ File, KMZ Done.
+  - `clear-cache` run. Not opened in a browser.
+- **Pending items:** Needs a deploy and a migrate on the main site.
+
+## 2026-12-23: KMZ Done ticked automatically when a KMZ File is uploaded
+
+- **Summary:** On the FTTH Work Order, uploading a **KMZ File** ticks **KMZ Done**: at once in the form (`kmz_file` trigger) and again on save (`set_kmz_done_from_file`, before the KMZ bucket is worked out).
+  - Removing the KMZ File unticks it.
+  - A tick given by hand or by Approve KMZ without a file is left alone.
+  - KMZ Done decides whether a finished site is "KMZ Pending" or "AT / HOTO & Billing Pending" on the dashboards and reports.
+- **Reason:** User, 2026-12-23: "After uploading the KMZ file, the KMZ done field should be get ticked automatically."
+- **Files or modules affected:** `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.py`, `ftth_work_order.js`.
+- **Testing (newsite):**
+  - `py_compile` / `node --check` OK.
+  - On FTTH-00449, rolled back:
+    - file attached → ticked;
+    - file removed → unticked;
+    - ticked by hand without a file → stays ticked.
+  - No existing work order has a KMZ File, so no stored data needs fixing.
+  - Not opened in a browser.
+- **Pending items:** Needs a deploy on the main site.
+
+## 2026-12-23: Billing: "Close Work Order" button for Accounts
+
+- **Summary:** At Billing, Accounts get **"Close Work Order"** even before the payment is marked done. Before this, the button appeared only once the Payment Status was saved as Fully Received or Cancelled/ Written Off.
+  - The button asks for the Payment Status (those two; Fully Received by default), saves it and closes the work order. The Project Heads get the closing WhatsApp, as before.
+  - With the payment already done, the button only confirms, as before.
+  - Shown to whoever may edit the Payment Status (permission level 5: Accounts User / Manager, System Manager).
+  - The Final Details "Send to Accounts" box (entry below) and this one now share one piece of code (`FINISH_STEPS`, `finish_step`, `ask_value_and_send`).
+- **Reason:** User, 2026-12-23: "same for accounts give button to close after billing".
+- **Files or modules affected:** `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.js`.
+- **Testing (newsite):**
+  - `node --check` OK.
+  - Server, as finance@demo.local on FTTH-32500 (Billing, payment blank), rolled back with notifications captured: saving "Fully Received" kept Billing; Close moved it to Closed (WhatsApp only).
+  - Headless Chrome:
+    - finance@demo.local on FTTH-32500: "Close Work Order" shown, and the box offers Fully Received / Cancelled/ Written Off.
+    - projecthead@demo.local on FTTH-41496: "Send to Accounts" still shown, with the HO Date box.
+    - Both cancelled; FTTH-32500 and FTTH-41496 are unchanged.
+- **Pending items:** Needs a deploy on the main site.
+
+## 2026-12-23: Final Details: "Send to Accounts" button for the Project Head
+
+- **Summary:** At Final Details the Project Head gets **"Send to Accounts"**.
+  - **HO Date already filled:** the button was named "Mark RFS Done" before; it now asks to confirm and sends, as before.
+  - **HO Date empty:** before, there was no button at all. Now a box asks for the Handover (HO) Date (today by default; it is also the RFS date), saves it and sends the work order to **AT & HOTO by Accounts**. The Accounts people get the bell, WhatsApp and push.
+  - Shown to whoever may fill that date (permission level 1: Project Head, FTTH Manager / User, System Manager).
+  - Also fixed: at the Accounts stages a user holding both Accounts User and Accounts Manager was notified twice (`stage_users` lists each person once now).
+- **Reason:** User, 2026-12-23 (screenshot of the stage tracker at Final Details): "once checked by project head give button to send to accounts".
+- **Files or modules affected:** `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.js` (`send_label`, `set_send_button`, `final_details_ready_to_send`, `ask_handover_and_send`), `emp_tracking/ftth_stages.py` (`stage_users`).
+- **Testing (newsite):**
+  - `node --check` / `py_compile` OK.
+  - Server, as projecthead@demo.local on FTTH-41496, rolled back with notifications captured: saving the HO Date kept Final Details (RFS Date 2026-12-23), and the send moved it to AT & HOTO by Accounts. That run showed the double Accounts notification, which was then fixed (not re-run).
+  - Headless Chrome as projecthead@demo.local on FTTH-41496:
+    - "Send to Accounts" is shown.
+    - Clicking it opens "Send to Accounts?" with Handover (HO) Date = today.
+    - Cancel leaves the work order unchanged (still Final Details, no HO Date).
+  - The full click-through send in the browser was not done, to keep FTTH-41496 at Final Details.
+- **Pending items:** Needs a deploy on the main site.
+
+## 2026-12-23: Area Manager checks the splicing photos, then sends to the Project Head
+
+- **Summary:** The second splicing photo from the mobile app no longer sends the work order to the Project Head. It stays at **Splicing**, and its Area Manager (the work order's Area Manager login, else every Area Manager) gets a bell + phone push: "splicing photos uploaded, check them and send to Project Head".
+  - The form shows a note at Splicing once both photos are in.
+  - The Area Manager presses the existing **"Send to Project Head"** button, which tells the Project Heads as before.
+  - From Splicing only the Area Manager, Project Head, FTTH Manager / User or System Manager may send. The Splicing Team gets no button, and the server refuses it (`send_to_next_stage`).
+  - Photos added on the desk were already a plain save (no send) and now wait for the same check.
+  - The app's answer has a new `waiting: "Area Manager"`; `sent` stays 0.
+- **Reason:** User, 2026-12-23: "bro where is button from area manager to send to Project Head on Final details tab" (FTTH-41496 had moved to Final Details by itself when the splicer's second photo came in), then "yes area manager should check photos and send to project head".
+- **Files or modules affected:**
+  - `emp_tracking/ftth/field_app.py` (`work_order_photo`).
+  - `emp_tracking/ftth_stages.py` (`notify_splicing_photos`).
+  - `ftth/doctype/ftth_work_order/ftth_work_order.py` (`send_to_next_stage`, `SPLICING_CHECK_ROLES`).
+  - `ftth_work_order.js` (`splicing_check_notice`, `set_send_button`).
+- **Testing (newsite):**
+  - `py_compile` / `node --check` OK.
+  - On FTTH-41496, set back to Splicing inside a rolled-back transaction, with the notifications replaced by stand-ins so nothing went out:
+    - A plain save with both photos kept Splicing.
+    - The Area Manager notice went to areamanager@demo.local.
+    - splicer@demo.local's send was refused (PermissionError).
+    - areamanager@demo.local's send moved it to Final Details, telling the three Project Heads (bell + WhatsApp).
+  - FTTH-41496 is unchanged afterwards (Final Details), and the testing switch is still on.
+  - Not tested: a real upload from the mobile app; the form note and button in a browser.
+- **Pending items:**
+  - While the testing switch is on, the Area Manager notice is not sent either (like every automatic notice).
+  - The mobile app may still say "sent" after the second photo if it reads only `stage` (not checked: the app code is not in this repo).
+  - Needs a deploy on the main site.
+
+## 2026-12-23: "Work Status / Issue" has its own master (FTTH Work Status)
+
+- **Summary:** The FTTH Work Order's Work Status / Issue was a fixed drop-down. It now links to a new master, **FTTH Work Status** (OverHead Project > FTTH > "Work Statuses").
+  - Each record has: Puts the work on hold (Status "On Hold"), Enabled, Order (position in the drop-down) and Description.
+  - The 16 old values are created on migrate when missing (`ensure_defaults`, in `after_migrate`), with the same on-hold ticks as before.
+  - The status rules read the "on hold" ticks from the master (`logic.is_on_hold`, cached). `BLOCKING_ISSUES` is only the fallback when the master cannot be read.
+  - Completed, WIP, Yet to Start and Cancelled are named in code (Status, buckets, Sites Dashboard). They cannot be deleted or disabled and never put work on hold. Records cannot be renamed.
+  - The work order offers only enabled values.
+  - Rights: System Manager / FTTH Manager full; Project Head adds and edits; FTTH User reads; Area Manager, Fiber Team and Splicing Team pick (LINKED_DOCTYPES).
+- **Reason:** User, 2026-12-23, on the field's drop-down: "make its master".
+- **Files or modules affected:**
+  - New: `emp_tracking/ftth/doctype/ftth_work_status/` (`.json`, `.py`, `.js`, `__init__.py`).
+  - `ftth/doctype/ftth_work_order/ftth_work_order.json` (`issue_type` Select → Link) and `ftth_work_order.js` (only enabled values).
+  - `ftth/logic.py` (`is_on_hold`).
+  - `ftth_stages.py` (LINKED_DOCTYPES).
+  - `hooks.py` (`after_migrate`).
+  - `emp_tracking/page/workforce_dashboard/setup.py` (menu link).
+- **Testing (newsite):**
+  - `py_compile` / `node --check` OK; `migrate` OK.
+  - Master: 16 records; the on-hold set equals the old `BLOCKING_ISSUES`.
+  - Every value stored on work orders exists in the master.
+  - All 3,012 work orders recomputed: Status unchanged for every one.
+  - Refused: disabling Completed, putting WIP on hold, deleting Cancelled.
+  - A new "Electricity Issue" (on hold) gave FTTH-33934 Status On Hold (rolled back, not kept).
+  - `bench run-tests --module emp_tracking.ftth.tests.test_logic`: 22 tests OK.
+  - `clear-cache` run. Not opened in a browser.
+- **Pending items:**
+  - The importer (`logic.classify_issue`) still only recognises the old values in sheet remarks.
+  - Needs a deploy and a migrate on the main site; migrate creates the 16 values there.
+
+## 2026-12-23: FTTH Work Order: no Work Status / Issue for a Clear Site
+
+- **Summary:** With Site Status "Clear Site" the Work Status / Issue field is hidden (`depends_on`). When the Site Status is changed to Clear Site (or a new work order is saved as one), the field is emptied, in the form and on the server (`clear_issue_type_on_clear_site`, before the Status is worked out).
+  - "Completed" and "Cancelled" are kept, hidden (`KEEP_ON_CLEAR_SITE`): they are outcomes that set the Status. In the first version, emptying "Completed" turned FTTH-34046 from RFS Done back to New (seen in the test, then fixed).
+  - Work orders that are already Clear Site keep their stored value until their Site Status changes, so their Status and the dashboards stay as they are. On newsite that is ~950 Clear Sites with a value, e.g. 116 "Yet to Start", 140 "WIP", 30 "OLT Pending".
+  - Imports keep the sheet's value.
+  - The 2026-12-22 limit (Clear Site → only Completed / WIP / Yet to Start / Cancelled) is gone; the drop-down is the full list for the other site statuses.
+- **Effects (the user chose "hide it fully"):**
+  - On the Sites Dashboard a Clear Site with no value counts as "Work in progress", not "Yet to Start".
+  - To cancel, set Site Status to Issue Site (or blank) and Work Status "Cancelled".
+- **Reason:** User, 2026-12-23 (screenshot: Site Status Clear Site, empty Work Status / Issue): "if clear site then no need of work issue field".
+- **Files or modules affected:**
+  - `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.json` (`issue_type` depends_on and description).
+  - `ftth_work_order.py` (`clear_issue_type_on_clear_site`, `KEEP_ON_CLEAR_SITE`).
+  - `ftth_work_order.js` (`set_issue_type_options`).
+- **Testing (newsite):**
+  - `py_compile` / `node --check` OK.
+  - `migrate` OK: the field's depends_on is live; no Property Setter overrides it.
+  - Saves, rolled back:
+    - Completed → Clear Site: kept, RFS Done.
+    - OLT Pending → Clear Site: emptied, On Hold → Survey.
+    - Yet to Start → Clear Site: emptied.
+    - An existing Clear Site saved again: value kept.
+  - `clear-cache` run. Not opened in a browser.
+- **Pending items:**
+  - An existing Clear Site that still holds a blocking value (e.g. 30 "OLT Pending" on newsite) stays On Hold, with the reason now hidden, until someone changes its Site Status. Clearing them in bulk was not done (needs a decision).
+  - Needs a deploy and a migrate on the main site.
+
+## 2026-12-23: FTTH Work Order: Fiber Team also sees the splicer info
+
+- **Summary:** The Fiber Team's view now reaches up to Splicing (`ROLE_LAST_STAGE`, was Fiber Work). On the Fiber & Splicing tab they also see the "Splicing teams" section (from Splicer Assignment) and the splicing photos (from Splicing), with the rule that completed stages stay visible.
+  - View only: the Fiber Team reads levels 0–4 and writes only 0 and 3. The splicers are level 2 and the splicing photos level 4, so they cannot change them.
+  - Distance & RFS and Billing stay hidden from them.
+- **Reason:** User, 2026-12-23: "same for fiber team show splicer info also".
+- **Files or modules affected:** `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.js` (`ROLE_LAST_STAGE`).
+- **Testing:**
+  - `node --check` OK (local).
+  - On newsite, fiberteam@demo.local on FTTH-41496: read levels [0, 1, 2, 3, 4], write [0, 3].
+  - A Node simulation of `show_stage_tabs` for the Fiber Team: Splicer Assignment → + Splicing teams; Splicing onwards → + splicing photos.
+  - Not opened in a browser.
+- **Pending items:** Needs a deploy on the main site.
+
+## 2026-12-23: FTTH Work Order: completed stages stay visible (Project Head, Area Manager, Fiber Team)
+
+- **Summary:** In the strict stage view a tab / section now shows once the work order reaches its stage and stays visible after that stage is done; only later stages stay hidden. Before this (same day), only the current stage's tab showed (`BLOCK_UNTIL`, removed).
+  - **Project Head:** e.g. at Final Details, Fiber & Splicing (fiber team, fiber photos, splicers, splicing photos) + Distance & RFS. The Billing tab still follows its own rule (`hide_billing_tab`).
+  - **Area Manager:** the same, up to their own last step (Splicing): no Distance & RFS or Billing.
+  - **Fiber Team:** the fiber tab with its own photos, never the splicing sections.
+  - A later stage's tab never opens early, even when it holds imported data.
+
+  This replaces the "past their own last step" rule of the entry below.
+- **Reason:** User, 2026-12-23: "same for project head show fiber and splicer info i mean after completing that stage it should be visible na".
+- **Files or modules affected:** `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.js` (`show_stage_tabs`; `BLOCK_UNTIL` removed).
+- **Testing (local):**
+  - `node --check` OK.
+  - A Node simulation of `show_stage_tabs` (code taken from the file) for Project Head, Area Manager and Fiber Team at every stage gave the results above.
+  - Not opened in a browser.
+- **Pending items:** Needs a deploy on the main site.
+
+## 2026-12-23: FTTH Work Order: Area Manager sees Fiber & Splicing again once the work order is past Splicing
+
+- **Summary:** The Area Manager and the Fiber Team see only the current stage's tab (strict view, same day). That left nothing current for them once a work order was past their own last step (Area Manager: Splicing; Fiber Team: Fiber Work), so the Fiber & Splicing tab vanished.
+  - From then on they see all of their own steps' parts again, as information:
+    - **Area Manager:** fiber team, fiber photos, splicers and splicing photos.
+    - **Fiber Team:** the fiber tab with its own photos only.
+  - While the work is in progress the strict view is unchanged.
+  - Later steps (Distance & RFS, Billing) stay hidden from them, and the Project Head is unchanged.
+- **Reason:** User, 2026-12-23, as Area Manager on a "Splicing Done" work order whose tabs were only Details, Location & Survey, Site Status & Issues and History: "where is fiber team and splicer info tab in area manager?".
+- **Files or modules affected:** `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.js` (`show_stage_tabs`).
+- **Testing (local):**
+  - `node --check` OK.
+  - A Node simulation of `show_stage_tabs` (code taken from the file) for Area Manager, Fiber Team and Project Head at every stage:
+    - Area Manager, Final Details through Closed → Fiber & Splicing with all four parts.
+    - Fiber Team after Fiber Work → the fiber tab + its photos.
+    - Project Head as before.
+  - Not opened in a browser as the Area Manager.
+- **Pending items:** Needs a deploy on the main site.
+
+## 2026-12-23: Testing box: choose Employees (for staff with no e-mail)
+
+- **Summary:** The testing "who should be notified?" box (after a send while OH Settings → Testing is on) gets an **Employees** picker, searched by name, next to the email addresses. Either one is enough.
+  - Each chosen employee gets whatever they can receive:
+    - the bell, if linked to a login;
+    - the app notification, if their Employee has an app token;
+    - WhatsApp on their mobile, only while WhatsApp Settings is enabled.
+  - The result lists each employee with what reached them, or "nothing (no login, app or mobile)" in red.
+- **Reason:** User, 2026-12-23: "and some emp dont have email id". On newsite, 103 of 126 active employees have no e-mail at all and 121 have no login.
+- **Files or modules affected:** `emp_tracking/ftth_stages.py` (`notify_test`: new `employees` argument), `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.js` (`ask_test_notify`).
+- **Testing (newsite):**
+  - `py_compile` / `node --check` OK.
+  - `notify_test` as projecthead@demo.local on FTTH-41496 with three employees (rolled back):
+    - Sneha Kulkarni → bell + "WhatsApp (off)".
+    - Dasharath Namdeo Yewale (mobile only) → "WhatsApp (off)".
+    - An employee with no login or mobile → nothing.
+    - Nothing chosen → refused; an unknown employee → refused.
+  - Headless Chrome: the same picker field in a dialog; typing "Dasha" listed "Dasharath Namdeo Yewale" with RKBG-MID-00001, and clicking selected it.
+  - Employee search works for the Project Head, Area Manager, Fiber Team and Splicer demo logins. The Area Manager sees only the employees of their own team (5), by the 2026-12-18 data scope.
+  - Not tested: the full box after a real send in the browser, with an employee chosen. The app push to an employee token (no employee without a login has a token on newsite). WhatsApp (disabled on newsite).
+- **Pending items:**
+  - WhatsApp reaches people only once WhatsApp Settings is enabled.
+  - Needs a deploy on the main site.
+
+## 2026-12-23: FTTH Work Order: Fiber Used and the Distance Used values shown while typing
+
+- **Summary:** These values are now worked out while the numbers are typed. Before this they only appeared after Save:
+  - **Fiber Used (A−B):** |A − B| when both readings are filled, blank otherwise. Same rule as `logic.derive`.
+  - **Survey / Final / Shared Distance Used:** a blank or 0 distance counts as the one before it (Survey ← Planning, Final ← Survey, Shared ← Final). Same rule as `logic.effective_distances`.
+
+  How it works:
+  - Float boxes in Frappe 16 only report a change when the cursor leaves them, so the boxes' typing is watched directly (`live_fiber_used`, `set_eff_distances`).
+  - A change by paste or by code (Extract & Fill, the Survey Distance default) goes through the field triggers.
+  - The server still recalculates all of them on save.
+- **Reason:** User, 2026-12-23 (screenshot: A 67, B 89, Fiber Used 0): "while typing only show distance not after save", then "same for survey distance show while typing".
+- **Files or modules affected:** `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.js`.
+- **Testing (newsite):**
+  - `node --check` OK.
+  - Headless Chrome as Administrator on a new, unsaved work order, typing into the boxes:
+    - A 67 then B 89 → Fiber Used 22; B changed to 8 → 59; A cleared → blank.
+    - Planning 140 → Used 140 / 140 / 140.
+    - Survey typed 15 then 150 → 15, then 150 for all three.
+    - Final 170 → 150 / 170 / 170; Shared 160 → 150 / 170 / 160.
+    - Survey cleared → Survey Used back to 140.
+  - Nothing was saved, and the temporary login sessions were deleted.
+  - Not checked: whether the old number stays on screen after a value is cleared (the value itself is right, and Save sets it again).
+- **Pending items:** Needs a deploy on the main site.
+
+## 2026-12-23: Fix: "Send to ..." on the FTTH Work Order did nothing
+
+- **Summary:** Clicking "Send to Area Manager" (any "Send to ..." step) and confirming did not send the work order. Nobody was notified and no "Sent" message appeared.
+  - **Cause:** the form called `frappe.xcall(method, args, { freeze: true })`. In Frappe 16 the third argument is the HTTP method, so jQuery threw `type.toUpperCase is not a function` and no request reached the server.
+  - **Fix:** `"POST"` goes third and the options fourth. Three other calls had the same mistake and failed the same way; they are fixed too: the testing "who should be notified?" box, Save Route (Draw Route on Map) and Approve KMZ.
+  - With the testing switch on, the box after a send now starts with "✔ Work order … was sent to …" and "Now at: …".
+- **Reason:** User, 2026-12-23: "why it is not going to area manager even after clicking sent to area manager and even if sent then it should show na ki sent" (FTTH-41496, made by the Project Head on newsite, stayed unsent).
+- **Files or modules affected:** `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.js` (`send_work_order`, `ask_test_notify`, the Draw Route dialog, `approve_kmz`).
+- **Testing (newsite):**
+  - `node --check` OK; `clear-cache` run.
+  - Reproduced the fault in headless Chrome, logged in as projecthead@demo.local on FTTH-41496: the confirm click threw the error above and `stage_sent` stayed 0.
+  - After the fix, the same steps sent the work order (`stage_sent` 1). The box showed "was sent to Demo Area Manager". Typing areamanager@demo.local and clicking Notify gave "Test notification sent".
+  - Afterwards FTTH-41496 was set back to unsent, and the test notification, comment, versions and the temporary login session were deleted.
+  - Save Route and Approve KMZ were not clicked in the browser; they have the same one-argument fix.
+- **Pending items:**
+  - Needs a deploy on the main site.
+  - The testing switch is still on on newsite (OH Settings → Testing), so a send notifies nobody until it is unticked.
+
+## 2026-12-23: OverHead sidebar: Pending / Done Work Orders tried, back to one "Work Orders"
+
+- **Summary:** For one day the OverHead Project sidebar's single "Work Orders" link was split into "Pending Work Orders" and "Done Work Orders". Pending was tried three ways: a filtered list, a Script Report, then a "pending mode" of the list. The user then asked for one Work Orders list as before, so everything was taken back out:
+  - The sidebar has the one "Work Orders" link again.
+  - The Pending Work Orders report was removed, both its files and the Report record on newsite.
+  - The pending-mode code was taken out of the list script.
+
+  Nothing from this trial is left in the code.
+- **Reason:** User, 2026-12-23, in order: "make two work order like done wo make another list and pending wo should be in another", "make 2 sidebar items of it", "for pending dont just apply filter make another list only", "not like this same as wo", and finally "dont make separate make one wo only like before".
+- **Files or modules affected:**
+  - `emp_tracking/emp_tracking/page/workforce_dashboard/setup.py` (`oh_menu` and the history note).
+  - `emp_tracking/public/js/ftth_work_order_list.js` (pending mode added, then removed again).
+  - `emp_tracking/ftth/report/pending_work_orders/` (created, then deleted).
+- **Testing (newsite):**
+  - `py_compile` OK.
+  - The Report "Pending Work Orders" was deleted; it no longer exists.
+  - `migrate` OK. The desk's boot data for projecthead@demo.local and Administrator has a single "Work Orders" link with no filter.
+  - `clear-cache` run.
+  - `git diff` shows no change left from the trial in `ftth_work_order_list.js`.
+  - Not opened in a browser.
+- **Pending items:** None for this trial. The main site never had it.
+
+## 2026-12-23: FTTH Work Order: after Save, "Send to Area Manager?" confirmation
+
+- **Summary:** After a Save that leaves the work order ready for the Area Manager (where the "Send to Area Manager" button would show), a confirmation opens at once: "Send to Area Manager?". Examples: a new work order from the Project Head, or the Project Head filling the B End approval. "Send to Area Manager" sends it as the button does: the Area Manager is notified, or the testing box opens while FTTH Settings testing is on. "Cancel" leaves it unsent, and the button stays. On a first save the new work order mail question comes after this one. Other hand-overs are unchanged (their button, or the automatic sends on Save).
+- **Reason:** User, 2026-12-23: "automatically send to area manager after asking confirmation alert", after FTTH-41495 was saved but never sent, so the Area Manager got no notification.
+- **Files or modules affected:** `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.js` (`offer_send_to_area_manager`, `confirm_send(after)`, `after_save`).
+- **Testing (newsite):** `node --check` OK. `send_label` simulated in Node:
+  - Project Head saving a new unsent work order at Survey → asked.
+  - Saving again after it was sent → not asked.
+  - Area Manager saving an unsent one → not asked (it is theirs).
+  - Project Head filling the B End approval → asked.
+
+  `clear-cache` run. Not checked in a browser.
+- **Pending items:** Needs a deploy on the main site.
+
+## 2026-12-23: FTTH Work Order: testing switch, "who should be notified?" box after a send
+
+- **Summary:** FTTH Settings has a new section, "Testing", with the tick "Testing: ask who to notify on Send" (`test_notify`, default off). While it is ticked:
+  - A sent work order (Send button, or the automatic sends on Save) tells nobody of the usual flow: no bell, phone push or WhatsApp.
+  - The form instead opens "Testing: who should be notified?" with an email box, showing who it would normally go to.
+  - `ftth_stages.notify_test` sends to the typed address(es). A login gets the bell ("[Test] ...") and, if signed in to the app, the phone push. Any other address gets an e-mail. A wrong address is refused, and a comment on the work order records who was notified.
+
+  Unticked, everything goes by the normal flow and the box never shows.
+- **Reason:** User, 2026-12-23: "for testing after sending give me email ka box, i will type ki kisko jayega toh unko notify kardo, just for testing ha; once done then flow ke hisaab se jana chahiye". This followed "i assigned a wo from project head to area manager why no notification?": FTTH-41495 was saved but never sent (stage_sent 0).
+- **Files or modules affected:** `emp_tracking/ftth/doctype/ftth_settings/ftth_settings.json` / `.py`, `emp_tracking/ftth_stages.py` (`test_notify_on`, `notify_test`, `on_update`), `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.py` (`onload`, `on_update`), `ftth_work_order.js` (`ask_test_notify`, `send_work_order`, `before_save` / `after_save`).
+- **Testing (newsite):** `migrate` OK; `py_compile` / `node --check` OK. With bells, pushes and mails captured instead of sent (rolled back, checked afterwards: FTTH-41495 still unsent, no comment left):
+  - Switch off: `notify_test` is refused.
+  - Switch on: "Send" as Project Head on FTTH-41495 gives no flow notification.
+  - "not-an-address" is refused.
+  - "areamanager@demo.local" + "someone@example.com": a bell to the login and an e-mail to the other address; the login has no app token, so no push.
+
+  Then the switch was turned **on** on newsite for the user's testing, and `clear-cache` was run. The box itself was not checked in a browser.
+- **Pending items:** Untick the switch on newsite when testing is done. On the main site it stays off after the deploy unless ticked there. E-mail to other addresses needs an outgoing email account on the site.
+
+## 2026-12-23: FTTH Work Order: New B End Lat, Long; Survey Distance defaults to the Planning Distance
+
+- **Summary:**
+  - New field **New B End Lat, Long** (`new_b_end_lat_long`) under New B End Location, shown and required when "B End Issue? (Yes)" is ticked. The server refuses the save without it when the tick, the new location or the coordinates change in that save (`validate_new_b_end_lat_long`; imports and older work orders not blocked). Its format is checked like the other Lat, Long fields. With the tick on, these coordinates become the B end of the Route Map and the distances (`logic.derive`, and at once in the form). Area Manager level (2).
+  - Survey Distance takes the Planning Distance by default: when the Planning Distance is entered (also by Extract & Fill), when Distance Issue is unticked, and when a work order at Survey with an empty Survey Distance is opened by someone who may edit it (the form then shows "Not Saved"). Ticking Distance Issue sets it to 0, so the existing check asks the Area Manager for the real distance before saving.
+- **Reason:** User, 2026-12-23: "if new B end location then ask for new B end lat long too" and "get this by default as survey as planning distance and if distance issue ticked then make it 0".
+- **Files or modules affected:** `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.json` (new field), `ftth_work_order.py` (`validate_new_b_end_lat_long`), `ftth_work_order.js` (`set_b_end_coordinates`, `default_survey_distance`, triggers), `emp_tracking/ftth/logic.py` (`derive`, `compute_warnings`), `emp_tracking/ftth_stages.py` (`FIELD_LEVELS` 2), `emp_tracking/field_validation.py` (`LATLONG_FIELDS`).
+- **Testing (newsite):** `migrate` OK (column created, permission level 2, required when ticked). `derive`: with the tick the new coordinates are used, without it the old ones; a wrong format gives a warning. As the Area Manager on FTTH-41495 (all rolled back):
+  - Saving with the tick but no coordinates is refused.
+  - Saving with coordinates works and moves the B end to them.
+  - "abc" is refused by the field validation.
+
+  `node --check` / `py_compile` OK; `clear-cache` run. The Survey Distance default was not run in a browser.
+- **Pending items:** Survey Distance filled from the Planning Distance counts as surveyed. New work orders still wait at Survey for the A End permission "Yes", but older ones (before 2026-12-02) would move on to Fiber Team Assignment once saved. Needs a deploy and a migrate on the main site.
+
+## 2026-12-23: FTTH Work Order: stage tabs really hidden now; light colour per section
+
+- **Summary:**
+  - Fix: whole tabs (Fiber & Splicing, Distance & RFS, Billing) were never hidden by the stage rules, only the sections inside them. Frappe 16 keeps tabs out of `frm.fields_dict`, so `set_df_property` on a Tab Break did nothing. `set_block_hidden` / `layout_tab` now hide the tab itself; when the open tab is hidden, the first visible tab opens. `hide_billing_tab` uses the same helper; until now the Billing tab was hidden only because its fields are on levels the user may not read.
+  - Each section inside a tab has a light background and a coloured left edge (blue, green, amber, violet, teal, repeating). This form only (class `wo-tint`); other forms are unchanged. On top of that, input boxes are white with a light border and a focus ring in the section's colour, and the buttons (Attach, Extract & Fill) are tinted to match. The values are bold (read-only values and box contents; user: "make data look bold").
+  - The Fiber Team also sees only the current stage's tab: Fiber & Splicing at Fiber Team Assignment (with its photos / Route Video once its team is chosen) and at Fiber Work; at no other stage. A tab's window now also ends at the role's own last step. The Fiber Team view (`public/js/ftth_work_order.js`) no longer opens Fiber & Splicing when the stage rule hides it, which would have left a blank page.
+- **Reason:** User, 2026-12-23, as Project Head on a new work order: "in project head login still seeing all tabs"; then "can you add light colors to subtabs" (screenshot of the Location & Survey sections), "same for fiber team show only current stage tab" and "box is looking dull".
+- **Files or modules affected:** `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.js` (`set_block_hidden`, `layout_tab`, `show_stage_tabs`, `strict_stage`, `hide_billing_tab`, `tint_sections`, `WO_TINT_CSS`), `emp_tracking/public/js/ftth_work_order.js` (`wo_fiber_team_view`).
+- **Testing (newsite):** `node --check` OK. Checked in Frappe 16's own code: tabs are only in `frm.layout.tabs`, and `Tab.refresh` reads `df.hidden`. Simulated in Node with tabs outside `fields_dict`: Project Head on a new work order now sees Details / Location & Survey / Site Status & Issues / History (Distance & RFS was open and is closed); at Final Details + Distance & RFS. Area Manager at Fiber Work: + Fiber & Splicing. FTTH Manager: all reached tabs. Every stage was simulated for Fiber Team / Area Manager / Project Head: Fiber Team sees Fiber & Splicing only at Fiber Team Assignment and Fiber Work. `clear-cache` run. The user's screenshot showed the section colours working; the box and button styling and the Fiber Team hiding were not checked in a browser.
+- **Pending items:** Browser check on newsite (Ctrl+Shift+R). Needs a deploy on the main site.
+
+## 2026-12-23: FTTH Work Order: later steps hidden per person; Area Manager may upload the splicing photos
+
+- **Summary:**
+  - Area Manager, Fiber Team and Splicing Team no longer see the tabs or sections of steps after their own last step, whatever the stage and even when those parts already hold data. Area Manager sees up to Splicing; Fiber Team up to Fiber Work (no splicer or splicing sections, Distance & RFS or Billing); Splicing Team up to Splicing (no Distance & RFS or Billing).
+  - Office roles (System Manager, Project Head, FTTH Manager / User, Accounts) and Administrator see as before: a tab shows once the work order reaches its stage. Billing stays Accounts-only.
+  - The Area Manager may now upload Splicing Snap A / B (and the Splicing Snaps tick): write on permission level 4, like the Splicing Team.
+  - Project Head sees only the current stage's tab or section (`strict_stage`, `BLOCK_UNTIL`). Neither later nor earlier stages show, even when they hold data:
+    - Fiber Team Assignment → Fiber & Splicing (team section only).
+    - Fiber Work → + the fiber photos.
+    - Splicer Assignment → the splicer section.
+    - Splicing → the splicing photos.
+    - Final Details → Distance & RFS only.
+    - AT & HOTO / Billing / Closed → none (Billing stays Accounts-only).
+    - Cancelled → the filled parts.
+    - Details, Location & Survey, Site Status & Issues and History always show. System Manager and Administrator are unchanged.
+  - The Area Manager follows the same current-stage rule (user: "same for area manager show only current stage tab"), never past Splicing. Survey → none of these tabs; Fiber Team Assignment through Splicing → that step's part of Fiber & Splicing; Final Details onward → none. An Area Manager who also has FTTH Manager / FTTH User sees as before.
+- **Reason:** User, 2026-12-23: "if it is on a particular stage, the next stage tab or the information should not be visible to a particular person" (chose "per person"), "for area manager give option to upload splicers photos", and "even to project head dont show stagewise tab". After the user saw Fiber & Splicing and Distance & RFS as Project Head on newsite, they chose "only current stage's tab".
+- **Files or modules affected:** `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.js` (`view_limit`, `ROLE_LAST_STAGE`, `FULL_VIEW_ROLES`, `show_stage_tabs`), `emp_tracking/ftth_stages.py` (`LEVEL_WRITERS` Area Manager → levels 2 and 4).
+- **Testing (newsite):** `node --check` and `py_compile` OK. `apply_field_levels` was run on newsite: the Area Manager now has read + write on level 4. The Area Manager saved a splicing photo on FTTH-41494 (rolled back). The Fiber Team still has no write on level 4. `clear-cache` run. The tab rule was simulated in Node with a mocked form, using data in the later tabs. Every stage was checked for Project Head, with the results listed above. FTTH Manager at Survey still sees the tabs that hold data. Area Manager / Fiber Team stop at their own steps. Not checked in a browser.
+- **Pending items:** The hiding is on the form only; a user can still read those fields through the API or reports (field levels still give read). The main site needs a deploy and a migrate (the migrate applies the level-4 permission).
+
+## 2026-12-23: FTTH Work Order: choosing the Fiber Team sends it on Save
+
+- **Summary:** When the Area Manager chooses the Fiber Team on a work order at "Fiber Team Assignment" and presses Save, it moves straight to "Fiber Work by Fiber Team" and is marked sent, without the "Send to Fiber Team" button. The Fiber Team gets the bell, the WhatsApp and the phone push, and the Area Manager sees "Fiber Team assigned: work order ... was sent to ...". This is the same as the splicer step (2026-12-21). A Save without a team changes nothing.
+- **Reason:** User, 2026-12-23: "yes send fiber team automatically on save". On FTTH-41494 the team was chosen and saved but never sent, so the Fiber Team was never told.
+- **Files or modules affected:** `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.py` (`auto_send_splicer`, `on_update` message).
+- **Testing (newsite):** `py_compile` OK. FTTH-41494 was put back at Fiber Team Assignment inside the test (WhatsApp and push stubbed out), saved as the Area Manager, then rolled back. A plain Save stayed at Fiber Team Assignment. Choosing the team moved it to Fiber Work: sent = 1, push to the Fiber Team login, "Fiber Team assigned" message. Not checked in a browser.
+- **Pending items:** Needs a deploy and a restart on the main site.
+
+## 2026-12-23: FTTH Work Order: phone push for every stage, not only Splicing
+
+- **Summary:** When a work order is sent on (the "Send to ..." button, or the automatic sends), whoever it goes to now also gets a phone push on the EmployeeTracker app: Area Manager, Fiber Team, Project Head, Splicing Team, Accounts. These are the same people who get the desk bell (`stage_users`, never the sender). The push goes to their login's app token and to the Employee linked to that login. At Splicing the splicers' phones are added, so one phone gets one push. Title "FTTH work order sent to you: <step>"; body: end location, WO ID, area, stage. The bell and the WhatsApp are unchanged.
+- **Reason:** User, 2026-12-23: "add notification for everyone like if sent to area manager or fiber team or project head". Before this, only the splicing team got a phone push (2026-12-21).
+- **Files or modules affected:** `emp_tracking/ftth_stages.py` (`push_stage`, `STAGE_TITLES`, `on_update`), `emp_tracking/ftth/field_app.py` (`push_to_splicers` → `splicer_tokens`).
+- **Testing (newsite):** `py_compile` OK. `push_stage` was run for Survey, Fiber Work, Final Details, Splicing, Billing and Closed on FTTH-41494 with the send step stubbed out. With a test token on the Area Manager login, one push with the right title was queued. Nothing goes to the sender's own phone, and none is sent at Closed. The test was rolled back, and no Error Log entries were made. No user or employee on newsite has an app token, so no real phone push was sent.
+- **Pending items:** A real push needs that person signed in to the EmployeeTracker app. Tapping the push opens the work order only where the app already handles `ftth_work_order` (the splicers' list); the app is not changed here. When the Area Manager picks a Fiber Team and only presses Save (not "Send to Fiber Team"), nobody is told, as before. Needs a deploy and a restart on the main site.
+
+## 2026-12-22: Admin Dashboard: Areas tab with maintenance figures per team area
+
+- **Summary:** New "Areas" tab (orange) for RKBG IPTECH, one row per team area (Area 1-6) plus a Total row and a "(no team area)" row when data has no area. It shows:
+  - Right now: cable under maintenance (KMZ Route length), cable laid (Final Distance of RFS Done work orders; "new" = RFS Date in the period), geographical sq km (from the Team Area boundary), teams available (active RKBG Teams; crews free / busy today).
+  - In period: calls received; restored calls Within / Out of SLA; Out of SLA with a valid reason ("Reason for Delay" filled); maintenance cable laid (Fibre Pulled on restored complaints).
+  - Workforce: working, field and office hours (Employee Checkin day entries); leaves without approval (Leave Applications still Open); Absent days without a leave application. Staff are counted in the area of their active RKBG Team.
+  - The Out of SLA calls by reason, and the area-wise table.
+- **Reason:** User, 2026-12-22: "in dashboard consider these parameters too" (12 parameters: cable km under maintenance, total / new cable laid, sq km, teams, maintenance cable, calls, within / out of SLA, working / field / office hrs, leaves without approval, valid reasoning for out-of-SLA calls).
+- **Files or modules affected:** `emp_tracking/emp_tracking/page/admin_dashboard/admin_dashboard.py` (`areas_section`, `boundary_sq_km`, `parse_hours`), `admin_dashboard.js` (Areas tab, `area_table`, generic strips).
+- **Testing (newsite):** `py_compile` and `node --check` OK; `areas_section` run as Administrator and as the demo admin, same figures: 6654.3 km under maintenance, 184.4 km laid, 357.2 sq km, 7 teams; 2026 so far: 14452 calls, 8575 within / 5865 out of SLA, 0 with a reason. `clear-cache` run. Not checked in a browser.
+- **Pending items:** Data gaps on newsite, so these show 0: no delay reasons on Out of SLA calls, no Fibre Pulled rows, no check-in day entries or absences in December. 2311 km of routes and one team have no team area. The sq km is a flat-map estimate. Needs a deploy on the main site.
+
+## 2026-12-22: Admin Dashboard: demo admin login with a company picker
+
+- **Summary:** New role "Demo Admin" (home page `desk/admin-dashboard`), made by `admin_dashboard.after_migrate`, which also adds the role to the page. The dashboard first asks for the company: RKBG IPTECH (OverHead + NOC tabs), RKBG INFRATECH (Underground tab), RKBG AUTOTECH ("no dashboard yet"). The choice is kept for the browser session; "Change company" shows the picker again. On newsite a demo user with the Demo Admin role was created (data only, no password in code or docs).
+- **Reason:** User, 2026-12-22: "create one demo admin login in which give 3 options IPtech, infratech or autotech"; chosen: IPtech = OH + NOC, Infratech = UG, newsite first.
+- **Files or modules affected:** `admin_dashboard.py` (`DEMO_ROLE`, `after_migrate`), `admin_dashboard.js` (COMPANIES, picker), `hooks.py` (after_migrate).
+- **Testing (newsite):** migrate OK; the demo user's home page is `desk/admin-dashboard` and `get_overview` gives it the same figures as Administrator. Not checked in a browser.
+- **Pending items:** Autotech has no dashboard yet. The main site needs a deploy, a migrate and its own demo user.
+
+## 2026-12-22: NOC Dashboard: "Employee sheet" tab removed
+
+- **Summary:** The NOC Dashboard's tabs are now Performance and Map. The Employee sheet tab is gone from the tab bar; its pane stays hidden and is never loaded (same approach as the Live complaints tab on 2026-11-28). A browser that remembered that tab opens on the Map. The server method `get_employee_sheet` is kept.
+- **Reason:** User, 2026-12-22: "remove employee sheet in noc dashboard".
+- **Files or modules affected:** `emp_tracking/emp_tracking/page/noc_dashboard/noc_dashboard.js`.
+- **Testing (newsite):** `node --check` OK; `clear-cache` run. Not checked in a browser.
+- **Pending items:** Needs a deploy on the main site.
+
+## 2026-12-22: Admin Dashboard: OverHead, NOC and Underground on one page
+
+- **Summary:**
+  - New Desk page **Admin Dashboard** (`/app/admin-dashboard`), for System Manager and (added the same day) Management. It has three sections, each reusing the code of that project's own dashboard, so the numbers match:
+    - **OverHead Project:** Total / Pending / Completed / RFS sites (the Sites Dashboard boxes), where pending sites are (Yet to Start, Work in progress, A / B / OLT End, Planning Approval and Other issue), received and RFS in the period, On Hold, Home Passes, and the Billing Dashboard's main figures.
+    - **NOC:** open complaints now (Need to assign / WIP / Out of SLA, unique cuts), open complaints per team area, received and restored in the period, % within SLA, average MTTR, and today's crews (free / busy / without a partner).
+    - **Underground:** the UG Dashboard's own figures (`underground.dashboard.get_data`): total / active / completed sites, stage overdue, trenching km, ROW pending, punch points, money (if UG Settings allows it) and active sites per stage.
+  - The three sections are tabs (user, same day: "give in tabs"): OverHead Project / NOC / Underground Project. The last tab opened is remembered in the browser, and a red dot marks a tab whose section failed or is not connected.
+  - From / To date pickers beside the period buttons (user, same day: "give option to select date"). A button fills in its dates; picking dates loads that range (`get_overview(from_date, to_date)`; a missing To = today, a missing From = that month's first day, reversed dates are swapped).
+  - UI redo (user, same day: "make all dashboard ui better"):
+    - One card per project at the top, which is also its tab. Each card shows a headline figure (OH: pending sites; NOC: open now; UG: active) and the figure needing attention (completed / out of SLA / stage overdue).
+    - Figures are grouped as "Right now", "In period (dates)" and "Billing". The big figures have share bars, and the "where" lists show %.
+    - Side panel: a progress ring (OH: sites completed; UG: trenching km; the server now sends `progress`) or a crews bar (NOC).
+    - Also: loading placeholders, a proper failed / not-connected panel, and full-dashboard links as buttons.
+  - Colour per tab (user, same day: "give colour according to tabs"): OverHead blue, NOC violet (was orange, the same as the warning figures), Underground teal.
+    - The colour is on the tab cards only (user: "for tabs, not for module"). Each card is always tinted in its own colour with a coloured top edge, and the open card is filled solid with white text.
+    - The tab's content keeps its normal colours. The first version, which tinted the whole tab content, was removed the same day.
+  - Period buttons (Today / This week / This month) change the "in period" figures; Refresh re-reads everything. Clicking a figure opens the matching list; each section links to its full dashboard.
+  - Underground source: if the `underground` app is installed on the same site it is called directly. Otherwise it is read from the UG site's REST API, using the new **RKBG Settings > Underground** tab (Underground Site URL, API Key, API Secret; System Manager only, permlevel 1). The answer is cached for 5 minutes. With neither, the section says "not connected".
+  - A failure in one section is shown in that section only (and logged); the other two still load.
+  - "Admin" section with the page on top of the OverHead Project and NOC Operations sidebars (only users who can open the page see it).
+  - Management role added (user: "add Management role too"). Management has no read on FTTH Work Order or Complaint Information, so:
+    - Work orders and complaints are counted with `get_all`; the page's role check stands in for record permissions, as `operations_api.py` does.
+    - A figure opens its list only for users who can read that doctype.
+    - A "full dashboard" link shows only when the user's roles open that page.
+    - OH billing figures stay Accounts / System Manager only (Billing Dashboard rule).
+    - `ftth/dashboards.get_sites` got an optional `list_fn` argument; its default (`get_list`) is unchanged.
+- **Reason:** User, 2026-12-22: "make a Admin dashboard where he will see overall of OH, NOC and from underground project from app of support03", then "add Management role too".
+- **Files or modules affected:** `emp_tracking/emp_tracking/page/admin_dashboard/` (new: `admin_dashboard.py`, `admin_dashboard.js`, `admin_dashboard.json`, `__init__.py`), `emp_tracking/emp_tracking/doctype/evision_settings/evision_settings.json` and `evision_settings.py` (header only), `emp_tracking/emp_tracking/page/workforce_dashboard/setup.py` (menu), `emp_tracking/ftth/dashboards.py` (`get_sites` argument).
+- **Testing (newsite):**
+  - `py_compile`, JSON load and `node --check` OK; `bench migrate` and `clear-cache` run.
+  - `get_overview` as Administrator: OH 2984 sites, 1577 pending (the breakdown adds up to 1577), 1407 completed, 1239 RFS. NOC 12 open, 10 need to assign, 11 out of SLA, crews 2 busy. Underground "not connected" (the app is not on newsite).
+  - A NOC Head user without System Manager is refused.
+  - As a Management-only user (Desk User, Management, Projects User): the same OH and NOC totals as Administrator; no billing figures, no clickable figures; links "Sites Dashboard" and "NOC Summary" only.
+  - UG summary tested with sample data shaped like `get_data` (with and without money / stages). The remote call was tested against newsite with a fake key ("refused the API key (HTTP 401)") and against a closed port ("could not reach"). Both messages show in the section.
+  - Tabs: `node --check` OK, `clear-cache` run.
+  - UI redo: `node --check` / `py_compile` OK. Every icon used exists in Frappe's icon set (`alert-triangle` was swapped for `triangle-alert`). `progress` checked (OH 1407 of 2984; UG sample 12.34 of 50 km). The look was not checked in a browser.
+  - Dates: server tested with Nov 2026 (OH 1 received; NOC 5 received), reversed dates (swapped to 2026-10-01 – 2026-12-20), only To, and only From (2026-01-01 – today: OH 1848 received / 1167 RFS; NOC 14452 received / 14447 restored). The pickers were not tried in a browser.
+  - Not tested: the page in a browser (including the tabs); real Underground figures (not on this bench; support03's `ug.local` was not touched); the main site.
+- **Pending items:**
+  - Find out whether the main site has the `underground` app installed. If not, make an API key on the UG site and enter it in RKBG Settings > Underground.
+  - Needs a deploy plus `bench migrate` on the main site.
+  - For Management the "Sites Dashboard" link opens a page that lists only work orders they can read (none today).
+  - With Underground on the same site, Management sees only what UG's own permissions allow.
+
+## 2026-12-22: Master Data only for NOC Head and Project Head; others see what their work touches
+
+- **Summary:**
+  - New `emp_tracking/master_access.py`. The Master Data hooks in `hooks.py` now point to it, and RFO Type is added to them.
+  - Who still sees everything: NOC Head (including NOC Manager and the NOC executives), Project Head and System Manager.
+  - Everyone else sees, in the lists of Team Area, Area, GIS Node, Site, Network Link, RKBG Teams, Vendors and RFO Types, only the rows linked to the complaints or FTTH work orders they can see themselves:
+    - The complaint links are area, team area, 2nd team area, node, site, link ID, team, vendor and RFO type.
+    - The work order links are its GIS Node, that node's Team Area and Sites, and its Network Link.
+    - "Can see" is the user's own list query (`frappe.get_list(run=0)`), so existing rules count: Fiber Team work orders and Area Manager complaints.
+  - A limited Area Manager keeps the 2026-12-18 rule (their whole team areas). Work orders are not used for them, because that role reads every work order.
+  - Opening an unrelated record in the form is refused.
+  - As before, only desk lists, reports, counts, exports and form opening are limited. Drop-downs, field fetches, server code and the mobile app stay open, so any node, team, vendor or RFO type can still be picked on a form.
+- **Reason:** User, 2026-12-22: "dont show master data to everyone except noc head and project head and for rest of them show data only related to their complaint or poject".
+- **Files or modules affected:** `emp_tracking/master_access.py` (new), `emp_tracking/hooks.py`. `area_manager_access.py` was not changed; `master_conditions` / `master_permission` there are no longer registered.
+- **Testing (newsite):**
+  - `py_compile` OK; `bench clear-cache` run.
+  - Tested as a desk list request, as each user (rows seen / total):
+
+    | User | Area | Team Area | GIS Node | Site | Network Link | Teams | Vendors | RFO Types |
+    |---|---|---|---|---|---|---|---|---|
+    | NOC Head | 177/177 | 6/6 | 610/610 | 9682/9682 | 8238/8238 | 7/7 | 63/63 | 47/47 |
+    | Project Head | 177 | 6 | 610 | 9682 | 8238 | 7 | 63 | no read (role permission, unchanged) |
+    | Demo Area Manager (Area 1 + 5) | 25 | 2 | 151 | 2463 | 2296 | 2 | 17 | 0 |
+    | Pune Area Manager | 2 | 1 | 1 | 1 | 1 | 3 | 0 | 0 |
+    | Fiber Team | 0 | 3 | 3 | 19 | 0 | 0 | 0 | — |
+    | Management | 0 (reads no complaints or work orders) | | | | | | | |
+
+  - Drop-down search for GIS Node still gives all 610 for each user.
+  - Opening one's own GIS Node is allowed; opening an unrelated one (DEMO-NODE) is refused.
+  - Not checked in a browser.
+- **Pending items:**
+  - Management sees no Master Data, because that role reads no complaints or work orders. Add it to the exempt roles if they should see everything.
+  - The demo Area Manager now sees the Master Data of every complaint it sees (all complaints with an Area Manager).
+  - REST `/api/resource` reads are not limited (same as the 2026-12-18 rule).
+  - Main site: takes effect on deploy (no migrate needed).
+
+## 2026-12-22: Field value checks on every form of the app
+
+- **Summary:** One shared check runs on save for every document of the Emp Tracking and FTTH modules, including their table rows. It covers the desk form, Data Import, the API and the mobile app. All problems of one save are listed in one message.
+  - **Phone numbers** (Customer Contact No, Vendor No, Company Engineer No, Area Manager No, Contact No / Number, WhatsApp test number): a 10-digit Indian number, optionally with 0 / 91 / +91 in front. Spaces and dashes are allowed, and several numbers can be separated by , / ;.
+  - **Pincode:** 6 digits.
+  - **"Lat, Long" text fields:** two numbers in range.
+  - **Distances / HP typed as text** (FTTH Master Data, Trip Stop speed): a number, optionally followed by m or km.
+  - **E-mail lists** (FTTH Settings): every address must be valid.
+  - **Vehicle Number:** an Indian plate.
+  - **Every Int / Float / Currency / Percent field:**
+    - latitude -90..90, longitude -180..180;
+    - percent 0..100, opacity 0..1, year 1990..2100;
+    - everything else not negative, except leaderboard points (`pts_*`), which may be negative penalties.
+  - **Only new or changed values are checked**, so older records with untidy values still save until that field is edited.
+  - **Not checked:**
+    - imports (Data Import, FTTH Import);
+    - patches and migrate;
+    - records the system writes itself (Location Ping, Trip 2, Trip Stop, Employee Timeline, Staff Monthly Performance, Team Monthly Cable, Salary Formula Viewer).
+  - Fields that already have Frappe's own Phone / Email check keep it.
+- **Reason:** User, 2026-12-22: "apply validation everywhere ... like number hoga toh number field ka validation and all to all fields".
+- **Files or modules affected:**
+  - `emp_tracking/field_validation.py` (new).
+  - `emp_tracking/hooks.py` (`doc_events["*"]["validate"]`).
+- **Testing (newsite.local):**
+  - `py_compile` OK. The hook is registered.
+  - Phone checker on 10 samples: valid forms accepted; `12345`, `abc`, `1234567890` and `+1 …` refused.
+  - FTTH-41492, validator called directly, nothing saved:
+    - unchanged record: OK;
+    - good phone / pincode / lat-long / distance: OK;
+    - bad phone, pincode, lat-long, negative distance and amount: refused, all listed together.
+  - Negative leaderboard points: OK. Location Ping with speed -1: skipped.
+  - **Not checked in the browser** (the message as shown on Save, the mobile app).
+- **Pending items:**
+  - All 84 FTTH Work Orders on newsite with a Pincode hold ODF / building names from the October sheet imports (e.g. "ODF Riya Avenue", "G5M"), not pincodes. They save until that field is edited; the values need cleaning.
+  - Identifier fields (WO Number, HOTO / PO / Invoice No, Airtel INC No) have no fixed format and are not checked.
+  - Main site needs a deploy.
+
+## 2026-12-22: FTTH Work Order "Issue Type" shown as "Work Status / Issue"; Clear Site gets only progress choices
+
+- **Summary:**
+  - The field `issue_type` is labelled **Work Status / Issue**. Its hint now reads "Progress of the site (Completed / WIP / Yet to Start), or what is holding it". Fieldname, options and stored values are unchanged, so status, stage and dashboard logic are unaffected.
+  - With Site Status **Clear Site**, the drop-down offers only Completed / WIP / Yet to Start / Cancelled. Changing Site Status to Clear Site clears a blocking value. A record opened with a saved blocking value keeps it.
+- **Reason:** User, 2026-12-22, on a Clear Site showing "Issue Type: Completed": "if cleared site why site issue". The field carries the site's progress as well as its blocking issue (from the tracker's Suggestion column), so the old label read wrongly.
+- **Files or modules affected:**
+  - `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.json` (label, description).
+  - `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.js` (`set_issue_type_options`, `PROGRESS_ISSUE_TYPES`, `site_status` trigger).
+- **Testing (newsite.local):**
+  - `node --check` OK.
+  - Doctype reloaded: the label reads "Work Status / Issue". The field's Property Setters are only permlevel / in_list_view, so none overrides the label.
+  - The drop-down filter was **not checked in the browser**.
+- **Pending items:**
+  - 121 Clear Site work orders on newsite hold a blocking value from the import (43 Permission Issue A End, 30 Mail Approval Required, 30 OLT Pending, 17 Permission Issue B End, 13 Other, 11 B End Not RKBG, …). They are left as they are. Either their Site Status should be Issue Site, or the value should change, which is a decision for the user.
+  - The Excel export column (`dashboards.py`) and the report column "Issue" keep their old names.
+  - Main site needs a deploy and migrate.
+
+## 2026-12-22: Demo Area Manager sees every Area Manager's complaints
+
+- **Summary:** New setting **EVision Settings > Complaints & SLA > Demo Area Manager** (a User). That login sees every complaint that has an Area Manager (Login), whoever it is, plus any it created, in lists, reports and NOC dashboards, and can open them. Every other Area Manager still sees only their own complaints (2026-12-18 rule). Master Data lists are not widened.
+- **Reason:** User, 2026-12-22: "in complaint if assign to any area manager also show that in demo area manager".
+- **Files or modules affected:**
+  - `emp_tracking/area_manager_access.py` (new `is_demo_manager`; `complaint_conditions`, `complaint_permission`).
+  - `emp_tracking/emp_tracking/doctype/evision_settings/evision_settings.json` (new field `demo_area_manager`).
+  - `emp_tracking/emp_tracking/doctype/evision_settings/evision_settings.py` (`DEFAULTS`).
+- **Testing (newsite.local):**
+  - `py_compile` and JSON load OK.
+  - Doctype reloaded, and Demo Area Manager set to `areamanager@demo.local` (left set). Complaints seen by that login: 1 before, 3 after (all 3 complaints with an Area Manager). `pune.areamanager@example.com` still sees only their own 1. Opening another manager's complaint as the demo login is allowed.
+  - Not checked in the browser.
+- **Pending items:**
+  - Main site: deploy and migrate, then set Demo Area Manager to `test.areamanager@example.com`.
+  - On newsite only 3 of 28,667 complaints have an Area Manager (Login), so the demo login sees only those. A complaint with no Area Manager set is not shown.
+
+## 2026-12-22: "Download KMZ" on the FTTH Work Order
+
+- **Summary:** A **Download KMZ** button on the work order form, and another on the Route Map beside "Edit KMZ route". Both download the saved Route Map as a `.kmz` file: A end and B end pins, the planned / road route and the work order's KMZ Route, in the form's colours. The file is named `<work order> <A end> to <B end>.kmz`. The buttons show on saved work orders that have a Route Map, to anyone who can open the work order. With unsaved changes, the user is asked to save first.
+- **Reason:** User, 2026-12-22: "give option to download kmz".
+- **Files or modules affected:**
+  - `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.py` (new `download_kmz`, `KML_LINE_STYLES`).
+  - `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.js` (`ftth.download_kmz`, the Route Map button in `ftth.route_edit_button`, the form button).
+- **Testing (newsite.local):**
+  - `node --check` OK.
+  - Server script: FTTH-33881 gave `FTTH-33881_Platinum_Square_to_I9H.kmz` (zip with `doc.kml`), and the KML parses: 2 pins, 2 lines. A work order with no Route Map is refused with a message.
+  - **Not checked in the browser** (button placement, the actual download, opening the file in Google Earth).
+- **Pending items:** Hard refresh, then try it on a work order. To reach the main site it needs a deploy.
+
+## 2026-12-21: Fiber Team can upload the Route Video before the Area Manager sends the work order
+
+- **Summary:**
+  - The "Fiber Team photos & route video" section shows as soon as a Fiber Team is chosen. Before, it waited for the Fiber Work stage (same day's stage-tabs change).
+  - Uploading the Route Video at **Fiber Team Assignment** now also saves at once and sends the work order to the Area Manager (Splicer Assignment, or Splicing with a Splicer chosen), as at Fiber Work. At Fiber Team Assignment the next step has the same owner, so the stage used to move on silently while the work order stayed unsent and nobody was told. Now it is marked sent.
+- **Reason:** User, 2026-12-21, logged in as Fiber Team: "why not able to upload video?". FTTH-41492 was still at Fiber Team Assignment: the Area Manager chose the team (Amrut Rathod) but never sent it, so the video section was hidden.
+- **Files or modules affected:**
+  - `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.js` (`BLOCK_ALSO_WHEN`, `show_stage_tabs`, `route_video` trigger).
+  - `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.py` (`auto_send_splicer`).
+- **Testing (newsite.local):**
+  - `py_compile` and `node --check` OK.
+  - As fiberteam@demo.local, with bell / WhatsApp stubbed, then rolled back: FTTH-41492 with the Route Video saved → Splicer Assignment by Area Manager, stage sent 1, bell to areamanager@demo.local, WhatsApp, and the "Sent" message. After the rollback it is unchanged (Fiber Team Assignment, no video).
+  - The upload itself in the browser was not tried.
+- **Pending items:**
+  - Hard refresh, then upload on FTTH-41492 as the Fiber Team.
+  - Two "Error Attaching File" entries in the Error Log (17:39 / 17:40, Administrator, `test-route.mp4`) came from the earlier rolled-back test script, which used a file path that does not exist. They are not real errors.
+
+## 2026-12-21: Fiber Team "Contacts & site files" card removed
+
+- **Summary:** The card added earlier the same day at the top of the Fiber & Splicing tab is removed (`wo_fiber_info_card`). It showed WO Received Date, the contacts, Vendor number, A / B End photos and KMZ.
+  - The Fiber Team still sees on the Details tab: contact person name / number (GIS / Node), Area Manager name / number, Company Engineer name / number, and the Vendor.
+  - The work order's "Created" date and time stays in the header for everyone.
+- **Reason:** User, 2026-12-21: "remove this" on a screenshot of the card; asked what to remove, chose "Whole card".
+- **Files or modules affected:** `emp_tracking/public/js/ftth_work_order.js`.
+- **Testing:** `node --check` OK. Nothing else in the code calls the card function. **Not checked in the browser.**
+- **Pending items:**
+  - The Fiber Team view no longer shows the A / B End photos, the KMZ or the Vendor's phone number. Those were only in the card, because Location & Survey and Distance & RFS stay hidden for the Fiber Team.
+  - Hard refresh.
+
+## 2026-12-21: Route Video sends the work order back to the Area Manager; "Created" date and time for everyone
+
+- **Summary:**
+  - **Route Video → Area Manager:**
+    - At Fiber Work, uploading the Route Video saves the work order at once (form).
+    - On that save the server sends it on, like the Send button: to Splicer Assignment (Area Manager), or to Splicing if a Splicer is already chosen.
+    - It only does so when the fiber work is complete (Fiber ID or both reading snaps, plus the video).
+    - The Area Manager(s) get the bell / WhatsApp, and the Fiber Team sees "Sent: Route Video uploaded … was sent to …".
+    - Without the video, a Save keeps the work order at Fiber Work, as before.
+  - **"Created <date time>"** of the work order is shown in the form header for every user (was only on the Fiber Team card, whose row is removed).
+- **Reason:** User, 2026-12-21: "give Fiber team to upload the video, and once they will upload the video, send it back to area manager. that created on date should be for everyone."
+- **Files or modules affected:**
+  - `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.py` (`auto_send_splicer`, `on_update` message).
+  - `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.js` (`route_video` trigger).
+  - `emp_tracking/public/js/ftth_work_order.js` (`wo_hero`, `wo_fiber_info_card`).
+- **Testing (newsite.local):**
+  - `py_compile` and `node --check` OK.
+  - Script with bell / WhatsApp stubbed, then rolled back. FTTH-33928 was taken to Fiber Work with a Fiber ID:
+    - a Save without the video kept it at Fiber Work, and nobody was told;
+    - with the Route Video, a Save moved it to Splicer Assignment by Area Manager (stage sent 1), with a bell to the three Area Manager logins, the WhatsApp and the "Sent" message.
+  - The automatic save on upload, the header date and the Fiber Team's upload itself were **not checked in the browser**.
+- **Pending items:**
+  - Hard refresh.
+  - Check with fiberteam@demo.local on a work order at Fiber Work. None is at that stage on newsite now.
+  - Deploy on the main site.
+
+## 2026-12-21: Mobile app lists the splicing team's work orders at every open stage
+
+- **Summary:**
+  - `ftth/field_app.get_my_work_orders` now returns the person's work orders at every stage except Closed and Cancelled, not only Splicing.
+  - Each row has `phase`:
+    - `now`: Splicing, photos can be added;
+    - `upcoming`: before Splicing;
+    - `done`: past Splicing.
+  - Each row also has `can_upload` (Splicing only).
+  - Order: Splicing first, then upcoming, then done; newest first within each. Limit 200.
+  - `work_order_photo` still refuses photos outside Splicing (unchanged).
+  - The phone push is still sent only when a work order reaches Splicing.
+  - App side: see the app's CHANGELOG.
+- **Reason:** User, 2026-12-21 (in another Claude session, handed over here): "iss mein i also want wo ka splicer assign kia hua task" and "show all stages". On newsite RKBG-MID-00049 is Splicer 1 on FTTH-33697, which is at Survey, so the app showed nothing.
+- **Files or modules affected:** `emp_tracking/ftth/field_app.py`.
+- **Testing (newsite.local):**
+  - `py_compile` OK.
+  - RKBG-MID-00049: 1 work order, FTTH-33697 (Survey, upcoming, can_upload 0).
+  - RKBG-MID-00056: 9 work orders, all at AT & HOTO by Accounts (done).
+  - RKBG-MID-00048: none.
+  - Not run on the main site.
+- **Pending items:**
+  - FTTH-41270, used in this morning's tests, was deleted on newsite at 2026-12-21 16:08:17 as Administrator (Deleted Document 3vvnjkb1ls; logs/worker.log shows the delete_dynamic_links job that follows a delete). Not by these changes or their test scripts, which only saved and rolled back. A restore was tried and refused: WO 158410 had been made again as FTTH-41492 (16:24, projecthead@demo.local). User's decision, same day: keep FTTH-41492, do not restore FTTH-41270.
+  - Work orders with no stage are not listed.
+- **Later the same day:** the list also returns `creation`, so the app shows when each work order was made in the system (date and time; see the app's CHANGELOG).
+
+## 2026-12-21: Contact person name and number in the GIS / Node section
+
+- **Summary:** Customer Person Name and Customer Contact No (the MWO's site contact person) moved from the "End location (A end)" section (Location & Survey tab) to the **GIS / Node** section on the first tab, middle column under Manager (Login). Same fields, values and permissions. Only their place on the form changed.
+- **Reason:** User, 2026-12-21, on a screenshot of GIS / Node: "here add na contact person name and number".
+- **Files or modules affected:** `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.json` (field_order, modified).
+- **Testing (newsite.local):** JSON parses. `bench reload-doctype "FTTH Work Order"` ran; DocField order is now manager_user (33), customer_person_name (34), customer_contact_no (35), cb_gis2 (36). No Customize Form Property Setter overrides the order. **Not looked at in the browser.**
+- **Pending items:** the main site gets it on migrate after deploy.
+
+## 2026-12-21: Fiber Team sees the Details tab, contacts, A / B photos, KMZ and WO dates
+
+- **Summary:**
+  - The Fiber Team view (a user whose only work role is Fiber Team) now also shows the **Details** tab, as the Area Manager sees it, and additionally the Area Manager's name and number. The Area Manager (Login) field stays hidden.
+  - New **"Contacts & site files"** card at the top of the Fiber & Splicing tab, read-only:
+    - when the work order was created (and its WO Received Date, when filled in);
+    - contact person (Customer Person Name / Contact No);
+    - Area Manager, Vendor (OH Vendor, number from its record) and Company Engineer, each with a tap-to-call number;
+    - the A End / B End photos (open full size);
+    - the KMZ file and KMZ Route (with length).
+  - These fields sit on tabs the Fiber Team view hides (Location & Survey, Distance & RFS), so they are shown in the card instead of opening those tabs.
+- **Reason:** User, 2026-12-21:
+  - "fiber team show details tab ka info jo area manager ko dikh raha tha";
+  - "for fiber team, show name and mobile number of contact person, area manager, IBD team and engineer person. Also show them A and B photo and KMZ";
+  - "wo kab create kiya uski bhi date chahiye".
+- **Files or modules affected:** `emp_tracking/public/js/ftth_work_order.js` (`wo_fiber_team_view`, `FIBER_SHOWN`, `wo_fiber_info_card`).
+- **Testing:**
+  - `node --check` OK.
+  - Read access checked in `ftth_stages.py`: the Fiber Team reads field levels 0–4 (all fields used here are on levels 0–2) and has read on OH Vendor (LINKED_DOCTYPES).
+  - **Not checked in the browser** with a Fiber Team login.
+- **Pending items:**
+  - Hard refresh (Ctrl+Shift+R).
+  - Check as fiberteam@demo.local.
+  - Deploy on the main site.
+
+## 2026-12-21: FTTH work order form shows a stage's tabs only once the work order gets there
+
+- **Summary:**
+  - **Fiber & Splicing** tab: from Fiber Team Assignment.
+    - Fiber Team photos & route video: from Fiber Work.
+    - Splicing teams: from Splicer Assignment.
+    - Splicing photos: from Splicing.
+  - **Distance & RFS** tab: from Final Details.
+  - **Billing** tab: from AT & HOTO, and still for Accounts only.
+  - **Always shown:** Location & Survey, Site Status & Issues, History.
+  - **Data always shows:** a tab or section that already has data a person entered shows at any stage (old imported rows, cancelled work orders), so filled-in data is never hidden. KMZ Route and Fiber Type are filled in automatically, so they don't count.
+  - The Area Manager / Fiber Team views in `public/js/ftth_work_order.js` still hide their tabs on top of this (that script runs after the doctype script).
+  - Screen-only, like the existing role views.
+- **Reason:** User, 2026-12-21: "next tabs should not be visible if it is not needed or needed in next stage".
+- **Files or modules affected:** `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.js` (`STAGE_BLOCKS`, `AUTO_FILLED`, `block_has_data`, `show_stage_tabs`, `refresh`).
+- **Testing (newsite.local):**
+  - `node --check` OK.
+  - The same rule run in Python over every work order on newsite: before Final Details, Distance & RFS still shows on 103 work orders at Survey (old rows with a Final Distance) and on 2 cancelled ones. Fiber & Splicing shows on 29 at Survey (old rows with splicers). Billing shows on 2 at Survey (AT Status set).
+  - Without the auto-filled exclusion, Distance & RFS would have shown on 373 work orders at Survey.
+  - **Not checked in the browser**, for any role.
+- **Pending items:**
+  - Hard refresh (Ctrl+Shift+R).
+  - Check on the form as Area Manager, Fiber Team, Splicing Team, Project Head and Accounts.
+  - Deploy on the main site.
+
+## 2026-12-21: FTTH work order: no "Send to ...?" popup after Save; the Send button asks instead
+
+- **Summary:**
+  - Saving a work order no longer opens the "Saved — Send to Area Manager now?" popup that came in on 2026-12-17.
+  - Clicking the **Send to … / Move to …** button now asks first ("Send to Area Manager? Work order FTTH-… will move to: …") with **Send to …** / **Cancel**. Cancel leaves the work order unsent, and the button stays.
+  - The mail question after the first save of a new work order is unchanged.
+  - Saving with a Splicer still sends automatically (same day's change).
+- **Reason:** User, 2026-12-21, on the popup for FTTH-41492: "it should not ask for it but when clicked on send to area manager then ask confirmation".
+- **Files or modules affected:** `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.js` (`confirm_send` replaces `ask_send_after_save`; `after_save`).
+- **Testing:** `node --check` OK. No references to the removed function are left in the code. **Not checked in the browser.**
+- **Pending items:**
+  - A hard refresh (Ctrl+Shift+R) may be needed for the browser to load the new form script.
+  - Deploy on the main site.
+
+## 2026-12-21: FTTH work orders in the mobile app for the splicing team
+
+- **Summary:**
+  - New `ftth/field_app.py`, used by the EmployeeTracker app:
+    - `get_my_work_orders(employee)`: work orders at "Splicing by Splicing Team" where the employee is on the splicing team (Splicer 1-4, Assistant Splicer 1-4 or the sheet's Assistant Splicer). The person is found through Field Staff → Employee.
+    - `work_order_photo(work_order, employee, end)`: Splicing Snap A or B End from the phone. The person and the stage are checked first, and the photo is re-encoded like the complaint photos. Once both photos are in, the work order is sent on to Final Details, as the Send button would, and the Project Heads are told.
+    - `push_to_splicers(doc)`: phone push to the team's employees when a work order reaches Splicing. Called from `ftth_stages.on_update`, next to the WhatsApp.
+  - App side (list on the Complaints tab, photo sheet, badge, push tap): see the app's CHANGELOG.
+- **Reason:** User, 2026-12-21: "see assign to them but it is not showing on app" (FTTH-41270, Splicer Aakash Babu Nawadi, Assistant Splicer Aditya Manjare). The app only listed complaints. The user chose "list + upload photos".
+- **Files or modules affected:** new `emp_tracking/ftth/field_app.py`; `emp_tracking/ftth_stages.py` (`on_update`).
+- **Testing (newsite.local):**
+  - `py_compile` OK.
+  - Script with bell / WhatsApp / push stubbed, then rolled back (the test photo files were removed from disk):
+    - FTTH-41270 saved to Splicing.
+    - The list gives it to RKBG-MID-00049 as "Splicer 1" and to RKBG-MID-00056 as "Assistant Splicer 1", and nothing to RKBG-MID-00048.
+    - A photo from RKBG-MID-00048 is refused.
+    - Photo A keeps the stage. Photo B moves it to Final Details by Project Head and the Project Heads get the bell.
+    - Both uploads leave a comment.
+  - Over HTTP as the app's API user (mobileapp@newsite.local), `get_my_work_orders` answers: 0 rows, as FTTH-41270 is not at Splicing yet.
+  - Push: neither employee has an app token on newsite, so no real push was tried.
+  - Not run on the main site.
+- **Pending items:**
+  - Deploy and migrate on the main site, plus a new app build (see the app's CHANGELOG).
+  - Someone added to the team while the work order is already at Splicing gets no push. They see it in the app list on the next refresh.
+  - Splicing photos uploaded from the app are public files, like the complaint photos, so the app can show them without a login.
+
+## 2026-12-21: Splicer assignment is sent on Save
+
+- **Summary:**
+  - A work order at "Splicer Assignment by Area Manager" moves to "Splicing by Splicing Team" as soon as it is saved with a Splicer, and is marked sent. No "Send to Splicing Team" click is needed.
+  - The same people are told as with the button: the Splicing Team login(s) in the bell, and the splicers on WhatsApp.
+  - A "Sent" message after the Save says who it went to.
+  - Every other hand-over still waits for the Send button. A work order that would jump past Splicing (splicing photos already in) is not sent automatically either.
+- **Reason:** User, 2026-12-21: "I assigned a complaint to a splicer but he did not get assigned" (it was work order FTTH-41270, saved with a Splicer but never sent), then "make splicer assignment send automatically on save".
+- **Files or modules affected:** `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.py` (`auto_send_splicer`, `on_update`).
+- **Testing (newsite.local):**
+  - `py_compile` OK.
+  - Saved FTTH-41270 as Administrator in a script, with WhatsApp and bell notifications replaced by stubs, then rolled back. Result: stage → Splicing by Splicing Team, stage sent = 1, a bell for splicing@demo.local, WhatsApp to the two splicers' numbers, and the "Sent" message.
+  - A second Save sent nothing more. After the rollback the work order is unchanged.
+  - Not checked in the browser. Not run on the main site.
+- **Pending items:**
+  - FTTH-41270 on newsite is still at Splicer Assignment: one Save (or the Send button) now sends it.
+  - Deploy on the main site.
+
+## 2026-12-21: FTTH Status follows the same rules as Stage
+
+- **Summary:**
+  - Status "Fiber Laid" now uses the same check as the Stage's Fiber Work step: a Fiber ID **or** both reading snaps. Work orders created since 2026-12-04 also need the Route Video. Before, Status needed a Fiber ID.
+  - Status "Splicing Done" uses the same check as the Splicing step: both splicing photos (older work orders: the tick).
+  - Saved work orders are recalculated by a one-time patch. Only the status column is written; "modified" is not changed and nobody is notified.
+- **Reason:** User, 2026-12-21: "why the status is still on survey then?" FTTH-41270 had both reading snaps and the Route Video but no Fiber ID, so Stage had moved to Splicer while Status stayed on Survey.
+- **Files or modules affected:** `emp_tracking/ftth/logic.py` (`compute_status`), new `emp_tracking/ftth/patches/recalc_status.py`, `emp_tracking/patches.txt`, `emp_tracking/ftth/tests/test_logic.py`.
+- **Testing (newsite.local):**
+  - `py_compile` OK. `python -m unittest emp_tracking.ftth.tests.test_logic`: 22 tests OK, including new cases for FTTH-41270 (reading snaps + video → Fiber Laid), Fiber ID without video on a new work order (→ Survey) and an old work order with Fiber ID only (→ Fiber Laid).
+  - A dry run over 3013 work orders found 1 change: FTTH-41270, Survey → Fiber Laid. `bench run-patch` changed that 1 row; it now shows Fiber Laid / Splicer Assignment by Area Manager, and the patch is in the Patch Log.
+  - Not checked in the browser. Not run on the main site.
+- **Pending items:**
+  - Deploy and migrate on the main site; the patch runs there on migrate. A read-only preview through the main site's API (new `compute_status` run locally on its 3013 work orders) found 0 statuses to change, so there the fix only affects work orders saved from now on.
+  - A new work order with a Fiber ID but no Route Video now shows Survey, not Fiber Laid, matching its Fiber Work stage. None on newsite are affected.
+
+## 2026-12-21: noc_access.py restored (complaint lists were failing)
+
+- **Summary:** `emp_tracking/noc_access.py` was empty (0 bytes, last changed 2026-12-19 17:25, cause unknown). Its content was put back unchanged from the last known copy (read 2026-12-19), with a change-log line in the file.
+- **Reason:** hooks.py calls `noc_access.complaint_conditions` for every Complaint Information list. With the file empty, every list failed with "module 'emp_tracking.noc_access' has no attribute 'complaint_conditions'". The user found it as "complaint assigned to RKBG-MID-00049 not showing in app": the app's Complaints tab got this error. NOC Summary and Team Map (`block_noc_executive`) were affected too.
+- **Files or modules affected:** `emp_tracking/noc_access.py`.
+- **Testing (newsite):**
+  - `py_compile` OK.
+  - The app's own call with the app's API user returns CMP-2611-34943 (Assigned to Maintenance Team) for RKBG-MID-00049; before the fix it gave the error above.
+  - Not checked on the phone or in the desk.
+- **Pending items:**
+  - The file is not in git (untracked), so the next accident has no copy to restore from. Commit it when committing is wanted.
+  - The cause of the emptying was not found.
+
+## 2026-12-19: MP4 uploads allowed
+
+- **Summary:**
+  - MP4 is added to System Settings → Allowed File Extensions, so the work order's Route Video (and any other attachment) can be an .mp4.
+  - Done by a patch, so the main site gets it on migrate. An empty list (all types allowed) is left alone.
+- **Reason:** User, 2026-12-19: "allow mp4 in video". The list had only images, PDF, Office files, KMZ/KML, TXT, JSON and ZIP.
+- **Files or modules affected:** new `patches/allow_mp4_upload.py`, `patches.txt`.
+- **Testing (newsite.local):** `py_compile` passed. `bench run-patch` ran and logged in Patch Log; the setting now ends with MP4. No video was uploaded through the browser.
+- **Pending items:**
+  - Upload size is still 25 MB (Frappe's default, as System Settings Max File Size is empty); nginx allows 50 MB. Longer route videos may be refused.
+  - Other video types (e.g. .mov from iPhones) are not added.
+  - Deploy and migrate on the main site.
+
+## 2026-12-19: "Move to Fiber Work" instead of "Send to Fiber Team" for the Fiber Team
+
+- **Summary:**
+  - When the person who owns the next stage opens a work order that has not been sent to them yet, the button and the popup after Save now say "Move to <step>" (e.g. "Move to Fiber Work") instead of "Send to <themselves>".
+  - Example: FTTH-41270. The Area Manager filled the Survey Distance at 17:12 but did not press Send, and the Fiber Team login (fiberteam@demo.local, team Amrut Rathod) then saved it.
+  - The work order can still move on, so it does not stay stuck if the sender forgot.
+  - The confirmation leaves out the person who pressed it, and is titled "Moved" when nobody else is told.
+- **Reason:** User, 2026-12-19: "im logged in as fiber team why it is asking like this?"
+- **Files or modules affected:** `ftth/doctype/ftth_work_order/ftth_work_order.js` (`send_label`, `send_work_order` title), `ftth_work_order.py` (`send_to_next_stage` "to" without the sender).
+- **Testing:** `node --check` and `py_compile` passed. Not browser-tested; no Send run (it notifies and WhatsApps).
+- **Follow-up, same day (user: "yes skip the whatsapp when team moves it"):**
+  - `ftth_stages.stage_mobiles` leaves out the sender: their own login's mobile, any number matching it (compared by the last 10 digits, new `digits_tail`), and the Fiber Team's Contact No when the sender is that team's login.
+  - So the team gets no WhatsApp when it moves the work order itself. Others are still told as before.
+  - Tested on newsite with a dummy team number, rolled back, no message sent: FTTH-41270 at Fiber Work gives no number when moved by fiberteam@demo.local, and the team number when moved by areamanager@demo.local. `py_compile` passed.
+- **Pending items:** Deploy to the main site.
+
+## 2026-12-19: Route Video Taken cannot be ticked by hand
+
+- **Summary:**
+  - "Route Video Taken" on the OverHead work order is now read-only. It still ticks itself when the Route Video is uploaded (form trigger and `logic.derive`).
+  - Imports still fill it from the sheet, since read-only only affects the form.
+  - A hand tick never moved the stage (only the uploaded video does), and on new work orders the server already cleared a tick without a video.
+- **Reason:** User, 2026-12-19: "if get ticked automatically then why able to tick by user?"
+- **Files or modules affected:** `ftth/doctype/ftth_work_order/ftth_work_order.json` (route_video_done `read_only`, modified bumped).
+- **Testing:** JSON parse and `reload_doc` on newsite; the DocField reads back read_only = 1. The only Property Setter on the field is permlevel 3, which does not conflict. Not browser-tested.
+- **Follow-up, same day:**
+  - "Splicing Snaps A & B" is read-only on new work orders too (created from 2026-12-04, not imported; `proof_files_required`). There it ticks itself only from both splicing photos, as `logic.derive` already enforced on save.
+  - Older and imported work orders keep the hand tick, which alone finishes Splicing there.
+  - User: "yes lock splicing snaps for new work orders".
+  - File: `ftth_work_order.js` (`lock_stopped_entry`).
+  - Testing: `node --check` passed and the 22 logic unit tests passed. Not browser-tested.
+- **Pending items:** Deploy to the main site.
+
+## 2026-12-19: Survey Distance required before choosing the Fiber Team
+
+- **Summary:**
+  - **Form:** On the OverHead work order, Fiber Team stays locked until Survey Distance (m) is filled. It opens as soon as a distance is typed. Its description now reads "Opens once the Survey Distance is filled."
+  - **Server:** Setting or changing a Fiber Team without a Survey Distance is refused ("Fill the Survey Distance (m) first, then choose the Fiber Team.").
+  - **Existing work orders:** those that already have a team but no distance (e.g. FTTH-41270, imports) still save as they are, and their team can still be changed once a distance is given. Imports are not checked.
+- **Reason:** User, 2026-12-19: "make survey distance required before choosing fiber team". Without the distance the work order stays at Survey and cannot be sent to the team.
+- **Files or modules affected:** `ftth/doctype/ftth_work_order/ftth_work_order.py` (`validate_fiber_team_after_survey`), `ftth_work_order.js` (`lock_fiber_team`, `survey_distance` trigger, call in `lock_stopped_entry`), `ftth_work_order.json` (fiber_team description, modified bumped).
+- **Testing (newsite.local, rolled back):** on FTTH-41270:
+  - re-saving unchanged (team, no distance) saved;
+  - changing the team with no distance was refused with the message above;
+  - Survey Distance 120 + team saved (stays at Survey, unsent, until Send).
+  - Syntax checks and `reload_doc` passed. Lock not browser-tested.
+- **Pending items:** Deploy to the main site.
+
+## 2026-12-19: Notice when Survey Distance is missing
+
+- **Summary:**
+  - A work order stays at "Survey by Area Manager" until Survey Distance is filled, even with a Fiber Team chosen, so no "Send to Fiber Team" button shows.
+  - The form now says so in an orange notice at Survey ("Fill the Survey Distance (m) ... then you can send it to the Fiber Team").
+  - The Survey Distance description now also says it is needed to finish the Survey; it used to mention only the Distance Issue case.
+  - The workflow rule itself is unchanged.
+- **Reason:** User, 2026-12-19: "why no button to send to fiber team?" On FTTH-41270 the Area Manager had chosen Fiber Team Amrut Rathod, but Survey Distance was 0.
+- **Files or modules affected:** `ftth/doctype/ftth_work_order/ftth_work_order.js` (`survey_distance_notice`, called in refresh), `ftth_work_order.json` (survey_distance description, modified bumped).
+- **Testing:** `node --check` and JSON parse passed; `reload_doc` on newsite, and the new description reads back from DocField. Not browser-tested.
+- **Pending items:** Deploy to the main site.
+
+## 2026-12-19: First Save asks "Send to Area Manager?" before the mail
+
+- **Summary:**
+  - The first Save of a new work order now opens the "Send to Area Manager?" popup first.
+  - Once that step is over (sent and the "Sent" confirmation closed, Later, or closed), the "Send this work order by mail?" question follows.
+  - Before, the first Save asked only about the mail. The Project Head never got the Send step there, so the work order stayed unsent and no "Sent" confirmation came. Example: FTTH-41269, created by projecthead@demo.local, still unsent at Survey by Area Manager.
+- **Reason:** User, 2026-12-19: "why no confirmation after sending to area manager from project head?"
+- **Files or modules affected:** `ftth/doctype/ftth_work_order/ftth_work_order.js` (`after_save`, `ask_send_after_save(frm, on_done)`, `send_work_order` returns its message dialog).
+- **Testing:** `node --check` passed; confirmed that Frappe 16's `frappe.msgprint` returns its dialog. Not browser-tested; no Send was run (it notifies and WhatsApps people).
+- **Pending items:** FTTH-41269 is still unsent; its "Send to Area Manager" button is still there for the Project Head. Deploy to the main site.
+
+## 2026-12-19: No "Send to Area Manager" for the Area Manager
+
+- **Summary:**
+  - A work order saved but never sent (e.g. FTTH-41268, created by the Project Head without pressing Send) offered "Send to Area Manager" to whoever opened it, including the Area Manager.
+  - Now that first-send button, and the popup after Save, are hidden from the people the Send would notify: the work order's own Area Manager login (or any Area Manager when none is set). The same applies to the other stage owners (Project Head, Fiber Team, Splicing Team, Accounts).
+  - Buttons that move the work order to someone else (e.g. "Send to Fiber Team") are unchanged. Administrator still sees the button.
+- **Reason:** User, 2026-12-19: "i logged in as area manager still it is asking should i send to area manager?"
+- **Files or modules affected:** `ftth/doctype/ftth_work_order/ftth_work_order.js` (`send_label`, new `is_stage_owner` / `OWNER_ROLES`).
+- **Testing:** `node --check` passed. On newsite, FTTH-41268's Area Manager login is areamanager@demo.local, so the rule hides the button for that user. Not browser-tested.
+- **Pending items:**
+  - The work order stays marked unsent until its next Send (e.g. to the Fiber Team); nobody gets a notification meanwhile, which is right, as the Area Manager already has it open.
+  - Deploy to the main site.
+
+## 2026-12-19: Work order splicers from Employees by Designation
+
+- **Summary:**
+  - **Drop-downs:**
+    - Splicer 1–4 now list only Field Staff whose linked Employee has Designation **Splicer**.
+    - Assistant Splicer 1–4 list only **Assistant to the Splicer** (or "Assistant Splicer").
+    - Only active Employees and active Field Staff are listed (`field_staff_sync.splicer_query`).
+    - Before, they listed any Field Staff whose Role was Splicer / Assistant Splicer / Rider, so an Assistant Splicer could be picked as Splicer.
+    - Each person shows their Employee ID (e.g. RKBG-MID-00049) under the name instead of the Field Staff STF number, and can be searched by Employee ID or full Employee name (user asked the same day: "it is actual employee code"). Tested on newsite: the list shows RKBG-MID IDs; "00049" finds Aakash Babu Nawadi and "Chaitanya" finds Chetan Kadam.
+  - **Field Staff kept from Employees (new `emp_tracking/field_staff_sync.py`):**
+    - Every active Employee with one of those designations has a Field Staff linked to them. The sync takes the first of these that applies: the one already linked, an unlinked one with exactly the same name, or a new record.
+    - Role follows the designation, and Contact No is filled when empty.
+    - A leaving Employee's Field Staff becomes inactive.
+    - Runs on every Employee save (hooks.py `on_update`) and once for everyone (patch `field_staff_from_employees`).
+- **Reason:** User, 2026-12-19: "it should take employee only whose designation is splicer". Asked, the user chose "Employees with Designation Splicer". On the main site only 3 of the 18 Splicer Employees had a Field Staff record, so the sync is needed to fill the list.
+- **Files or modules affected:**
+  - New `field_staff_sync.py` and `patches/field_staff_from_employees.py` (+ `patches.txt`).
+  - `hooks.py` (Employee `on_update`), `ftth/doctype/ftth_work_order/ftth_work_order.js`.
+- **Testing (newsite.local):**
+  - Backup taken; `py_compile` and `node --check` passed; `bench migrate` ran the patch with no errors.
+  - All 35 active Splicer / Assistant to the Splicer Employees now have a linked Field Staff: 6 linked to existing records by name, 29 new.
+  - The Splicer drop-down gives 18 people and the Assistant drop-down 17. Aditya Manjare (Assistant to the Splicer) is no longer in the Splicer list.
+  - No sync errors in the Error Log.
+  - Not browser-tested.
+- **Pending items:**
+  - Deploy to the main site and run `bench migrate` there; the patch creates its Field Staff for that site's Employees. The data clean-up below was a one-off on newsite and must be repeated on main after checking its records.
+- **Data clean-up (newsite.local only, same day, user approved "merge them and deactivate the junk ones"):**
+  - Backup taken first (`20261219_163726-newsite_local-database.sql.gz`).
+  - Merged five old short-name Field Staff into the Employee-linked ones with Frappe's merge (all links moved, old record removed): Akash navadi → Aakash Babu Nawadi, Akshay Chavan → Akshay Rajesh Chavan, Gaurav Thorat → Gaurav Makarand Thorat, Shambhuraj Khilare → Shambhuraj Shamrav Khilare, Shekar Charhate → Shekhar Suresh Charhate. Work-order counts were unchanged by each merge (1, 3, 3, 8, 5).
+  - Set 30 junk Field Staff inactive: 25 import status texts used as "Riders" (e.g. "Permission issue A end", "WIP", "Completed") and 5 vendor names (DM ENTERPRISES, EVISION TELEINFRA, NILAM ENTERPRISES, OM ENTERPRISES, RJ TELECOM). Not deleted, so existing work orders still show them.
+  - Abhishek Ghodkhe (real name, no Employee link) was left active.
+  - Then, after the user confirmed they are the same person, merged Rutvik Kakade → Rutik Nana Kakade (backup `20261219_163903-newsite_local-database.sql.gz` first). Its 1 work order now shows Rutik Nana Kakade.
+
+## 2026-12-19: Billing Dashboard for Accounts only
+
+- **Summary:**
+  - The OverHead Billing Dashboard now opens only for System Manager, Accounts User and Accounts Manager. Before, it was open to everyone allowed except Project Head.
+  - Three places enforce it:
+    - the page's own roles (`oh_billing_dashboard.json`), which also drops it from everyone else's sidebar;
+    - the server (`dashboards.billing_denied()` now allows only `BILLING_ROLES`, so the board's data and Excel are refused);
+    - the page script, which shows "The Billing Dashboard is for Accounts only." and opens the Sites Dashboard instead.
+  - Taken away from FTTH Manager, FTTH User, Area Manager and Management.
+- **Reason:** User, 2026-12-19: "make billing dashboard accounts only too", following the work order's Billing tab.
+- **Files or modules affected:** `ftth/dashboards.py`, `ftth/page/oh_billing_dashboard/oh_billing_dashboard.json`, `oh_billing_dashboard.js`.
+- **Testing (newsite.local):**
+  - `py_compile` and `node --check` passed.
+  - `bench migrate` synced the page roles (System Manager, Accounts Manager, Accounts User); no "Role Permission for Page" record adds others.
+  - Checked users:
+    - projecthead@demo.local and seniormanager@demo.local (Project Head + FTTH Manager): page not permitted, data refused;
+    - finance@demo.local (Accounts User) and Administrator: allowed.
+  - Not browser-tested.
+- **Pending items:** Deploy to the main site and run `bench migrate` there.
+
+## 2026-12-19: AT & HOTO stage goes to Accounts; Survey Distance with Distance Issue
+
+- **Summary:**
+  - **AT & HOTO stage:**
+    - The stage "AT & HOTO by Project Head" is now **"AT & HOTO by Accounts"**, and its owner is Accounts.
+    - `stage_users` notifies Accounts User / Accounts Manager instead of Project Heads, by bell and WhatsApp.
+    - Final Details → AT & HOTO now needs Send, because the work order goes to someone else. AT & HOTO → Billing stays with Accounts, so it moves on Save.
+    - Renamed in the Stage options, `logic.STAGE_AT_HOTO` / `STAGE_OWNERS`, `ftth_stages`, the form's `STAGE_OWNERS` / `get_next_stage` / `KMZ_APPROVAL_STAGES`, the stage tracker, the list colours (now cyan, like Billing) and the unit tests.
+    - The patch `ftth/patches/at_hoto_to_accounts` renames the stage on saved work orders.
+  - **Survey Distance with Distance Issue:**
+    - Survey Distance (m) now sits right under Distance Issue (Final B End took its old place) and is marked required when Distance Issue is ticked (`mandatory_depends_on`).
+    - The server refuses the save as well (`validate_distance_issue`). It only does so when the tick or the distance is being changed, and not on imports, so older ticked work orders without a distance still save.
+- **Reason:** User, 2026-12-19: "yes send AT & HOTO stage to accounts" (answer to the question left open in the Billing change), and "if Distance Issue ticked then give Area manager Distance option". Asked, the user chose to use the existing Survey Distance instead of a new field.
+- **Files or modules affected:**
+  - `ftth/logic.py`, `ftth_stages.py`, `ftth/tests/test_logic.py`, new `ftth/patches/at_hoto_to_accounts.py` (+ `patches.txt`).
+  - `ftth/doctype/ftth_work_order/ftth_work_order.json`, `ftth_work_order.py`, `ftth_work_order.js`.
+  - `public/js/ftth_work_order.js`, `public/js/ftth_work_order_list.js`.
+- **Testing (newsite.local):**
+  - `py_compile`, `node --check` (3 scripts) and JSON parse passed.
+  - `bench migrate` ran the patch: 1,406 work orders moved from "AT & HOTO by Project Head" to "AT & HOTO by Accounts", and no Number Card, Report or Property Setter still names the old stage.
+  - `emp_tracking.ftth.tests.test_logic`: 22 tests OK.
+  - FTTH-33926 (AT & HOTO) notifies 5 users, all with an Accounts role.
+  - A save with Distance Issue ticked and no Survey Distance was refused with "Distance Issue is ticked: please enter the Survey Distance (m)" (rolled back).
+  - Not browser-tested.
+- **Pending items:**
+  - Deploy to the main site and run `bench migrate` there.
+  - The WhatsApp stage template shows the new stage name.
+  - Reports or saved filters people made by hand on the main site were not checked for the old name.
+
+## 2026-12-19: OverHead work order: History tab, cores, send confirmation, Billing for Accounts only, B end section
+
+- **Summary:**
+  - **History tab:**
+    - A new History tab shows, by day, who did what and when: created, each Stage move (old → new), and every change, such as Vendor / Fiber Team / Splicer 1–4 / Assistant Splicer 1–4 assigned or reassigned.
+    - Built from Frappe's Version log by `ftth/wo_history.get_work_order_history`.
+    - Fields the system fills by itself are left out: route map, warnings, agings, effective distances, RFS year / month and the coordinate copies.
+    - Fields the user may not read are left out too, so billing changes never show to non-Accounts.
+    - Logins show as people's names.
+  - **Connect From and Cores Required:**
+    - Connect From (Primary / Secondary) is read from the MWO lines `Connect From Primary:- Y` / `Connect From Secondary:- Y`, by Extract & Fill and on save when empty.
+    - Cores Required (read-only) is worked out on every save:
+      - Primary: up to 64 HP = 1, 65–128 = 2, above 128 = 3;
+      - Secondary: 1 core per 8 HP.
+    - Rules in `logic.connect_from_message` / `logic.cores_required`.
+  - **Send confirmation:** after "Send to …", a box says who it was sent to (the people `ftth_stages.stage_users` notifies) and the stage it is at now. `send_to_next_stage` returns `{stage, sent, to}`; before this, there was only a short toast.
+  - **Billing tab for Accounts only:**
+    - Levels 5 and 6 (the whole Billing tab, including AT & HOTO) are read and written only by System Manager / Accounts User / Accounts Manager (`BILLING_ROLES`, `read_denied`).
+    - FTTH Manager / FTTH User lost them, as did everyone else.
+    - The form hides the tab for anyone without one of those roles.
+  - **B end section:**
+    - B End Issue (tick = Yes) and New B End Location (shown only when ticked) moved from the Survey section into "B end (from Planning)".
+    - The "Mail approval (Planning)" section is hidden from Area Managers who hold no Project Head / FTTH / System Manager role (form only).
+- **Reason:** User requests of 2026-12-19:
+  - "make history tab for overhead work order too";
+  - the primary / secondary core rule ("if it is said connect from primary is yes, ... 64 home passes ... 1 core"; "If secondary yes, then 8 home passes is equal to 1 core"; above 128 = 3, chosen when asked);
+  - "after clicking on sent to area manager it should give acknowledgement";
+  - "dont show billing tab to anyone except accounts";
+  - "here only give B end issue yes or no, if yes then new b end and dont show mail approval thing to area manager".
+- **Files or modules affected:**
+  - `ftth/wo_history.py` (new), `ftth/logic.py`, `ftth_stages.py`.
+  - `ftth/doctype/ftth_work_order/ftth_work_order.json` (connect_from, cores_required, tab_history, history_html, field order, B End Issue label), `ftth_work_order.py`, `ftth_work_order.js`.
+- **Testing (newsite.local):**
+  - Backup taken, then `bench migrate` ran with no errors.
+  - `py_compile`, `node --check` and JSON parse passed.
+  - Rules: Primary 64 → 1, 65 → 2, 128 → 2, 129 → 3, 300 → 3; Secondary 8 → 1, 9 → 2, 17 → 3, 64 → 8; none / both marked → empty.
+  - The sample MWO text from the main site gives Secondary.
+  - A work order saved with that text and HP 100 got Secondary / 13 cores, and Primary / 2 (rolled back).
+  - Permissions on levels 5 / 6:
+    - Project Head, FTTH Manager, FTTH User, Area Manager and Fiber Team have read 0 / write 0;
+    - Accounts User, Accounts Manager and System Manager have read 1 / write 1.
+  - History: FTTH-01601 shows 6 events. The admin's history includes billing fields; projecthead@demo.local's does not.
+  - `stage_users` gives names for the send confirmation.
+  - Not run: an actual Send, since it would notify people and send WhatsApp messages.
+  - Nothing was browser-tested.
+- **Pending items:**
+  - The "AT & HOTO by Project Head" stage still notifies Project Heads, who can no longer see AT & HOTO. Who should get that stage now?
+  - The Billing Dashboard is still closed only to Project Head, not to everyone but Accounts.
+  - B End Issue is still a tick box, not a Yes / No drop-down: 13 places use it as 0 / 1.
+  - Older work orders get Connect From / Cores Required only when next saved, and only if their MWO text has the lines.
+  - Deploy to the main site and run `bench migrate` there.
+
+## 2026-12-19: No grey on the KMZ Map and NOC Map
+
+- **Summary:**
+  - **KMZ Map:**
+    - Node colour palette: slate grey `#334155` is replaced by amber `#b45309`. Only the nodes that drew that grey change colour.
+    - "Pole / Light" pins: grey `#64748b` → brown `#92400e`, both in the code defaults (`KM_PIN_TYPES`, `DEFAULT_PIN_TYPES`) and in the saved KMZ Map Settings row. The patch `kmz_no_grey` changes that row only if it still holds the old grey, so a colour someone chose is kept.
+  - **NOC Map:**
+    - "Closed late" complaint pins and their Index swatch: grey `#94a3b8` → pink `#be185d` (`NOC_CLOSED_LATE`, EVision Settings `MAP_INDEX`).
+    - The patch `noc_map_no_grey` moves a saved EVision Settings > Maps row still on the grey. Without it, the old grey would count as a hand-picked colour, since it no longer matches the default.
+- **Reason:** User, 2026-12-19: "dont use grey color", then "change the noc map grey too".
+- **Files or modules affected:**
+  - `emp_tracking/page/kmz_map/kmz_map.js`, `emp_tracking/doctype/kmz_map_settings/kmz_map_settings.py`.
+  - `emp_tracking/page/noc_dashboard/noc_dashboard.js`, `emp_tracking/doctype/evision_settings/evision_settings.py`.
+  - New `patches/kmz_no_grey.py` and `patches/noc_map_no_grey.py` (+ `patches.txt`).
+- **Testing (newsite.local):**
+  - `py_compile` and `node --check` passed.
+  - `bench migrate` ran both patches with no errors. Pole / Light reads `#92400e`, and the NOC Map closed_late row reads `#be185d`.
+  - Not browser-tested.
+- **Pending items:**
+  - Deploy to the main site and run `bench migrate` there.
+  - Still grey on the NOC Map on purpose: people / crews not punched in (`#9ca3af`, meaning "inactive").
+  - Still grey elsewhere: a status tone in `oh_tools.js` (not a map).
+
+## 2026-12-19: Employee tracking screens switched off for now
+
+- **Summary:**
+  - New switch `EMP_TRACKING_OFF = True` in `workforce_dashboard/setup.py`, applied after every migrate by `apply_emp_tracking_switch()`. While it is on:
+    - the Workforce Dashboard, Employee Performance and Employee Roster pages open for System Manager only, so they also drop out of everyone else's sidebar;
+    - the WorkForce workspace is hidden;
+    - Employee, Team Lead, HR Manager, HR User, Finance Manager and Management land on the desk home (`desk`) after login instead of the Workforce Dashboard. An empty home page would send them to the Helpdesk portal.
+  - `make_home_pages()` follows the switch.
+  - NOC Operations and OverHead Project share the "Emp Tracking" module and are untouched, as are the mobile app's APIs: no code checks these pages' permissions.
+  - To bring the screens back, set the flag to `False` and migrate. The pages then reload their own roles from their JSON files.
+  - Also fixed a stray `\` before `def after_migrate()` that had appeared in setup.py and would have stopped every migrate.
+- **Reason:** User, 2026-12-19: "for now disable emp Tracking module". Asked, the user chose the employee tracking screens only, not the whole module, which would also block NOC and OverHead.
+- **Files or modules affected:** `emp_tracking/page/workforce_dashboard/setup.py`.
+- **Testing (newsite.local):**
+  - `py_compile` passed.
+  - The switch was run off, then on, in a rolled-back script:
+    - off: the three pages have System Manager only and a non-System-Manager HR user is not permitted; WorkForce is hidden; the six roles go to `desk`;
+    - on: the original roles, workspace and home pages all come back.
+  - Then applied for real on newsite with `bench execute`.
+  - Not browser-tested.
+  - Not applied to the main site.
+- **Pending items:** Deploy to the main site and run `bench migrate`.
+
+## 2026-12-19: KMZ Map "Hide All" option and clearer lines on satellite
+
+- **Summary:**
+  - **Satellite view:**
+    - Lines and pins get a thin white halo, so dark KMZ colours (e.g. navy routes) stand out on the photo. Their colours are unchanged.
+    - Routes are drawn 1.8x thicker there (`KM_SAT_WEIGHT`: 3 → 5.4 px, down / affected 6 → 10.8 px), re-set when the base map changes (user: "make the satellite lines thicker too").
+    - Node pins are 1.6x bigger there (`KM_SAT_NODE`: radius 8 → 12.8 px, with open complaints 11 → 17.6 px). All other pins are 1.5x bigger there (`KM_SAT_PIN`: radius 5 → 7.5 px, down / affected 6 → 9 px). User: "make the node pins bigger on satellite too", then "make the other pins bigger on satellite too".
+    - Node labels (GIS code, "⚠ … open") are 15px bold there, raised above the bigger pin (user: "make the node labels bigger on satellite too").
+    - The chosen base map (Street / Satellite) is remembered per browser.
+  - **Hide All:**
+    - The KMZ Map has a **Hide All / Show All** button, and the same link sits above "Map contents" (on the Group by row). Hide All takes every line, shape and pin off the map.
+    - Each GIS node or KMZ folder then comes back with its eye icon, or by clicking its name, which also zooms to it.
+    - While Hide All is on, items loaded later by a filter change stay hidden until shown.
+    - Show All brings everything back, except pin types switched off in the Index.
+    - The choice is not remembered after the page is reopened.
+- **Reason:**
+  - User, 2026-12-19: "give hide all nodes option in kmz map", then: "hide all means everything will be hidden and only when clicked on one particular node to unhide or clicked on unhide icon then show". An earlier version from the same day hid only node pins; it was replaced before release.
+  - User, 2026-12-19: "when shifted to satellite view the lines are not visible properly".
+- **Files or modules affected:** `emp_tracking/page/kmz_map/kmz_map.js`.
+- **Testing:**
+  - `node --check` passed.
+  - Not browser-tested.
+- **Pending items:** Check on the page in a browser; deploy to the main site. It is a page script, so it needs no migrate or asset build.
+
+## 2026-12-19: Billing tab and data hidden from Project Head
+
+- **Summary:**
+  - FTTH Work Order's AT & HOTO and billing fields move to a new permission level 6:
+    - at_status, at_paper_status, hoto_no, hoto_date, hoto_signature_status, hoto_distance, billing_year, is_billed, billing_section_name_view, final_amount;
+    - the custom field custom_network_link.
+  - Project Head is denied read on levels 5 and 6 (`LEVEL_READ_DENIED` in `ftth_stages.py`), and now writes levels 1–4 only.
+  - The form hides the Billing tab for Project Head (unless the user is also System Manager), since rights from another role, such as FTTH Manager, would still let the fields be read.
+  - Project Head can no longer fill AT & HOTO. FTTH Manager / FTTH User still can.
+- **Reason:** User, 2026-12-19: "dont show billing data and tab to project head".
+- **Files or modules affected:**
+  - `ftth/ftth_stages.py`: FIELD_LEVELS, LEVEL_WRITERS, LEVEL_READ_DENIED, apply_field_levels, custom field permlevel.
+  - `ftth/doctype/ftth_work_order/ftth_work_order.js`: `hide_billing_tab`.
+- **Testing (newsite.local):**
+  - `bench migrate` ran with no errors.
+  - Project Head's DocPerms show levels 5 and 6 with read 0 / write 0.
+  - As projecthead@demo.local:
+    - the user reads levels 0–4;
+    - hoto_date and final_amount come back empty, while rfs_date is visible;
+    - a save leaves the billing values unchanged (rolled back).
+  - seniormanager@demo.local (Project Head + FTTH Manager) still reads levels 5 and 6 server-side; only the form hides the tab from that user.
+  - Not browser-tested.
+  - The FTTH unit tests were not run.
+- **Pending items:**
+  - Users who hold Project Head and another FTTH role can still reach the billing fields through the API or reports.
+  - Deploy to the main site and run `bench migrate` there.
+
+## 2026-12-19: IBD Team master renamed to "OH Vendor"
+
+- **Summary:**
+  - The DocType "IBD Team" is now **OH Vendor** (`ftth/doctype/oh_vendor`; `ftth/doctype/ibd_team` removed). Its "Team Name" field is labelled "Vendor Name".
+  - The records and their names are unchanged.
+  - The work order's Vendor field and FTTH Link's Vendor point to it, as do:
+    - the Sites / Billing Dashboard and FTTH GIS Summary / Site Pending Summary filters (relabelled "Vendor");
+    - Extract & Fill's vendor lookup and "create it now?";
+    - the FTTH importer;
+    - the Performance Leaderboard's Vendor rank;
+    - the FTTH Tracker workspace link;
+    - the OverHead role grants.
+  - FTTH Master Data "IBD Team" / "IBD Team No" read "Vendor" / "Vendor No". The FTTH Settings field reads "Vendor Contact No".
+  - The importer's messages about the sheet's "IBD Team" column are unchanged; they name a column of the uploaded file.
+  - Patch `ftth/patches/rename_ibd_team`, in `[pre_model_sync]`, runs `frappe.rename_doc("DocType", "IBD Team", "OH Vendor")` before the sync. It must run first: otherwise Frappe would drop the old doctype as an orphan.
+- **Reason:** User, 2026-12-19: "rename IBD Team master to Vendor too". Asked, the user chose "OH Vendor": the NOC already has a "Vendors" list (Maintenance Vendor, 63 records), so exactly "Vendor" would have clashed.
+- **Files or modules affected:**
+  - New: `ftth/doctype/oh_vendor/` (`oh_vendor.json`, `oh_vendor.py`) and `ftth/patches/rename_ibd_team.py` (+ `patches.txt`).
+  - Removed: `ftth/doctype/ibd_team/`.
+  - Doctype JSON: `ftth_link.json`, `ftth_work_order.json`, `ftth_master_data.json`, `ftth_settings.json`.
+  - JS: `ftth_work_order.js`, `oh_sites_dashboard.js`, `oh_billing_dashboard.js`, `ftth_gis_summary.js`, `ftth_site_pending_summary.js`, `performance_leaderboard.js`.
+  - Python: `test_ftth_work_order.py`, `ftth/importer/run.py`, `ftth_stages.py`, `performance_leaderboard.py`.
+  - Workspace: `ftth/workspace/ftth_tracker/ftth_tracker.json`.
+- **Testing (newsite.local):**
+  - Backup taken, then `bench migrate` ran the patch with no errors.
+  - Result:
+    - "IBD Team" is gone and "OH Vendor" has the 209 records.
+    - All 3,012 work orders with a vendor still find it.
+    - Work order and FTTH Link options point to OH Vendor.
+    - No Custom DocPerm, Property Setter, field option or report left pointing at "IBD Team".
+  - Permissions carried over (FTTH Manager, FTTH User, Project Head create / write, Area Manager / Fiber / Splicing Team read).
+  - Rolled back afterwards: a work order saves with its vendor; a new OH Vendor can be made and set on a work order.
+  - `py_compile`, `node --check` and JSON parse pass.
+  - The FTTH Work Order unit tests were not run.
+- **Pending items:**
+  - Main site needs a deploy and `bench migrate`. The patch must run there before the sync, which `[pre_model_sync]` ensures.
+  - Not checked in a browser.
+  - Saved list or report views that someone stored with "IBD Team" in their filters may need re-saving.
+
+## 2026-12-19: "IBD Team / Vendor" shown as "Vendor"
+
+- **Summary:** The work order's `ibd_team` field and every place that names it now say **Vendor** instead of "IBD Team / Vendor":
+  - the work order form;
+  - the Sites and Billing Dashboards' filter, grouping and table headings, and their Excel export;
+  - the work order email;
+  - the "Vendor missing." warning;
+  - the "not in the master" prompt in Extract & Fill.
+
+  Only labels changed. The field name and its IBD Team master are the same, so the data is untouched.
+- **Reason:** User, 2026-12-19: "IBD Team / Vendor it should be vendor only and not ibd team".
+- **Files or modules affected:**
+  - `ftth/doctype/ftth_work_order/ftth_work_order.json`, `ftth_work_order.js`
+  - `ftth/dashboards.py`, `ftth/logic.py`, `ftth_mail.py`
+  - `ftth/page/oh_sites_dashboard/oh_sites_dashboard.js`, `ftth/page/oh_billing_dashboard/oh_billing_dashboard.js`
+- **Testing (newsite.local):**
+  - After `bench migrate`, the field's label reads "Vendor" and `compute_warnings` gives "Vendor missing.".
+  - No Property Setter overrides the label; the only one sets permlevel.
+  - `py_compile`, `node --check` and JSON parse pass.
+- **Pending items:**
+  - Main site needs a deploy and `bench migrate`.
+  - Not checked in a browser.
+  - The master's own name ("IBD Team" list / doctype) is unchanged; say if that should read "Vendor" too.
+
+## 2026-12-19: Area Code is always the Series No; pincodes in a new Pincode field
+
+- **Summary:**
+  - New Area field **Pincode** (6 digits, in the list and filters, searchable).
+  - **Area Code** is now read-only and always equals the Area's Series No (ARE-00001 …), on insert and on every save.
+  - A pincode sent as the code by an older caller goes to Pincode.
+  - The GIS Node "Create new area?" dialog asks for Pincode instead of Area Code.
+  - Patch `area_code_pincode`:
+    - every Area Code is set to the Series No;
+    - a 6-digit code moves to Pincode;
+    - any other old code is kept as a comment on its Area ("Old Area Code: …").
+- **Reason:** User, 2026-12-19, about the mixed Area Code column (ARE-00138 next to 411060): "make all series, move pincode to new field". This replaces the earlier same-day rule that kept pincodes as codes.
+- **Files or modules affected:**
+  - `emp_tracking/emp_tracking/doctype/area/area.json` (Pincode field; Area Code read-only; search fields).
+  - `area.py` (`before_insert`, `validate`, `PINCODE_RE`; `is_made_up_code` removed).
+  - `emp_tracking/public/js/gis_node.js` (`ask_create_area`).
+  - New patch `emp_tracking/patches/area_code_pincode.py` and `patches.txt`.
+- **Testing (newsite.local):**
+  - `bench migrate` ran the patch with no errors.
+  - All 177 Areas now have Area Code = Series No, and 119 have a Pincode (e.g. Warje ARE-00119 / 411058).
+  - Bund Garden (A-swspl-001) and shewalwadi (A-swspl-002) keep their old codes as comments.
+  - Rolled-back inserts:
+    - code "411099" → ARE-00184 with Pincode 411099;
+    - Pincode 411001 → ARE-00185;
+    - blank → ARE-00186;
+    - Pincode "41A" refused.
+  - Editing Warje's code is reset to ARE-00119 on save.
+  - `py_compile`, `node --check` and JSON parse pass.
+- **Pending items:**
+  - Main site needs a deploy and `bench migrate`; its 119 pincode codes will move the same way.
+  - Not checked in a browser.
+
+## 2026-12-19: Area 1–6 are their own master, "Team Area"
+
+- **Summary:**
+  - New doctype **Team Area** (Area 1–6). Each record holds:
+    - the Area Manager, its number and its login;
+    - the Operations Manager;
+    - the status and the boundary;
+    - an "Areas" table listing its localities, with "Add row".
+  - The names stay "Area 1" … "Area 6", so values already stored keep working.
+  - **Area** now holds only localities. It is a plain list: the tree and "Team view" are gone, and so are the "RKBG Team Area" tick, the boundary and the Operations Manager. Area Manager and its number are read-only, copied from the locality's Team Area.
+  - These fields now link to Team Area:
+    - Area → Team Area
+    - Complaint → Team Area and 2nd Team Area
+    - GIS Node → Team Area
+    - Fiber Team → Team Area
+    - Maintenance Team → Area (relabelled **Team Area**)
+    - Network Link → Area (relabelled **Team Area**, no longer mandatory)
+  - Code that read "Area with RKBG Team Area ticked" now reads Team Area:
+    - area helpers: boundaries, managers, the team area of a node or locality, adding localities;
+    - complaint form, Network Link, GIS Node, Maintenance and Fiber Team;
+    - KMZ Map, Team Map, NOC Summary filter, NOC Dashboard, RKBG Settings "Areas" tab;
+    - the mobile app's Areas tab (`operations_api`);
+    - Area Manager list limits (+ Team Area list);
+    - FTTH handover link.
+  - Sidebar Master Data: new "Team Areas" link after "Areas".
+  - Patch `move_team_areas`:
+    - copies Area 1–6 into Team Area;
+    - gives a Network Link that held a locality that locality's Team Area, and moves the locality name into Location when Location was empty;
+    - links still without a team area get their GIS Node's, else the one their position lies in;
+    - a Maintenance Team holding a locality gets its Team Area;
+    - complaints whose locality (Area) was "Area N" have it cleared, keeping their Team Area;
+    - deletes the old Area 1–6 records.
+- **Reason:** User, 2026-12-19: "make Area 1 to 6 different master". Asked, the user chose a new Team Area master over only a separate list view.
+- **Files or modules affected:**
+  - New: `emp_tracking/emp_tracking/doctype/team_area/` (`team_area.json`, `.py`, `.js`) and `emp_tracking/patches/move_team_areas.py` (+ `patches.txt`).
+  - Area: `area.json`, `area.py` (Document instead of NestedSet; `get_tree_children` removed; helpers read Team Area), `area_list.js`; `area_tree.js` deleted.
+  - JSON (Link options → Team Area): `complaint_information.json`, `network_link.json`, `maintenance_team.json`, `ftth/doctype/gis_node/gis_node.json`, `ftth/doctype/fiber_team/fiber_team.json`.
+  - Python:
+    - `complaint_information.py`, `network_link.py`, `maintenance_team.py`
+    - `gis_node.py`, `fiber_team.py`, `ftth_stages.py`
+    - `kmz_map.py`, `team_map.py`, `noc_dashboard.py`, `operations_api.py`
+    - `area_manager_access.py`, `hooks.py` (`_AM_MASTERS` + Team Area; `EV_ASSET_VERSION` 20261219c)
+    - `workforce_dashboard/setup.py`
+  - JS: `complaint_information.js`, `public/js/evision.js`, `public/js/gis_node.js`, `fiber_team.js`, `evision_settings.js`, `noc_summary.js`, `team_map.js`.
+- **Testing (newsite.local):**
+  - Backup taken, then `bench migrate` ran with no errors.
+  - Data after the patch:
+    - 6 Team Areas with managers, logins, Operations Managers and boundaries; no "Area N" left in Area (177 localities).
+    - Every linked value is a team area: complaints 15,358, Network Links 7,655, GIS Nodes 565, localities 80, teams 6, Fiber Team 1.
+    - Links: 583 had a locality with no team area. The node / position step filled 502; **81 have none** (no node team and no position inside a boundary).
+    - "Pune Fiber Team" held the locality "Pune", which has no Team Area, so its Area is now empty.
+  - Behaviour, all rolled back afterwards:
+    - a locality takes its Team Area's manager;
+    - a Team Area's new manager reaches its localities;
+    - a new link from its node gets Area 4 and TEAM 4;
+    - a complaint's Team Area / manager recomputes (Area 6 / Amar Belapurkar);
+    - 2nd Team Area manager filled on validate;
+    - GIS Node, Maintenance Team and Fiber Team save;
+    - `add_to_team_area` works and refuses a locality as team area;
+    - `create_locality` on node 1I2 → Area 6;
+    - `find_area("Area 3")`, `locality_from_text`, `other_team_area_near` work.
+  - Pages: Team Map 6 teams; KMZ Map draws the Area 1 boundary; mobile Areas scope and Operations Managers (Amol: Areas 1, 2, 6; Shyam: 4, 5).
+  - Area Manager limits: SQL for all 7 Master Data doctypes runs; areamanager@demo.local → Area 1.
+  - Team Area read for Area Manager, NOC Head, Project Head, Maintenance Agent and Management; write only for NOC Manager.
+  - "Team Areas" link is in the Master Data section of the sidebars.
+  - `py_compile`, `node --check` and JSON parse pass for every changed file.
+- **Pending items:**
+  - **Main site:** nothing deployed yet. It needs a deploy and `bench migrate`. Read-only check of main: same 6 team areas, 1,135 links holding a locality, 8 complaints with "Area N" as locality, 1 team holding a locality.
+  - Not checked in a browser (forms, list, sidebar, the mobile app's Areas tab).
+  - 81 links on newsite have no Team Area; they can be set on the link or by giving their node a Team Area.
+  - Old patches that read `Area.is_team_area` (already run on both sites) were left as they are.
+
+## 2026-12-19: Area Code from the Series No instead of "NOC-<NAME>"
+
+- **Summary:**
+  - Areas whose Area Code was made up from the name ("NOC-YEWALEWADI") now have their own Series No as Area Code (ARE-00175 …).
+  - A new Area with no code or a "NOC-…" code also gets its Series No as code. This applies to all three ways an Area is made: the complaint form's new locality, the NOC import, and the GIS Node form's "Create new area?".
+  - A pincode or other code typed in is kept. The 119 pincode codes and A1–A6 are unchanged.
+  - Area Code is no longer required; blank means the Series No.
+- **Reason:** User, 2026-12-19: "have series in area code". Asked, the user chose to replace only the made-up NOC codes and keep pincodes. Series No (ARE-00001 …, master_series.py) already existed on every Area.
+- **Files or modules affected:**
+  - `emp_tracking/emp_tracking/doctype/area/area.py` (`before_insert`, `is_made_up_code`, `MADE_UP_CODE_PREFIX`; `create_locality` sends no code).
+  - `area.json` (Area Code not required, description).
+  - `emp_tracking/noc_complaint_import.py` (`ensure_areas`).
+  - `emp_tracking/public/js/gis_node.js` (`ask_create_area`).
+  - New patch `emp_tracking/patches/area_code_series.py` and `patches.txt`.
+- **Testing (newsite.local):**
+  - `py_compile` and `node --check` pass; the JSON parses.
+  - Patch run on its own: 56 "NOC-" codes → 0 (e.g. Yewalewadi NOC-YEWALEWADI → ARE-00175, its Series No). 119 pincode codes untouched; every ARE- code equals its Series No.
+  - New Areas, rolled back afterwards: blank code → ARE-00184; "NOC-TEST-PLACE" → ARE-00185; pincode 411099 kept (Series No ARE-00186); `create_locality` → ARE-00187 = its Series No.
+- **Pending items:**
+  - Main site (56 NOC codes there too, checked read-only) needs a deploy and `bench migrate` to run the patch.
+  - Not checked in a browser.
+
+## 2026-12-19: Area Manager may read KMZ Polygons (KMZ Map)
+
+- **Summary:** Project Head, Area Manager, Fiber Team and Splicing Team now get select + read on **KMZ Polygon** (the KMZ's shapes: area / DSA / cluster boundaries), as they already had on KMZ Route and KMZ Point. It is applied on every migrate through Custom DocPerm (`ftth_stages.grant_permissions`); the doctype file is not edited.
+- **Reason:** User's report, 2026-12-19: an Area Manager got "Insufficient Permission for KMZ Polygon". The KMZ Map reads KMZ Polygons with the user's permissions, and KMZ Polygon (added 2026-11-27) never joined `LINKED_DOCTYPES`, the list that gives these roles read on what the work order and map use.
+- **Files or modules affected:** `emp_tracking/ftth_stages.py` (`LINKED_DOCTYPES`; header history).
+- **Testing (newsite.local, areamanager@demo.local):**
+  - Before: the KMZ Polygon list and `kmz_map.get_map_data()` were both refused (the reported error reproduced).
+  - Ran `grant_permissions()` (the step migrate runs) and cleared the doctype cache.
+  - After: the list returns 600 shapes and the KMZ Map data call returns 600 polygons. The four roles have read + select, no write.
+  - `py_compile` passes.
+- **Follow-up, same day: "Insufficient Permission for Complaint Information" on the KMZ Map.**
+  - **Cause:** the map's fault layer (open complaints, down sites) reads Complaint Information with the user's rights. Project Head, Fiber Team, Splicing Team and FTTH Manager cannot read complaints, so the whole map failed for them. Area Manager can read complaints, so it was not affected.
+  - **Fix:** `kmz_map.fault_overlay()` and `network_topology.open_faults()` return no faults for a user without complaint read; the rest of the map / topology still shows. Complaint rights are not widened.
+  - **Files:** `emp_tracking/emp_tracking/page/kmz_map/kmz_map.py`, `emp_tracking/emp_tracking/page/network_topology/network_topology.py` (header histories).
+  - **Testing (newsite.local):**
+    - Before: `get_map_data` and `fault_overlay` were refused for seniormanager (Project Head), fiberteam and splicing.
+    - After: all four roles get the map. Users without complaint read get 0 fault markers. Administrator still gets 13. The test Area Manager gets 0 because it has no complaints of its own (2026-12-18 rule).
+    - `py_compile` passes.
+- **Follow-up, same day: the same error on the Team Map** (user's screenshot, a map behind it).
+  - **Cause:** Team Map (OverHead > Network) may be opened by Project Head, but `team_map.get_team_map()` read complaints and failed for anyone who cannot read them.
+  - **Fix:** that complaint read is skipped for those users; teams, areas, nodes and links still show.
+  - **Files:** `emp_tracking/emp_tracking/page/team_map/team_map.py`.
+  - **Testing (newsite.local):**
+    - Before: projecthead, seniormanager (Project Head + FTTH Manager), fiberteam and splicing were refused.
+    - After: all of them get the KMZ Map and the Team Map. Project Head sees 6 teams, 8,183 links, 228 nodes and 0 complaints; Administrator sees the same plus 5 complaints.
+    - `py_compile` passes.
+- **Pending items:** Main site checked read-only: KMZ Polygon has only FTTH Manager, FTTH User, NOC Head and System Manager. Area Managers there are blocked until a deploy + `bench migrate`, or until the four read rows are added there directly. Not checked in a browser.
+
+## 2026-12-19: Fiber sections off the OverHead Project menu
+
+- **Summary:** The OverHead Project sidebar no longer has the **Fiber Store** section (Fiber Dashboard, Cable Inward / Outward) or the **Teams** section (Fiber Teams). It now shows FTTH, Network, Master Data and Settings. Nothing else changed: the Fiber Store dashboard, stock entries, the Fiber Team doctype and the work order's Fiber fields and stages stay, and still open from the search bar or URL.
+- **Reason:** User, 2026-12-19: "remove everything of fiber from the overhead project". Asked to choose, the user picked the sidebar menu only, not the work order's fiber part.
+- **Files or modules affected:** `emp_tracking/emp_tracking/page/workforce_dashboard/setup.py` (`module_menus` OverHead Project; header history).
+- **Testing (newsite.local):**
+  - `py_compile` passes.
+  - Menu rebuilt with `setup.after_migrate()` under the migrate flag (the same step a migrate runs), then cache cleared. No error logged.
+  - The OverHead Project sidebar's sections are now FTTH, Network, Master Data, Settings, with no fiber rows.
+- **Pending items:**
+  - Main site needs a deploy and `bench migrate`. Until then its OverHead Project sidebar still shows Fiber Store, Fiber Dashboard and Fiber Teams (checked read-only).
+  - Not checked in a browser.
+- **Follow-up, same day: "Upload KMZ" off the menu too** (user: "upload KMZ also remove").
+  - Removed from OverHead Project > Network. The KMZ Upload doctype and its uploads stay, and open from the search bar.
+  - Checked on newsite after a menu rebuild (`setup.after_migrate()` under the migrate flag):
+    - The menu is now FTTH (Sites Dashboard, Billing Dashboard, Work Orders, FTTH Imports, FTTH Master Data), Network (Link Register, KMZ Map, Team Map), Master Data, and Settings (OH Settings).
+    - No "Upload KMZ" row in any sidebar; no error logged.
+  - Main site: after deploy + migrate.
+- **Follow-up, same day: old "FTTH Tracker (Custom)" sidebar deleted on both sites** (user: "delete the FTTH Tracker (Custom) sidebar").
+  - It was a leftover from the Frappe 16 sidebar migration (last changed 2026-11-02). Its 18 rows still listed Fiber Store and long-removed items, and its module was the removed ftth_tracker app.
+  - The only thing pointing to it was a pin on the dock `4mmo4h5c7b` (owner Administrator). The pin was removed first on each site, so no dead shortcut is left. The "FTTH Tracker" desk icon (hidden, no sidebar set) did not use it.
+  - newsite.local: deleted with `frappe.delete_doc` under the migrate flag; cache cleared.
+  - Main site: deleted through the admin API (dock pin removed with a Dock update, then the Sidebar deleted). This is a data change on the live site, done on the user's request.
+  - Checked on both sites: the sidebar, its items and the dock pin are gone; the OverHead Project sidebar is still there.
+  - No code change; nothing in the app recreates it, because the Frappe patch that made it runs once.
+
+## 2026-12-19: Sites Dashboard drill-down, Home Passes total, no Billing Dashboard for Project Head
+
+- **Summary:**
+  - **Billing Dashboard removed for Project Head.** It is gone from the sidebar and the page sends him to the Sites Dashboard. The server refuses its data and Excel export. This holds even when the user has another role that opens it; the one Project Head on the main site is also FTTH Manager. System Managers keep it.
+  - **Home Passes** column in the Sites Dashboard table: the HP of each row's sites (cancelled left out), with the total in the bottom row.
+  - **Sites Dashboard drill-down.** Four boxes replace the old big cards: **Total, Pending, Completed and RFS sites**. A click opens the next level in place, with a path back up, and the last level opens the Work Order list:
+    - Pending → **Clear sites** (Yet to Start / Work in progress) or **Issue sites**.
+    - Issue sites → **A End / B End / OLT End / Planning Approval issue**, each with its reasons, plus "Other issue".
+    - Completed → **RFS Pending / RFS Done**.
+    - On Hold moved to the small figures.
+  - **Two charts hidden for now** (user: "disable for now from the dashboard"): "Where pending work is stuck" and "Who has to act". To show one again, remove its key from `SITES_HIDDEN_CHARTS` in `ftth/dashboards.py`. Checked on newsite: the board now sends only the status bar and the monthly chart.
+  - **"Sites by status" and "Received vs RFS done, per month" hidden too** (user: "hide this too"): added to `SITES_HIDDEN_CHARTS`. The Sites Dashboard page now shows only the four drill-down boxes and the table. Checked on newsite: no charts and no small figures sent; drill-down and table (478 rows) still there.
+  - **Table "Pending" now matches the Pending sites box** (user: "change pending to match the box"). Pending = not RFS Done; it was "stage not Closed", which equalled Total on every row because no work order is Closed yet. "Oldest pending (days)" and the row order (most pending first) follow the new count, and a Pending cell opens the same sites. Checked on newsite: table Pending total 1,580 = Pending box 1,580; all 478 rows' Pending cells open the same number of sites; V0N is now 113 total / 63 pending / 50 RFS Done.
+  - **Small figures strip hidden for now** (user: "disable this too"): On Hold, Received this month, RFS this month, Not closed yet, Avg pending age and Cancelled are not sent to the page. Set `SITES_SHOW_FIGURES = True` in `ftth/dashboards.py` to show them again. The Excel export still lists them on its Summary sheet. Checked on newsite: the page gets no small figures, while the export's board still has all six.
+  - **Rules (agreed with the user):**
+    - Total = not cancelled.
+    - Completed = status RFS Done; Pending = the rest.
+    - Issue site = Site Status "Issue Site"; anything else counts as a Clear site.
+    - Yet to Start = Issue Type "Yet to Start"; everything else in Clear sites is Work in progress.
+    - RFS Done and the RFS box = the RFS (Handover) Date is entered; RFS Pending = completed but no RFS Date yet.
+  - **New work order fields** on Site Status & Issues: **Issue At** (A End / B End / OLT End / Planning Approval) and **Issue Reason**. The reason choices follow Issue At:
+    - A End: Permission, Customer Not Available.
+    - B End: Permission, Splitter Point, Terrace Key.
+    - OLT End: Port Availability, Permission.
+    - Planning Approval: Distance, End Issue.
+    - The server refuses any other pair.
+  - **Patch `ftth_issue_at`** maps old Issue Types once, on Issue Sites whose Issue At is empty:
+    - Permission Issue A End → A End / Permission.
+    - Permission Issue B End → B End / Permission.
+    - OLT Pending → OLT End / Port Availability.
+    - Mail Approval Required → Planning Approval, with no reason.
+- **Reason:** User, 2026-12-19: "In project head, remove billing dashboard", "add home passes at the bottom of the dashboard table", and the drill-down request (total / pending / completed / RFS, clear or issue site, the issue tree, RFS pending or done). The user chose two new fields, mapping only the clear old issue types, the box rules above and the in-place drill-down. The proposed "Completed = Issue Type Completed or Work Completed Date" was changed to status RFS Done and split by the RFS Date. compute_status already marks all three as RFS Done, so the first rule would have left RFS Pending always at 0.
+- **Files or modules affected:**
+  - `ftth/dashboards.py`: `billing_denied`, `check_billing_access`, Home Passes column, `build_drill` / `drill_node`; big cards replaced.
+  - `ftth/page/oh_billing_dashboard/oh_billing_dashboard.json` (Project Head role removed) and `.js` (turned away on show).
+  - `public/js/evision.js`: `SIDEBAR_DENIED`, `drop_denied_sidebar_links`.
+  - `public/js/oh_tools.js`: `render_drill` and its styles.
+  - `ftth/logic.py`: `ISSUE_REASONS`, `OLD_ISSUE_MAP`, `issue_reason_allowed`.
+  - `ftth/doctype/ftth_work_order/`: `.json` (`issue_at`, `issue_reason`), `.py` (`validate_issue_reason`, STOPPED_OPEN_FIELDS), `.js` (reason drop-down, STOPPED_OPEN_FIELDS).
+  - `ftth/patches/ftth_issue_at.py` (new) and `patches.txt`.
+  - `hooks.py`: EV_ASSET_VERSION 20261219b.
+- **Testing (newsite.local; the new patch run on its own, not a full migrate; cache cleared):**
+  - `py_compile` passes on the changed Python; `node --check` passes on the changed JS; the JSON files parse.
+  - Billing: `billing_board` and `export_board("billing")` are refused for two Project Head users, one of them also FTTH Manager. The Administrator gets the board.
+  - The sidebar filter was run in node with stubbed roles: Project Head + FTTH Manager has no Billing link; FTTH Manager alone and Project Head + System Manager keep it.
+  - Home Passes total 110,615 = SQL sum of HP over non-cancelled work orders.
+  - Patch mapped 296 A End, 100 B End, 57 OLT End and 189 Planning Approval work orders, and touched no Clear Site.
+  - Drill-down: every box's count equals the Work Order list count for its filters (0 mismatches). Each level adds up to its parent, and Pending + Completed = Total. Figures: Total 2,988; Pending 1,580 (Clear 294 / Issue 1,286); Completed 1,408 (RFS Pending 168 / RFS Done 1,240).
+  - Issue Reason rule: B End / Terrace Key accepted; B End / Customer Not Available and a reason without Issue At refused.
+- **Pending items:**
+  - Not checked in a browser: sidebar, drill-down clicks and look, Issue Reason drop-down on the form.
+  - Main site needs a deploy and `bench migrate`, which runs the `ftth_issue_at` patch there.
+  - The small "Not closed yet" figure (stage not Closed) is a different count from the new "Pending sites" (not RFS Done).
+  - The Excel export of the Sites Dashboard does not include the drill-down boxes yet.
+  - No one records Customer Not Available, Splitter Point, Terrace Key, Distance or End Issue yet, so those boxes show 0 until the team fills Issue At / Issue Reason.
+
+## 2026-12-19: Extract & Fill takes the customer person and contact (FTTH Work Order / OH Project)
+
+- **Summary:** FTTH Work Order has two new fields in the A End section, under End Lat, Long: **Customer Person Name** and **Customer Contact No**. "Extract & Fill" now fills them from the MWO message lines "Site Contact Person:- ..." and "Site Contact No:- ...". The spellings "Customer Name", "Customer Contact Person", "Contact Person", "Customer Contact (No / Number)" and "Contact No" are accepted too.
+- **Reason:** User, 2026-12-19: "In OH project, also extract customer person name and customer contact." The labels were taken from the one pasted MWO message on the main site (FTTH-40579).
+- **Files or modules affected:**
+  - `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.json`: fields `customer_person_name`, `customer_contact_no` (Data).
+  - `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.js`: `MESSAGE_FIELD_MAP` entries; header history updated.
+- **Testing:**
+  - JSON parses; `node --check` passes on the JS.
+  - Node run of `parse_message` + `MESSAGE_FIELD_MAP` on the FTTH-40579 message gives `customer_person_name: "Gupta Sir"` and `customer_contact_no: "9860680769"`.
+  - newsite.local: the doctype was reloaded (`reload_doc`, force) and the cache cleared. Both columns now exist in `tabFTTH Work Order`.
+- **Pending items:** Main site needs a deploy and migrate. Not checked in a browser yet (Extract & Fill click, field placement). Existing work orders are not back-filled from their stored WO Message.
+
+
+## 2026-12-18: Area Manager sees only their own area's Master Data
+
+- **Summary:** An Area Manager login (the same limit as below) now sees only its own team areas in the lists of **Areas, GIS Nodes, Sites, Network Links, RKBG Teams and Vendors**, and can open only those records.
+  - **Its team areas** are the areas whose Area Manager (Login) is the user, plus the Team Area of every complaint assigned to them. So a manager NOC picks by hand still sees that complaint's area.
+  - **How each master is matched:**
+    - Area: the team area itself or a locality of it.
+    - GIS Node: by its Team Area.
+    - Site: through its GIS Node.
+    - Network Link: by its Area (team area or locality) or its RKBG Team.
+    - RKBG Team: by its Area.
+    - Vendor: vendors carry no area on the site data, so a vendor shows when it is named on that area's Network Links or complaints.
+  - **RFO Types** are not limited.
+  - **Drop-downs stay open:** link search, field fetches and `frappe.db.get_value` still show everything, so a manager can assign any team or vendor and fill FTTH forms. The rule runs only for the desk list / report view / count / sidebar / export requests and for opening a record in the form. These are told apart by the request's method (`frappe.form_dict.cmd`), because Frappe 16 runs drop-downs through the same permission query.
+- **Reason:** User, 2026-12-18: "also master data related to assigned complaint". The user chose two options: limit the lists only and keep drop-downs open, and use the whole of his team area rather than only the records named on complaints.
+- **Files or modules affected:**
+  - `emp_tracking/area_manager_access.py`: new `master_areas`, `master_conditions`, `master_permission`, `_master_sql`, `LIST_METHODS`; header history updated.
+  - `emp_tracking/hooks.py`: `permission_query_conditions` and `has_permission` added for the six masters.
+- **Testing (newsite.local only, read-only script, cache cleared; list = `reportview.get_count`, drop-down = `search_widget`, open = `has_permission` in a getdoc request):**
+  - `areamanager@demo.local` (Area 1, plus Area 6 from an assigned complaint):
+    - Area 30/183, GIS Node 130/610, Site 2,170/9,682, Network Link 1,735/8,238, Team 2/7, Vendor 18/63, RFO Type 47/47.
+    - Drop-downs show everything.
+    - Opening a record inside the list is allowed; opening one outside it is refused.
+  - `pune.areamanager@example.com` (Pune):
+    - Area 1, GIS Node 0, Site 0, Network Link 491, Team 1, Vendor 11.
+    - No GIS Node has the team area Pune.
+  - `fieldsupervisor@demo.local` (no area, no complaints): 0 in every list except RFO Types.
+  - `nocmanager@demo.local`: unchanged, sees everything.
+  - Not checked: the desk in a browser, and the main site.
+- **Pending items:**
+  - Not on the main site until deployed.
+  - The Area tree view ("Team view") and other map / network pages that read these masters are not limited.
+  - Vendors with no link or complaint in the area do not show in the list, but can still be picked.
+
+## 2026-12-18: Area Manager sees only their own complaints
+
+- **Summary:** An Area Manager login now sees only its own complaints in Complaint Information. This means a login with the Area Manager role and none of HR, NOC Head, Management or System Manager, the same rule as the team limit of 2026-12-16. Its own complaints are:
+  - complaints whose **Area Manager (Login)** is the user;
+  - complaints whose **2nd Team Area** is one of the user's team areas. These are complaints between two areas, where both managers are alerted.
+  - The rule covers lists, reports, the NOC Dashboard, the NOC Summary and opening a complaint by URL, because they all read through `frappe.get_list` or the permission check. New, unsaved complaints stay allowed, as the Area Manager role may create complaints. Everyone else sees the same as before.
+- **Reason:** User, 2026-12-18: "area manager demo wala should see only his complaints", while testing the NOC flow with `test.areamanager@example.com`.
+- **Files or modules affected:**
+  - `emp_tracking/area_manager_access.py`: new `team_areas_of`, `complaint_conditions` and `complaint_permission`; `team_employees` now uses `team_areas_of`; change history added to the header.
+  - `emp_tracking/hooks.py`: Complaint Information now has two list rules, the NOC executive rule and this one, which Frappe joins with AND, plus a `has_permission` rule.
+- **Testing (newsite.local only, read-only script, cache cleared):**
+  - Both hooks are registered.
+  - `areamanager@demo.local` (Area 1) sees 0 of 28,668 complaints, `fieldsupervisor@demo.local` (no area) sees 0, and `pune.areamanager@example.com` sees 1, its own. None of them sees anyone else's complaint.
+  - Opening another manager's complaint is refused; opening their own is allowed; a new complaint is allowed.
+  - NOC Head logins are unchanged: `nocmanager@demo.local` sees 28,668, and `nochead@demo.local` sees 13 because of the executive rule.
+  - Not checked: the desk UI in a browser, a workflow action by the Area Manager, and the main site.
+- **Pending items:**
+  - Not on the main site until deployed.
+  - On the main site, `test.areamanager@example.com` is the Area Manager of no Area, so it sees only complaints where NOC picked it in Area Manager (Login).
+  - If NOC changes Area Manager (Login) to someone else, the earlier manager stops seeing that complaint.
+
+## 2026-12-17: Field hours: own area always, another area's complaint from acceptance
+
+- **Summary:** `add_location_hours` (NOC dashboard) now decides each phone ping in this order:
+  1. At an open complaint's site: field.
+  2. At home: home.
+  3. At the office: office.
+  4. A complaint of theirs is accepted and not yet restored: **field, wherever they are**. This includes travel to and work in another area. The time counts for that complaint's team.
+  5. Inside their **own team area** (the area of their Maintenance Team, e.g. Area 2 for a TEAM 2 splicer): **field**, with or without a complaint.
+  6. Otherwise: other.
+  - Before this, field time was only time inside an open complaint's area.
+  - It applies to the splicer / assistant splicer app dashboard (`get_staff_dashboard`), the NOC Dashboard Employee sheet and the Field Staff Location Hours report, which share this function.
+- **Reason:** The user said: "if he is in area 2, that should be counted as field hours; if he gets a complaint of area 3, his field hours should be counted from the time he accepted the complaint".
+- **Files or modules affected:**
+  - `emp_tracking/emp_tracking/page/noc_dashboard/noc_dashboard.py` (`add_location_hours`, header);
+  - `emp_tracking/field_staff_api.py` (header note only).
+- **Testing (newsite):**
+  - `py_compile` OK.
+  - Made-up day with temporary pings for TEAM 2 member RKBG-MID-00110, rolled back afterwards:
+    - 09–11 in Area 2, 11–12 in Area 5 after accepting an Area 3 complaint, 12–14 in Area 3, then 14–15 in Area 5 after it was restored.
+    - Result: field 5.0 h, other 1.0 h, TEAM 3 field 3.0 h.
+    - The same pings with no complaint: field 2.0 h (own area), other 4.0 h.
+  - `get_staff_dashboard` runs for that member; there are no real December pings, so all zeros.
+  - The real pings on newsite belong to people who are in no team, so their numbers did not change.
+  - Not checked in the app or desk.
+- **Pending items:**
+  - A complaint left open for days (not restored) counts all time away from home / office as field until it is restored.
+  - A person in no team has no own area, so only the complaint rule applies to them.
+
+## 2026-12-17: FTTH Work Order asks "Send to …" right after Save
+
+- **Summary:** After a Save that makes the work order ready for someone else, a popup ("Saved", with the next step) offers the same action as the "Send to …" button: **Send to Fiber Team**, **Send to Project Head**, **Mark RFS Done**, **Close Work Order** and so on, or **Later**. Later keeps the button on the form. It uses the button's own rule and label (`send_label`), so no popup shows when nothing can be sent yet (e.g. Survey Distance missing, A End Permission not Yes) or when the next step is the same person's (Survey → Fiber Team Assignment). A new work order's first save keeps its "Send by mail?" popup instead, so only one popup shows.
+- **Reason:** User, 2026-12-17 (FTTH-33928 screenshot): after assigning the fiber team the Send button was not noticed / did not appear; "at least give a popup: send to this person". FTTH-33928 itself has no Survey Distance, so it stays at Survey and cannot be sent yet.
+- **Files or modules affected:** `ftth/doctype/ftth_work_order/ftth_work_order.js` (`ask_send_after_save`, `after_save`).
+- **Testing (newsite.local only):**
+  - `node --check` OK; test site cache cleared.
+  - `send_label` / `get_next_stage` run in Node on sample work orders: no Survey Distance → no popup; distance without A End Yes (new work order) → no popup; distance + A End Yes + Fiber Team → "Send to Fiber Team"; old FTTH-33928-style work order with distance + team → "Send to Fiber Team". The server keeps a plain Save at Survey in that case (`logic.needs_send`), so the popup reads the same stage.
+  - Not tested: the popup in a real browser (the demo Area Manager's password had been changed, and opening a test session for that user was not allowed), and the main site.
+- **Pending items:** Try it in the browser as an Area Manager; deploy to the main site once the cloud update works again.
+
+## 2026-12-17: NOC executives: no reports or settings, Master Data read only, open complaints only
+
+- **Summary:**
+  - New role **NOC Manager**, for Rishi and the NOC managers, given **together with NOC Head**. A NOC executive is still a NOC Head user who is not the Complaint edit approver and not a System Manager. From now on, a NOC Manager is not an executive either (`is_noc_executive`).
+  - **Menu:** a NOC executive's NOC Operations sidebar shows only Complaints and Master Data. **NOC Reports**, **Performance & Teams** and **Settings** are gone. Their reports and pages (the 8 NOC reports, Field Staff Location Hours, NOC Summary, Team Map) now have the role NOC Manager instead of NOC Head. Frappe's sidebar lists a report or page only for its roles, and a doctype only when it can be read. A heading left with no links is no longer drawn (`evision.drop_empty_sidebar_sections`).
+  - **Blocked, not only hidden:** opening those reports or pages by URL is refused. NOC Summary's data (`noc_reports.summary_board`) and Team Map's data (`get_team_map`) refuse executives (`noc_access.block_noc_executive`).
+  - **Master Data** (Area, GIS Node, Site, Network Link, Maintenance Team, Maintenance Vendor, RFO Type, Field Staff): NOC Head keeps read / report / export / print only. NOC Manager gets full rights. "Create new Area" from the complaint form still works, because `area.create_locality` inserts with `ignore_permissions`.
+  - **Settings** (EVision Settings, Complaint List Colours): the NOC Head and "All" read rules are removed and NOC Manager gets read / write. The app reads these settings on the server without permission checks, so the complaint form, list colours and maps keep working.
+  - **Complaints:** an executive's complaint lists and reports leave out **Resolved** and **Closed** (`noc_access.complaint_conditions`, `permission_query_conditions`). A single complaint still opens by its link, so the form still reloads after "Confirm Restored".
+  - The Complaint edit approver, when set, gets NOC Manager in the patch.
+- **Reason:** User, 2026-12-17 (NOC sidebar screenshot): "don't show this to NOC executive", "only complaints which are open and not restored". The user chose: hide only Resolved and Closed; hide NOC Reports, Performance & Teams and Settings; hide and block. Then: "for NOC executive FULL MASTER DATA should show, not editable".
+- **Files or modules affected:**
+  - New: `emp_tracking/noc_access.py`, `emp_tracking/patches/noc_manager_role.py` (+ `patches.txt`).
+  - Changed: `hooks.py` (`permission_query_conditions`, Role fixture, `EV_ASSET_VERSION` 20261217a), `fixtures/role.json`, `complaint_edit_request.py` (`is_noc_executive`), `noc_reports.py` (`summary_board`), `page/team_map/team_map.py`, `page/workforce_dashboard/setup.py` (`NOC_TILE_ROLES`), `public/js/evision.js`.
+  - Role lists (NOC Head → NOC Manager): `report/noc_*` (8), `report/field_staff_location_hours`, `page/noc_summary`, `page/team_map` JSON.
+- **Testing (newsite.local only):**
+  - `py_compile`, `node --check` and JSON parse OK. `bench migrate` OK and the patch ran.
+  - As `nochead@demo.local` (executive):
+    - The sidebar after the new heading filter (the server's rows run through the JS function in Node) shows Complaints and Master Data only.
+    - Area read yes, write no. EVision Settings no read.
+    - SLA TAT report and NOC Summary / Team Map pages not permitted. Over HTTP: summary_board 403, SLA TAT report 403, Area edit 403, Area read 200.
+    - Complaint list: 13, with no Resolved or Closed; a Closed complaint still opens directly.
+  - As the new `nocmanager@demo.local` (NOC Head + NOC Manager): every section shows, 28,668 complaints in the list, Area and settings writable.
+  - Not tested: the main site, the browser view of the sidebar, and the workflow buttons after the change.
+- **Pending items:**
+  - Give **NOC Manager** to Rishi and the other NOC managers on the main site, together with NOC Head. Otherwise they become executives there.
+  - With Resolved hidden, the **Resolved → Close** step on a complaint is done by a NOC Manager (or the executive by the complaint's direct link).
+  - The main site needs the 2026-12-16 release and this one deployed (`bench migrate`).
+
+## 2026-12-17: "Request Edit" button inside the complaint lock banner
+
+- **Summary:** On a complaint that is locked for a NOC executive, the orange "Locked for editing" banner now has its own **Request Edit** button, which opens the same request dialog. The toolbar button stays. When the executive's request is already waiting, the banner shows no button, as before.
+- **Reason:** User, 2026-12-17 (screenshot of the banner): "give request button here".
+- **Files or modules affected:** `emp_tracking/emp_tracking/doctype/complaint_information/complaint_information.js` (`setup_edit_lock`).
+- **Testing:** `node --check` OK; `bench clear-cache` on newsite.local. Not yet tested in the browser.
+- **Pending items:** The main site does not have the 2026-12-16 edit-lock release yet (no Complaint Edit Request doctype there, checked 2026-12-17), so this needs that deploy too.
 
 ## 2026-12-16: Operations Overview moved from the web to the mobile app
 

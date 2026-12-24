@@ -89,6 +89,11 @@
 //   2026-12-16  RFO Type and Reason for Delay pick from the RFO Type master (enabled ones only).
 //   2026-12-16  SLA times (MTTR, aging, waiting, delay) read HH:MM:SS (user: "SLA format should be
 //               HH:MM:SS"), through the docfield formatter frappe.format uses (ci_hms_formatters).
+//   2026-12-17  "Request Edit" button inside the orange lock banner too (setup_edit_lock), user's
+//               request; the toolbar button is kept.
+//   2026-12-19  Area 1-6 are the Team Area master now: the 2nd Team Area picker needs no "team area"
+//               filter, the "pick another Area" list no "locality" filter, and a LINKID's Area Manager
+//               login is read from its Team Area.
 // ---------------------------------------------------------------------------------------------
 
 // Date: 2026-12-16
@@ -216,8 +221,9 @@ frappe.ui.form.on("Complaint Information", {
 			return ids && ids.length ? { filters: { name: ["in", ids] } } : {};
 		};
 		// 2026-12-12: 2nd Team Area (complaint between two areas): another of the team areas Area 1-6
+		// (2026-12-19: the field links to Team Area, so only the own team area is left out)
 		frm.set_query("second_team_area", () => ({
-			filters: { is_team_area: 1, name: ["!=", frm.doc.team_area || ""] },
+			filters: { name: ["!=", frm.doc.team_area || ""] },
 		}));
 		// 2026-12-12: rider / second_rider are labelled Assistant Splicer (team role of that name)
 		frm.set_query("rider", team_query("Assistant Splicer"));
@@ -404,7 +410,8 @@ frappe.ui.form.on("Complaint Information", {
 		// stays as before for areas that have one
 		if (l.node_id && await fill_team_area_manager(frm, l.node_id)) return;
 		if (l.area) {
-			const am = await frappe.db.get_value("Area", l.area, "area_manager");
+			// 2026-12-19: a LINKID's Area is its team area (Team Area master)
+			const am = await frappe.db.get_value("Team Area", l.area, "area_manager");
 			const manager = am?.message?.area_manager;
 			if (manager && !frm.doc.area_manager) await frm.set_value("area_manager", manager);
 			if (!manager && !frm.doc.area_manager_staff) {
@@ -825,8 +832,8 @@ function ask_locality(frm, name, suggestions, node) {
 		title: __("Area \"{0}\" not found", [name]),
 		fields: [
 			{ fieldtype: "HTML", fieldname: "info" },
-			{ fieldtype: "Link", fieldname: "other", options: "Area", label: __("Or pick another Area"),
-				get_query: () => ({ filters: { is_team_area: 0 } }) },
+			// 2026-12-19: every Area is a locality now (no "team area" filter)
+			{ fieldtype: "Link", fieldname: "other", options: "Area", label: __("Or pick another Area") },
 		],
 		primary_action_label: __("Create new Area \"{0}\"", [name]),
 		primary_action: async () => {
@@ -1140,13 +1147,19 @@ function setup_edit_lock(frm) {
 			frm.set_df_property(df.fieldname, "read_only", 1);
 		});
 		const who = info.approver_name ? frappe.utils.escape_html(info.approver_name) : __("the approver");
-		frm.dashboard.set_headline_alert(
+		// 2026-12-17: the "Request Edit" button is also inside the lock banner (user: "give request
+		// button here"), next to the message that mentions it; the toolbar button stays as well.
+		const $banner = frm.dashboard.set_headline_alert(
+			`<div class="d-flex align-items-center justify-content-between flex-wrap" style="gap: 8px">` +
 			`<div class="text-muted">🔒 ${__("Locked for editing")}: ${frappe.utils.escape_html(info.locked)}. ` +
 			(info.my_pending
 				? __("Your edit request {0} is waiting for {1}.", [info.my_pending, who])
-				: __("To change it, use Request Edit to ask {0}. Workflow actions still work.", [who])) + "</div>",
+				: __("To change it, use Request Edit to ask {0}. Workflow actions still work.", [who])) + "</div>" +
+			(info.my_pending ? "" : `<button class="btn btn-xs btn-primary ci-request-edit" style="margin-right: 20px">${__("Request Edit")}</button>`) +
+			"</div>",
 			"orange");
 		if (!info.my_pending) {
+			if ($banner) $banner.find(".ci-request-edit").on("click", () => request_edit_dialog(frm));
 			frm.add_custom_button(__("Request Edit"), () => request_edit_dialog(frm));
 		}
 	} else if (info.executive && info.approved_till) {

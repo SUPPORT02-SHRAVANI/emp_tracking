@@ -21,6 +21,7 @@
 //   2026-12-04  Menu item "New work order mail settings" (FTTH Settings > New work order mail: who
 //               gets an email when a work order is created). Keeps FTTH Tracker's own onload.
 //   2026-12-10  Menu item renamed "OH Settings" (the settings' name on screen).
+//   2026-12-19  Stage "AT & HOTO by Accounts" (was "by Project Head"), cyan like the other Accounts stage.
 // ---------------------------------------------------------------------------------------------
 
 (function () {
@@ -39,7 +40,7 @@
 		["Splicer Assignment by Area Manager", "Splicer", "orange"],
 		["Splicing by Splicing Team", "Splicing", "purple"],
 		["Final Details by Project Head", "Final Details", "blue"],
-		["AT & HOTO by Project Head", "AT & HOTO", "blue"],
+		["AT & HOTO by Accounts", "AT & HOTO", "cyan"],  // 2026-12-19: Accounts (was "by Project Head", blue)
 		["Billing by Accounts", "Billing", "cyan"],
 		["Closed", "Closed", "green"],
 		["Cancelled", "Cancelled", "red"],

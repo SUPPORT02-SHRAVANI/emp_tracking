@@ -12,21 +12,12 @@
   "area_name",
   "series_no",
   "area_code",
+  "pincode",
   "area_manager",
   "status",
-  "is_team_area",
   "team_area",
   "field_manager",
-  "field_manager_no",
-  "operations_manager",
-  "operations_manager_name",
-  "sb_boundary",
-  "boundary",
-  "parent_area",
-  "is_group",
-  "lft",
-  "rgt",
-  "old_parent"
+  "field_manager_no"
  ],
  "fields": [
   {
@@ -50,11 +41,22 @@
    "description": "Given automatically (ARE-00001, ARE-00002 ...). Search a link by it too."
   },
   {
+   "description": "Always the Area's Series No (ARE-00001 ...), set automatically.",
    "fieldname": "area_code",
    "fieldtype": "Data",
    "in_list_view": 1,
    "label": "Area Code",
-   "reqd": 1
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "description": "6-digit postal pincode of this locality (was kept in Area Code until 2026-12-19).",
+   "fieldname": "pincode",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Pincode",
+   "length": 6
   },
   {
    "fieldname": "area_manager",
@@ -75,22 +77,13 @@
    "reqd": 1
   },
   {
-   "default": "0",
-   "fieldname": "is_team_area",
-   "fieldtype": "Check",
-   "in_standard_filter": 1,
-   "label": "RKBG Team Area",
-   "description": "One of the six RKBG team areas (Area 1-6). GIS Nodes and Network Links inside its boundary are filed under it."
-  },
-  {
    "fieldname": "team_area",
    "fieldtype": "Link",
-   "options": "Area",
+   "options": "Team Area",
    "label": "Team Area",
-   "depends_on": "eval:!doc.is_team_area",
    "in_list_view": 1,
    "in_standard_filter": 1,
-   "description": "The RKBG team area (Area 1-6) this locality belongs to; complaints in this locality get its Area Manager."
+   "description": "The RKBG team area (Area 1-6, Team Area master) this locality belongs to; complaints in this locality get its Area Manager."
   },
   {
    "fieldname": "field_manager",
@@ -98,93 +91,21 @@
    "options": "Field Staff",
    "label": "Area Manager",
    "in_list_view": 1,
-   "depends_on": "is_team_area"
+   "read_only": 1,
+   "description": "From its Team Area."
   },
   {
    "fieldname": "field_manager_no",
    "fieldtype": "Data",
    "label": "Area Manager No",
    "fetch_from": "field_manager.contact_no",
-   "read_only": 1,
-   "depends_on": "is_team_area"
-  },
-  {
-   "fieldname": "operations_manager",
-   "fieldtype": "Link",
-   "options": "Employee",
-   "label": "Operations Manager",
-   "description": "The manager over this area's Area Manager (e.g. Amol Jagdale / Shyam Morale). They see this area in the mobile app's Areas tab.",
-   "depends_on": "is_team_area",
-   "search_index": 1
-  },
-  {
-   "fieldname": "operations_manager_name",
-   "fieldtype": "Data",
-   "label": "Operations Manager Name",
-   "fetch_from": "operations_manager.employee_name",
-   "read_only": 1,
-   "depends_on": "operations_manager"
-  },
-  {
-   "collapsible": 1,
-   "depends_on": "is_team_area",
-   "fieldname": "sb_boundary",
-   "fieldtype": "Section Break",
-   "label": "Boundary"
-  },
-  {
-   "fieldname": "boundary",
-   "fieldtype": "Long Text",
-   "label": "Boundary",
-   "read_only": 1,
-   "description": "Outer ring as JSON [[latitude, longitude], ...], from the team areas KMZ."
-  },
-  {
-   "fieldname": "parent_area",
-   "fieldtype": "Link",
-   "options": "Area",
-   "label": "Under team area",
-   "read_only": 1,
-   "description": "Set from Team Area (localities) so the tree shows each locality under its team area."
-  },
-  {
-   "fieldname": "is_group",
-   "fieldtype": "Check",
-   "label": "Is Group",
-   "read_only": 1,
-   "default": "0"
-  },
-  {
-   "fieldname": "lft",
-   "fieldtype": "Int",
-   "label": "Left",
-   "hidden": 1,
-   "read_only": 1,
-   "no_copy": 1,
-   "search_index": 1
-  },
-  {
-   "fieldname": "rgt",
-   "fieldtype": "Int",
-   "label": "Right",
-   "hidden": 1,
-   "read_only": 1,
-   "no_copy": 1,
-   "search_index": 1
-  },
-  {
-   "fieldname": "old_parent",
-   "fieldtype": "Link",
-   "options": "Area",
-   "label": "Old Parent",
-   "hidden": 1,
    "read_only": 1
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-16 18:00:00.000000",
+ "modified": "2026-12-19 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Emp Tracking",
  "name": "Area",
@@ -245,7 +166,5 @@
  "sort_order": "DESC",
  "states": [],
  "title_field": "area_name",
- "is_tree": 1,
- "nsm_parent_field": "parent_area",
- "search_fields": "series_no"
+ "search_fields": "series_no,team_area,pincode"
 }

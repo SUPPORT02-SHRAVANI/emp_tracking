@@ -74,6 +74,12 @@
 //               free / busy / single, and the map shows one pin per crew (two-person symbol) instead of
 //               one per person; "Crews on map" hides them. People not punched in and not on a job
 //               are left off the map (still in the team roster).
+//   2026-12-19  "Closed late" complaint pins pink #be185d instead of grey #94a3b8 (user: "dont use grey
+//               color", "change the noc map grey too"); NOC_CLOSED_LATE.
+//   2026-12-22  "Employee sheet" tab removed (user's request); tabs are now Performance and Map.
+
+// 2026-12-19: "Closed late" complaint pins (was grey #94a3b8); same default as EVision Settings MAP_INDEX
+var NOC_CLOSED_LATE = '#be185d';
 
 // 2026-11-30: the hover helpers live in public/js/evision.js; if that file is not loaded (or is an
 // older copy) the map still shows its hover boxes as they were before (main site: "nothing on hover")
@@ -349,7 +355,9 @@ var NOC_TABS = [
 	['perf', __('Performance')],
 	// 2026-11-26: complaints on a map, details on click (user's request)
 	['map', __('Map')],
-	['sheet', __('Employee sheet')],
+	// 2026-12-22: "Employee sheet" tab removed (user: "remove employee sheet in noc dashboard"). Like Live
+	// complaints, its pane stays in the layout, hidden and never loaded (refreshTab only loads the open tab);
+	// a remembered 'sheet' tab opens the Map instead. get_employee_sheet (noc_dashboard.py) is kept.
 ];
 var NOC_TAB_KEY = 'noc_dashboard_tab';
 
@@ -826,7 +834,7 @@ class NocDashboard {
 			['open', swatch(c('open', this.themeColour('--ev-warn', '#d97706'))), __('Open complaint')],
 			['overdue', swatch(c('overdue', this.themeColour('--ev-bad', '#dc2626'))), __('Open over {0} hours', [limitHours])],
 			['closed_sla', swatch(c('closed_sla', this.themeColour('--ev-ok', '#15803d'))), __('Closed within SLA')],
-			['closed_late', swatch(c('closed_late', '#94a3b8')), __('Closed late')],
+			['closed_late', swatch(c('closed_late', NOC_CLOSED_LATE)), __('Closed late')],
 			['ring', '<i class="ring"></i>', __('Pulsing ring: still open')],
 			['badge', '<i class="badge">30d</i>', __('Badge: how long it has been open')],
 			['own_route', line(c('own_route', this.themeColour('--ev-accent', '#2563eb')), 5), __('Fibre route to the complaint\'s building')],
@@ -969,13 +977,14 @@ class NocDashboard {
 		});
 	}
 
-	// open past the 4 h limit = red, open = amber, closed in SLA = green, closed late = grey
+	// open past the 4 h limit = red, open = amber, closed in SLA = green, closed late = pink
+	// (2026-12-19: was grey)
 	markerColour(p) {
 		// 2026-11-28: a colour changed in EVision Settings > Maps wins (idx)
 		if (p.open) {
 			return p.overdue ? this.idx('overdue', this.themeColour('--ev-bad', '#dc2626')) : this.idx('open', this.themeColour('--ev-warn', '#d97706'));
 		}
-		return p.sla === 'In' ? this.idx('closed_sla', this.themeColour('--ev-ok', '#15803d')) : this.idx('closed_late', '#94a3b8');
+		return p.sla === 'In' ? this.idx('closed_sla', this.themeColour('--ev-ok', '#15803d')) : this.idx('closed_late', NOC_CLOSED_LATE);
 	}
 
 	renderMap(d) {

@@ -36,6 +36,25 @@ Change log
 	            cards plus small "mini" figures; per-status tiles dropped (they sit in the status
 	            bar); new "Work in progress" (not RFS yet) figure; charts typed "stack" / "hbar" so the
 	            page draws them as labelled HTML bars instead of charts with cut-off labels.
+	2026-12-19  Billing Dashboard not for Project Head (BILLING_DENIED_ROLES, billing_denied(),
+	            check_billing_access() in billing_board / export_board), even with another role.
+	2026-12-19  Sites table: "Home Passes" column (sum of HP per row), totalled in the bottom row.
+	2026-12-19  Sites Dashboard drill-down (build_drill, sent as "drill"): Total / Pending / Completed /
+	            RFS boxes; Pending > Clear (Yet to Start / WIP) or Issue (Issue At > Issue Reason);
+	            Completed > RFS Pending / RFS Done. They replace the four big cards; On Hold is a
+	            small figure now.
+	2026-12-19  "Where pending work is stuck" and "Who has to act" charts hidden for now
+	            (SITES_HIDDEN_CHARTS); later the same day "Sites by status" and "Received vs RFS done"
+	            too, so the page shows only the drill-down boxes and the table.
+	2026-12-19  Sites table: Pending (and Oldest pending) = not RFS Done, as the Pending sites box; was
+	            stage not Closed, equal to Total while no work order is Closed.
+	2026-12-19  Small figures strip hidden on the Sites Dashboard page for now (SITES_SHOW_FIGURES);
+	            the Excel Summary sheet still lists them.
+	2026-12-19  "IBD Team / Vendor" headings / filter labels shown as "Vendor" (user's request).
+	2026-12-19  Billing Dashboard for Accounts only (user: "make billing dashboard accounts only too"):
+	            billing_denied() now allows only BILLING_ROLES (System Manager, Accounts User / Manager).
+	2026-12-22  get_sites(f, list_fn): optional list function, for the Admin Dashboard
+	            (page/admin_dashboard); default unchanged (frappe.get_list).
 """
 
 import json
@@ -48,6 +67,7 @@ from frappe.utils.xlsxutils import make_xlsx
 
 from emp_tracking.ftth.logic import (
 	BUCKETS,
+	ISSUE_REASONS,
 	PAYMENT_DONE,
 	STAGE_CANCELLED,
 	STAGE_CLOSED,
@@ -64,6 +84,8 @@ FIELDS = [
 	"ibd_team", "area_manager_user", "wo_received_date", "rfs_date", "work_completed_date",
 	"issue_type", "kmz_done", "fiber_team", "survey_distance", "creation", "a_end_permission",
 	"b_end_permission",
+	"hp",  # 2026-12-19: Home Passes column of the Sites table
+	"site_status", "issue_at", "issue_reason",  # 2026-12-19: drill-down (build_drill)
 	# billing tab
 	"at_status", "at_paper_status", "hoto_date", "hoto_signature_status", "billing_year",
 	"billing_status", "po_date", "invoice_no", "invoice_date", "invoice_sent", "base_amount",
@@ -77,11 +99,18 @@ LINK_FILTERS = ("gis", "ibd_team", "area_manager_user", "billing_year", "segment
 GROUPS = {
 	"gis": _("GIS"),
 	"area": _("Area"),
-	"ibd_team": _("IBD Team / Vendor"),
+	"ibd_team": _("Vendor"),  # 2026-12-19: was "IBD Team / Vendor"
 	"area_manager_user": _("Area Manager"),
 	"billing_year": _("Billing Year"),
 }
 NONE_LABEL = _("(not set)")
+# 2026-12-19: Sites Dashboard charts not shown for now (user: "disable for now from the dashboard" about
+# "Where pending work is stuck" and "Who has to act"). Remove a key here to show that chart again.
+# 2026-12-19: + "status" (Sites by status) and "months" (Received vs RFS done), user: "hide this too"
+SITES_HIDDEN_CHARTS = {"buckets", "stages", "status", "months"}
+# 2026-12-19: the strip of small figures (On Hold, Received / RFS this month, Not closed yet, Avg pending
+# age, Cancelled) hidden on the Sites Dashboard for now (user: "disable this too"). True shows it again.
+SITES_SHOW_FIGURES = False
 CLOSED_STAGES = (STAGE_CLOSED, STAGE_CANCELLED)
 
 
@@ -115,11 +144,13 @@ def list_filters(f):
 	return conds
 
 
-def get_sites(f):
+def get_sites(f, list_fn=frappe.get_list):
 	"""Work orders matching the filters, each with its pending bucket and live aging (days since the
-	WO Received Date). get_list applies the viewer's permissions."""
-	sites = frappe.get_list(DOCTYPE, filters=list_filters(f), fields=FIELDS, limit_page_length=0,
-							order_by="wo_received_date desc")
+	WO Received Date). get_list applies the viewer's permissions.
+	2026-12-22: list_fn - the Admin Dashboard passes frappe.get_all (its own role check stands in for
+	the record permissions, so Management sees the totals); the dashboards here keep get_list."""
+	sites = list_fn(DOCTYPE, filters=list_filters(f), fields=FIELDS, limit_page_length=0,
+					order_by="wo_received_date desc")
 	now = getdate(today())
 	for s in sites:
 		s.cancelled = s.stage == STAGE_CANCELLED or s.status == "Cancelled"
@@ -188,7 +219,12 @@ def sites_board(filters=None):
 	"""Tiles, charts and table of the Sites Dashboard."""
 	f = parse_filters(filters)
 	sites = get_sites(f)
-	return build_sites_board(f, sites)
+	board = build_sites_board(f, sites)
+	# 2026-12-19: the small figures are not sent to the page for now (SITES_SHOW_FIGURES); the Excel
+	# export (export_board) builds the board itself, so its Summary sheet keeps them.
+	if not SITES_SHOW_FIGURES:
+		board["tiles"] = [t for t in board["tiles"] if t.get("tier") == "hero"]
+	return board
 
 
 def build_sites_board(f, sites):
@@ -202,22 +238,12 @@ def build_sites_board(f, sites):
 		return {**base, **extra}
 
 	by_status = {st: sum(1 for s in sites if s.status == st) for st in STATUSES}
-	# Work still to do before RFS: every live site whose status is not RFS Done
-	in_progress = [s for s in live if s.status != "RFS Done"]
-	rfs_done = by_status.get("RFS Done", 0)
 	on_hold = by_status.get("On Hold", 0)
 	tiles = [
-		# The four big cards
-		tile("total", _("Total sites"), len(live), "blue", _("Cancelled left out"),
-			 with_base({"stage": ["!=", STAGE_CANCELLED], "status": ["!=", "Cancelled"]}), tier="hero"),
-		tile("in_progress", _("Work in progress"), len(in_progress), "orange",
-			 _("{0}% of sites, not RFS yet").format(share(len(in_progress), len(live))),
-			 with_base({"stage": ["!=", STAGE_CANCELLED], "status": ["not in", ["RFS Done", "Cancelled"]]}),
-			 tier="hero", pct=share(len(in_progress), len(live))),
-		tile("rfs_done", _("RFS Done"), rfs_done, "green", _("{0}% of sites").format(share(rfs_done, len(live))),
-			 with_base({"status": "RFS Done"}), tier="hero", pct=share(rfs_done, len(live))),
+		# 2026-12-19: the four big cards (Total / Work in progress / RFS Done / On Hold) became the
+		# drill-down boxes (build_drill: Total, Pending, Completed, RFS); On Hold is a small figure now.
 		tile("on_hold", _("On Hold"), on_hold, "red", _("{0}% of sites").format(share(on_hold, len(live))),
-			 with_base({"status": "On Hold"}), tier="hero", pct=share(on_hold, len(live))),
+			 with_base({"status": "On Hold"})),
 		# Small figures (the count per status is in the status bar)
 		tile("received_month", _("Received this month"),
 			 sum(1 for s in live if s.wo_received_date and getdate(s.wo_received_date) >= month_start), "blue", None,
@@ -253,6 +279,7 @@ def build_sites_board(f, sites):
 	for s in pending:
 		stage_counts[s.stage or NONE_LABEL] = stage_counts.get(s.stage or NONE_LABEL, 0) + 1
 
+
 	charts = [
 		{"key": "status", "title": _("Sites by status"), "type": "stack",
 		 "labels": [_(st) for st in STATUSES], "datasets": [{"name": _("Sites"), "values": [by_status[st] for st in STATUSES]}],
@@ -270,6 +297,8 @@ def build_sites_board(f, sites):
 		 "labels": list(stage_counts), "datasets": [{"name": _("Sites"), "values": list(stage_counts.values())}],
 		 "filters": [with_base({"stage": st if st != NONE_LABEL else ["is", "not set"]}) for st in stage_counts]},
 	]
+	# 2026-12-19: some charts switched off for now (SITES_HIDDEN_CHARTS)
+	charts = [c for c in charts if c["key"] not in SITES_HIDDEN_CHARTS]
 
 	group = f.group_by if f.group_by in GROUPS else "gis"
 	columns = [
@@ -281,27 +310,35 @@ def build_sites_board(f, sites):
 		{"key": "closed", "label": _("Closed")},
 		{"key": "cancelled", "label": _("Cancelled")},
 		{"key": "oldest", "label": _("Oldest pending (days)"), "nolink": 1},
+		# 2026-12-19: home passes of the row's sites (cancelled left out); the table's bottom row
+		# (totals_row) adds them up (user: "add home passes at the bottom of the dashboard table")
+		{"key": "hp", "label": _("Home Passes"), "nolink": 1},
 	]
 	rows = {}
 	for s in sites:
 		key = group_key(s, group)
 		r = rows.setdefault(key, {"group": group_label(key, group), "_value": key, "total": 0, "new": 0, "pending": 0,
-								  "closed": 0, "cancelled": 0, "oldest": None,
+								  "closed": 0, "cancelled": 0, "oldest": None, "hp": 0,
 								  **{"s_" + frappe.scrub(st): 0 for st in STATUSES}})
 		if s.cancelled:
 			r["cancelled"] += 1
 			continue
 		r["total"] += 1
+		r["hp"] += s.hp or 0
 		r["new"] += s.status == "New"
 		r["s_" + frappe.scrub(s.status or "")] = r.get("s_" + frappe.scrub(s.status or ""), 0) + 1
 		r["closed"] += s.stage == STAGE_CLOSED
-		if s.pending:
+		# 2026-12-19: Pending = not RFS Done, the same rule as the Pending sites box (build_drill); was
+		# "stage not Closed", which counted every site while none is Closed (user: "change pending to
+		# match the box"). Oldest pending follows the same sites.
+		if s.status != "RFS Done":
 			r["pending"] += 1
 			if s.aging is not None:
 				r["oldest"] = max(r["oldest"] or 0, s.aging)
 	cell_filters = {
 		"total": {"stage": ["!=", STAGE_CANCELLED]}, "new": {"status": "New"},
-		"pending": {"stage": ["not in", list(CLOSED_STAGES)]}, "closed": {"stage": STAGE_CLOSED},
+		"pending": {"stage": ["!=", STAGE_CANCELLED], "status": ["not in", ["RFS Done", "Cancelled"]]},
+		"closed": {"stage": STAGE_CLOSED},
 		"cancelled": {"stage": STAGE_CANCELLED},
 		**{"s_" + frappe.scrub(st): {"status": st} for st in STATUSES},
 	}
@@ -310,7 +347,91 @@ def build_sites_board(f, sites):
 		r["_filters"] = {k: with_base({**group_filter(r["_value"], group), **v}) for k, v in cell_filters.items()}
 	return {"tiles": tiles, "charts": charts, "table": {"title": _("Sites per {0}").format(GROUPS[group]),
 			"columns": columns, "rows": table_rows, "total": totals_row(columns, table_rows)},
-			"count": len(sites)}
+			"count": len(sites), "drill": build_drill(live, base)}
+
+
+# ---------------------------------------------------------------------------------------------
+# Sites dashboard: drill-down boxes (2026-12-19)
+# ---------------------------------------------------------------------------------------------
+# User, 2026-12-19: "add total site, pending site, completed site and RFS site. Pending -> clear site
+# or issue site; clear -> yet to start / work in progress; issue -> A end, B end, OLT end, planning
+# approval issue, each with its reasons; completed -> RFS pending or RFS done." Rules the user agreed:
+#   Total      every site that is not cancelled
+#   Completed  status "RFS Done" (logic.compute_status: RFS / HO Date, Work Completed Date or Issue
+#              Type "Completed"), split by the RFS (Handover) Date: RFS Done = entered, RFS Pending = not
+#   Pending    the rest (Total - Completed), split by Site Status:
+#                Issue sites = "Issue Site", by Issue At (no Issue At = "Other issue"), then Issue Reason
+#                Clear sites = anything else (blank too): Yet to Start = Issue Type "Yet to Start",
+#                              Work in progress = the rest
+#   RFS        the RFS Date is entered (= Completed > RFS Done)
+# Each box carries the FTTH Work Order list filters that give exactly its sites (Frappe treats an empty
+# value as "" for != / not in, so the list counts match these).
+
+DRILL_COLORS = {"total": "blue", "pending": "orange", "completed": "green", "rfs": "green",
+				"clear": "blue", "issue": "red", "yts": "none", "wip": "orange",
+				"rfs_pending": "orange", "rfs_done": "green"}
+
+
+def drill_node(key, label, sites, filters, whole, children=None, color=None):
+	"""One box: count, share of its parent (`whole`) and the list filters; `children` = next level."""
+	return {"key": key, "label": label, "value": len(sites), "filters": filters,
+			"pct": share(len(sites), whole) if whole is not None else None,
+			"sub": _("{0}% of {1}").format(share(len(sites), whole), whole) if whole else None,
+			"color": color or DRILL_COLORS.get(key, "none"), "children": children or None}
+
+
+# Date: 2026-12-19
+def build_drill(live, base):
+	"""The drill-down tree of the Sites Dashboard for the live (not cancelled) sites."""
+	not_cancelled = {**base, "stage": ["!=", STAGE_CANCELLED], "status": ["!=", "Cancelled"]}
+	completed = [s for s in live if s.status == "RFS Done"]
+	pending = [s for s in live if s.status != "RFS Done"]
+	rfs_done = [s for s in completed if s.rfs_date]
+	rfs_pending = [s for s in completed if not s.rfs_date]
+	f_completed = {**base, "status": "RFS Done"}
+	f_pending = {**not_cancelled, "status": ["not in", ["RFS Done", "Cancelled"]]}
+	f_rfs_done = {**f_completed, "rfs_date": ["is", "set"]}
+
+	# Pending > Clear sites
+	clear = [s for s in pending if s.site_status != "Issue Site"]
+	f_clear = {**f_pending, "site_status": ["!=", "Issue Site"]}
+	yts = [s for s in clear if s.issue_type == "Yet to Start"]
+	wip = [s for s in clear if s.issue_type != "Yet to Start"]
+	clear_node = drill_node("clear", _("Clear sites"), clear, f_clear, len(pending), [
+		drill_node("yts", _("Yet to Start"), yts, {**f_clear, "issue_type": "Yet to Start"}, len(clear)),
+		drill_node("wip", _("Work in progress"), wip, {**f_clear, "issue_type": ["!=", "Yet to Start"]}, len(clear)),
+	])
+
+	# Pending > Issue sites > Issue At > Issue Reason
+	issue = [s for s in pending if s.site_status == "Issue Site"]
+	f_issue = {**f_pending, "site_status": "Issue Site"}
+	at_nodes = []
+	for at, reasons in ISSUE_REASONS.items():
+		at_sites = [s for s in issue if s.issue_at == at]
+		f_at = {**f_issue, "issue_at": at}
+		reason_nodes = [drill_node("r_" + frappe.scrub(r), _(r), [s for s in at_sites if s.issue_reason == r],
+								   {**f_at, "issue_reason": r}, len(at_sites), color="red") for r in reasons]
+		no_reason = [s for s in at_sites if not s.issue_reason]
+		if no_reason:
+			reason_nodes.append(drill_node("r_none", _("Reason not given"), no_reason,
+										   {**f_at, "issue_reason": ["is", "not set"]}, len(at_sites)))
+		at_nodes.append(drill_node("at_" + frappe.scrub(at), _("{0} issue").format(_(at)), at_sites, f_at,
+								   len(issue), reason_nodes, color="red"))
+	other = [s for s in issue if not s.issue_at]
+	at_nodes.append(drill_node("at_other", _("Other issue"), other, {**f_issue, "issue_at": ["is", "not set"]},
+							   len(issue)))
+	issue_node = drill_node("issue", _("Issue sites"), issue, f_issue, len(pending), at_nodes)
+
+	return [
+		drill_node("total", _("Total sites"), live, not_cancelled, None),
+		drill_node("pending", _("Pending sites"), pending, f_pending, len(live), [clear_node, issue_node]),
+		drill_node("completed", _("Completed sites"), completed, f_completed, len(live), [
+			drill_node("rfs_pending", _("RFS Pending"), rfs_pending, {**f_completed, "rfs_date": ["is", "not set"]},
+					   len(completed)),
+			drill_node("rfs_done", _("RFS Done"), rfs_done, f_rfs_done, len(completed)),
+		]),
+		drill_node("rfs", _("RFS sites"), rfs_done, f_rfs_done, len(live)),
+	]
 
 
 # ---------------------------------------------------------------------------------------------
@@ -336,9 +457,33 @@ def is_overdue(s, now):
 	return bool(s.invoice_no and not is_paid(s) and s.payment_due_date and getdate(s.payment_due_date) < now)
 
 
+# 2026-12-19: roles that never get the Billing Dashboard, whatever other role would open it (user: "In
+# project head, remove billing dashboard"; the one Project Head on the main site is FTTH Manager too).
+# The page's own roles can only grant, so the block is here, in the sidebar (evision.SIDEBAR_DENIED)
+# and on the page (oh_billing_dashboard.js).
+BILLING_DENIED_ROLES = ("Project Head",)
+# 2026-12-19: the Billing Dashboard is for Accounts only (user: "make billing dashboard accounts only
+# too", after the work order's Billing tab): only these roles get it; same roles as the page's own
+# (oh_billing_dashboard.json) and ftth_stages.BILLING_ROLES.
+BILLING_ROLES = ("System Manager", "Accounts User", "Accounts Manager")
+
+
+# Date: 2026-12-19
+def billing_denied(user=None):
+	"""True unless the user has one of BILLING_ROLES (was: has a BILLING_DENIED_ROLES role)."""
+	return not set(frappe.get_roles(user)).intersection(BILLING_ROLES)
+
+
+def check_billing_access():
+	"""Refuse the Billing Dashboard's data (board and Excel) to a denied user."""
+	if billing_denied():
+		frappe.throw(_("The Billing Dashboard is for Accounts only."), frappe.PermissionError)
+
+
 @frappe.whitelist()
 def billing_board(filters=None):
 	"""Tiles, charts and table of the Billing Dashboard."""
+	check_billing_access()
 	f = parse_filters(filters)
 	if not f.date_field:
 		f.date_field = "rfs_date"
@@ -500,12 +645,12 @@ SITE_SHEET = {
 	"sites": [
 		("name", "Work Order"), ("wo_id", "WO ID"), ("unique_id", "Airtel Unique ID"), ("end_location", "End Location"),
 		("status", "Status"), ("stage", "Stage"), ("bucket", "Pending At"), ("aging", "Aging (days)"),
-		("gis", "GIS"), ("area", "Area"), ("ibd_team", "IBD Team / Vendor"), ("area_manager_user", "Area Manager"),
+		("gis", "GIS"), ("area", "Area"), ("ibd_team", "Vendor"), ("area_manager_user", "Area Manager"),
 		("wo_received_date", "WO Received Date"), ("rfs_date", "RFS Date"), ("issue_type", "Issue Type"),
 	],
 	"billing": [
 		("name", "Work Order"), ("wo_id", "WO ID"), ("unique_id", "Airtel Unique ID"), ("end_location", "End Location"),
-		("stage", "Stage"), ("gis", "GIS"), ("ibd_team", "IBD Team / Vendor"), ("rfs_date", "RFS Date"),
+		("stage", "Stage"), ("gis", "GIS"), ("ibd_team", "Vendor"), ("rfs_date", "RFS Date"),
 		("at_status", "AT Status"), ("at_paper_status", "AT Paper Status"), ("hoto_date", "HOTO Date"),
 		("hoto_signature_status", "HOTO Signature"), ("billing_year", "Billing Year"), ("billing_status", "Billing Status"),
 		("po_date", "PO Date"), ("invoice_no", "Invoice No"), ("invoice_date", "Invoice Date"),
@@ -521,6 +666,8 @@ def export_board(board, filters=None):
 	Same data and permissions as the page itself."""
 	if board not in SITE_SHEET:
 		frappe.throw(_("Unknown dashboard"))
+	if board == "billing":
+		check_billing_access()  # 2026-12-19: not for Project Head
 	f = parse_filters(filters)
 	if board == "billing" and not f.date_field:
 		f.date_field = "rfs_date"

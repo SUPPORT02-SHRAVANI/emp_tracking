@@ -12,6 +12,13 @@
 #   The Performance tab is served by emp_tracking/noc_reports.py (get_performance).
 #
 # Change log (creation date not recorded in this file; earlier history is in git)
+#   2026-12-23  add_location_hours: only an Approved Employee Home Location counts as home (Pending,
+#               Rejected and blank ones are ignored). User: "only count approved home".
+#   2026-12-19  add_complaint_counts: an area supervisor's team areas come from the new Team Area master
+#               (Area 1-6 moved out of Area) as well as their localities.
+#   2026-12-17  Field hours rule widened (add_location_hours): time in the person's own team area is
+#               field at any time; from accepting a complaint until it is restored all time is field
+#               wherever they are (another area's complaint counts from acceptance). Home / office first.
 #   2026-12-16  get_team_availability's body moved to team_availability(day, list_fn) so the Operations
 #               Overview page can reuse it (same result for the NOC map).
 #   2026-12-16  get_team_availability also gives each team's crews (make_crews): 1 Splicer + 1 Assistant
@@ -273,7 +280,19 @@ def add_location_hours(days, employee, start, end, by_team=None):
 	the complaint's area in its window -> field; else other. Home and office come before the area
 	so that a night at home inside the area during a long open complaint is not field.
 	by_team: optional dict, gets field seconds per complaint team ({team: seconds}) for the
-	"worked for another team" figure (get_staff_dashboard)."""
+	"worked for another team" figure (get_staff_dashboard).
+
+	CHANGE NOTE
+	Date: 2026-12-17
+	Change: (1) Time inside the person's own team area (the area of their Maintenance Team, e.g. an
+	        Area 2 splicer in Area 2) is field at any time, complaint or not. (2) From accepting a
+	        complaint until it is restored, all time counts as field wherever the person is (travel
+	        to and work in another area, e.g. an Area 2 splicer on an Area 3 complaint), not only
+	        time inside the complaint's area. Home and office are still checked first.
+	Reason: user: "if he is in area 2 that should be counted as field hours; if he gets a complaint of
+	        area 3, his field hours should be counted from the time he accepted the complaint".
+	Order of the checks now: at an open complaint's site -> field; at home -> home; at the office ->
+	office; a complaint open (accepted, not restored) -> field; in own team area -> field; else other."""
 	pings = frappe.get_all(
 		"Location Ping",
 		filters={"employee": employee, "timestamp": ["between", [start, end]]},
@@ -284,9 +303,11 @@ def add_location_hours(days, employee, start, end, by_team=None):
 	if not pings:
 		return
 
+	# 2026-12-23: only a home location the approver has Approved counts; a Pending or Rejected one
+	# (or one with no status) must not turn time into "home" hours.
 	home = frappe.get_all(
 		"Employee Home Location",
-		filters={"employee": employee},
+		filters={"employee": employee, "approval_status": "Approved"},
 		fields=["latitude", "longitude", "geofence_radius_meters as radius"],
 	)
 	offices = frappe.get_all("Shift Location", fields=["latitude", "longitude", "checkin_radius as radius"])
@@ -295,6 +316,13 @@ def add_location_hours(days, employee, start, end, by_team=None):
 	# 2026-12-16: per complaint, and only inside its accepted -> restored window (field_windows).
 	windows = field_windows(employee, start, end)
 	from emp_tracking.emp_tracking.doctype.area.area import team_area_at
+
+	# 2026-12-17: the person's own team area(s): the areas of the Maintenance Teams they are an active
+	# member of (Maintenance Team.area uses the same names as the area boundaries, e.g. "Area 2").
+	own_teams = frappe.get_all("Maintenance Team Member",
+		filters={"parenttype": "Maintenance Team", "employee": employee, "active": 1}, pluck="parent")
+	own_areas = set(frappe.get_all("Maintenance Team", filters={"name": ["in", own_teams]}, pluck="area")) if own_teams else set()
+	own_areas.discard(None)
 
 	def location_type(ping):
 		"""(type, window) of one ping; window is the complaint it counts for when type is field."""
@@ -307,11 +335,13 @@ def add_location_hours(days, employee, start, end, by_team=None):
 			return "home", None
 		if near(ping, offices):
 			return "office", None
+		area = team_area_at(ping.latitude, ping.longitude) if (open_now or own_areas) else None
 		if open_now:
-			area = team_area_at(ping.latitude, ping.longitude)
-			for w in open_now:
-				if area and area in w["areas"]:
-					return "field", w
+			# 2026-12-17: a complaint is open since he accepted it: field wherever he is. It counts for
+			# the complaint whose area he is in, else the first open one (by_team).
+			return "field", next((w for w in open_now if area and area in w["areas"]), open_now[0])
+		if area and area in own_areas:
+			return "field", None  # 2026-12-17: in his own team area
 		return "other", None
 
 	for ping, following in zip(pings, pings[1:]):
@@ -413,7 +443,9 @@ def distance_m(lat1, lon1, lat2, lon2):
 def add_complaint_counts(days, employee, start, end):
 	# An area supervisor is counted on every complaint in their areas, a rider/splicer on their own.
 	user = frappe.db.get_value("Employee", employee, "user_id")
-	areas = frappe.get_all("Area", filters={"area_manager": user}, pluck="name") if user else []
+	# 2026-12-19: their localities (Area) and their team areas (Team Area master)
+	areas = (frappe.get_all("Area", filters={"area_manager": user}, pluck="name")
+		+ frappe.get_all("Team Area", filters={"area_manager": user}, pluck="name")) if user else []
 	or_filters = {"rider": employee, "splicer": employee}
 	if areas:
 		or_filters["area"] = ["in", areas]

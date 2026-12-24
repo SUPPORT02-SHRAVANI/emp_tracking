@@ -21,6 +21,7 @@
 #   2026-10-31  New Project source removed: New Project was merged into FTTH Work Order and the
 #               doctype deleted (patches/remove_new_project.py).
 #   2026-12-04  FTTH jobs also credit splicing teams 3 and 4 (FTTH_STAFF_FIELDS).
+#   2026-12-19  Vendor rank reads the renamed "OH Vendor" master (was IBD Team); label "Vendor".
 # ---------------------------------------------------------------------------------------------
 
 import frappe
@@ -38,7 +39,7 @@ STAFF_PERFORMANCE = "Staff Monthly Performance"
 RANK_LABELS = {
 	"Employee": _("Employee / Field Staff"),
 	"Fiber Pulling Team": _("Fiber Team"),
-	"Vendor": _("Vendor / IBD Team"),
+	"Vendor": _("Vendor"),
 	"Area": _("Area"),
 	"Area Manager": _("Area Manager"),
 	"GIS": _("GIS"),
@@ -50,7 +51,7 @@ SOURCES = {
 	FTTH_WORK_ORDER: {
 		"Employee": ("members", "Field Staff"),
 		"Fiber Pulling Team": ("fiber_team", "Fiber Team"),
-		"Vendor": ("ibd_team", "IBD Team"),
+		"Vendor": ("ibd_team", "OH Vendor"),
 		"Area": ("area", None),
 		"Area Manager": ("area_manager", None),
 		"GIS": ("gis", "GIS Node"),

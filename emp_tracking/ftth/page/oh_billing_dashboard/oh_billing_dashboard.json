@@ -5,7 +5,7 @@
  "doctype": "Page",
  "icon": "octicon octicon-credit-card",
  "idx": 0,
- "modified": "2026-12-10 15:00:00.000000",
+ "modified": "2026-12-19 23:50:00.000000",
  "modified_by": "Administrator",
  "module": "FTTH",
  "name": "oh-billing-dashboard",
@@ -14,11 +14,6 @@
  "restrict_to_domain": null,
  "roles": [
   { "role": "System Manager" },
-  { "role": "FTTH Manager" },
-  { "role": "FTTH User" },
-  { "role": "Project Head" },
-  { "role": "Area Manager" },
-  { "role": "Management" },
   { "role": "Accounts User" },
   { "role": "Accounts Manager" }
  ],

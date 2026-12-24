@@ -29,6 +29,14 @@
 #               team area's boundary notifies both Area Managers.
 #   2026-12-16  "Complaint edit approver" (complaint_edit_approver, a User): the NOC head who allows NOC
 #               executives to edit locked complaints (complaint_edit_request.py).
+#   2026-12-19  NOC Map "Closed late" default grey #94a3b8 -> pink #be185d (user: "change the noc map
+#               grey too"); saved rows still on the grey are moved by patch noc_map_no_grey.
+#   2026-12-22  "Demo Area Manager" (demo_area_manager, a User): that Area Manager login sees every complaint
+#               assigned to any Area Manager (area_manager_access.complaint_conditions); user: "in complaint if
+#               assign to any area manager also show that in demo area manager".
+#   2026-12-22  "Underground" tab (ug_site_url, ug_api_key, ug_api_secret; permlevel 1 = System Manager only):
+#               where the Admin Dashboard reads the Underground figures when that app is on another site
+#               (page/admin_dashboard/admin_dashboard.py ug_connection). Not read through setting().
 # ---------------------------------------------------------------------------------------------
 
 import frappe
@@ -54,6 +62,7 @@ DEFAULTS = {
 	"unique_cut_days": 3,
 	"second_area_distance_m": 500,  # 2026-12-12: complaint between two team areas
 	"complaint_edit_approver": None,  # 2026-12-16: allows NOC executives' edits of locked complaints
+	"demo_area_manager": None,  # 2026-12-22: Area Manager login that sees every manager's complaints
 }
 ZERO_ALLOWED = {"office_grace_minutes"}  # 0 = no grace; for the rest 0 = empty = default
 HOUR_FIELDS = {"day_start_hour", "night_start_hour"}  # saved as "8:00 AM" (IST), read as hour 0-23
@@ -204,7 +213,7 @@ MAP_INDEX = [
 	("NOC Map", "open", "Open complaint", "#d97706"),
 	("NOC Map", "overdue", "Open over the SLA hours", "#dc2626"),
 	("NOC Map", "closed_sla", "Closed within SLA", "#15803d"),
-	("NOC Map", "closed_late", "Closed late", "#94a3b8"),
+	("NOC Map", "closed_late", "Closed late", "#be185d"),  # pink (2026-12-19: was grey)
 	("NOC Map", "ring", "Pulsing ring: still open", None),
 	("NOC Map", "badge", "Badge: how long it has been open", None),
 	("NOC Map", "own_route", "Fibre route to the complaint's building", "#2563eb"),

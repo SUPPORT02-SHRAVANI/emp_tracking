@@ -65,6 +65,7 @@
 //               excel option for noc summary dashboard"): Summary sheet = the filters, then the table as
 //               shown (chosen columns, sort) with its Total row; Details sheet = every unique cut / SR
 //               of each row with its complaints. Built by noc_reports.export_summary_xlsx.
+//   2026-12-19  Team Area filter picks from the new Team Area master (Area 1-6 moved out of Area).
 // ---------------------------------------------------------------------------------------------
 
 const NS_METHOD = "emp_tracking.noc_reports.";
@@ -304,8 +305,7 @@ class NocSummaryBoard {
 			from_date: control({ fieldname: "from_date", fieldtype: "Date", label: __("From") }),
 			to_date: control({ fieldname: "to_date", fieldtype: "Date", label: __("To") }),
 			team: control({ fieldname: "team", fieldtype: "Link", options: "Maintenance Team", label: __("Team") }),
-			team_area: control({ fieldname: "team_area", fieldtype: "Link", options: "Area", label: __("Team Area"),
-				get_query: () => ({ filters: { is_team_area: 1 } }) }),
+			team_area: control({ fieldname: "team_area", fieldtype: "Link", options: "Team Area", label: __("Team Area") }),
 			operator: control({ fieldname: "operator", fieldtype: "Select", options: opts("operatorcustomer"), label: __("Operator") }),
 			complaint_type: control({ fieldname: "complaint_type", fieldtype: "Select", options: opts("complaint_type"), label: __("Complaint type") }),
 			shift: control({ fieldname: "shift", fieldtype: "Select", options: "\nDay\nNight", label: __("Calls (day / night)") }),

@@ -3,6 +3,8 @@
 # Read docs to understand patches: https://frappeframework.com/docs/v14/user/en/database-migrations
 # 2026-12-15: typed "Reason for Delay in Aligning the Team" -> Remarks, before it becomes the RFO Type dropdown
 emp_tracking.patches.delay_reason_to_remarks
+# 2026-12-19: DocType "IBD Team" renamed to "OH Vendor" (records and links kept), before the sync
+emp_tracking.ftth.patches.rename_ibd_team
 
 [post_model_sync]
 # Patches added in this section will be executed after doctypes are migrated
@@ -117,5 +119,28 @@ emp_tracking.patches.rfo_type_master
 emp_tracking.patches.area_operations_managers
 # 2026-12-16: Area Manager reads what the app's manager tabs load (Team / Approvals / Report gave 403)
 emp_tracking.patches.area_manager_app_permissions
+# 2026-12-17: NOC Manager role; NOC executives: Master Data read only, no NOC settings (noc_access.py)
+emp_tracking.patches.noc_manager_role
+# 2026-12-19: Issue At / Issue Reason of existing Issue Sites from their old Issue Type (Sites Dashboard drill-down)
+emp_tracking.ftth.patches.ftth_issue_at
+# 2026-12-19: made-up "NOC-<NAME>" Area Codes -> the Area's Series No (pincodes stay)
+emp_tracking.patches.area_code_series
+# 2026-12-19: Area 1-6 -> new Team Area master; link fields moved over, old Area 1-6 records deleted
+emp_tracking.patches.move_team_areas
+# 2026-12-19: every Area Code = Series No; pincodes moved to the new Pincode field
+emp_tracking.patches.area_code_pincode
+# 2026-12-19: KMZ Map Settings "Pole / Light" grey -> brown (user: no grey)
+emp_tracking.patches.kmz_no_grey
+# 2026-12-19: NOC Map "Closed late" grey -> pink (user: "change the noc map grey too")
+emp_tracking.patches.noc_map_no_grey
+# 2026-12-19: stage "AT & HOTO by Project Head" -> "AT & HOTO by Accounts" (user: send AT & HOTO to accounts)
+emp_tracking.ftth.patches.at_hoto_to_accounts
+# 2026-12-19: Splicer / Assistant to the Splicer employees -> linked Field Staff (work order drop-downs)
+emp_tracking.patches.field_staff_from_employees
+# 2026-12-19: MP4 in System Settings' Allowed File Extensions (Route Video; user: "allow mp4 in video")
+emp_tracking.patches.allow_mp4_upload
+# 2026-12-21: FTTH status uses the stage's fiber-work / splicing checks; saved work orders recalculated
+emp_tracking.ftth.patches.recalc_status
 # 2026-12-24: Employee Type "Office" / "Field" -> "Office Employee" / "Field Employee" (old values blocked saving)
 emp_tracking.patches.employee_type_new_names
+

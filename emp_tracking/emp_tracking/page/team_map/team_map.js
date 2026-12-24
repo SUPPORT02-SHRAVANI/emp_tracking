@@ -17,6 +17,7 @@
 //   route_options {team}: opens zoomed to that team (Maintenance Team "View team on map").
 //   2026-11-28: cards show the Area Manager only (no Team Leader, user's decision).
 //   2026-11-28: hover boxes from EVision Settings > Maps > Map hover (data.hover, hover()).
+//   2026-12-19: "Areas" button -> "Team Areas" list (Area 1-6 are their own master; Area has no tree).
 // ---------------------------------------------------------------------------------------------
 
 const TM_METHOD = "emp_tracking.emp_tracking.page.team_map.team_map.get_team_map";
@@ -106,7 +107,7 @@ class TeamMap {
 		});
 		page.set_primary_action(__("Refresh"), () => this.load(), "refresh");
 		page.add_inner_button(__("Maintenance Teams"), () => frappe.set_route("List", "Maintenance Team"));
-		page.add_inner_button(__("Areas"), () => frappe.set_route("Tree", "Area"));
+		page.add_inner_button(__("Team Areas"), () => frappe.set_route("List", "Team Area"));
 		Promise.all([frappe.require("leaflet.bundle.js"), frappe.require("leaflet.bundle.css")]).then(() => {
 			this.make_map();
 			this.load();

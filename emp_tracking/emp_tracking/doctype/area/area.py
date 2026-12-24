@@ -30,6 +30,19 @@
 #   2026-12-16  Team areas get an Operations Manager (Employee): the manager over the Area Manager
 #               (user: crews -> TEAM 1-6 -> Area Manager -> Amol / Shyam). Used by operations_api
 #               (the mobile app's Areas tab) to show each manager only their areas.
+#   2026-12-19  Area Code series (user: "have series in area code"): a new Area with no code or a
+#               made-up "NOC-<NAME>" code gets its Series No (ARE-00182 ...) as Area Code
+#               (before_insert, is_made_up_code); pincodes are kept. create_locality sends no code.
+#   2026-12-19  Area 1-6 moved to their own master, Team Area (user: "make Area 1 to 6 different
+#               master"; patch move_team_areas). Area is now only localities, a plain list (no
+#               tree: get_tree_children and area_tree.js removed), each with its Team Area (Link to
+#               Team Area). The team-area helpers below read Team Area; their names stay, so callers
+#               (complaints, links, nodes, maps, the mobile app) did not change.
+#   2026-12-19  Area Code is always the Series No (user: "make all series, move pincode to new
+#               field"): new field Pincode; Area Code read only and set from the Series No on insert
+#               and on save. A pincode typed as the code (6 digits, e.g. from an old caller) goes to
+#               Pincode. Patch area_code_pincode moves the stored pincodes. is_made_up_code removed
+#               (every code is the series now); MADE_UP_CODE_PREFIX stays for patch area_code_series.
 # ---------------------------------------------------------------------------------------------
 
 import difflib
@@ -39,11 +52,20 @@ import re
 
 import frappe
 from frappe import _
-from frappe.utils.nestedset import NestedSet
+from frappe.model.document import Document
 
+# 2026-12-19: Area 1-6 are records of this master (was Area ticked "RKBG Team Area")
+TEAM_AREA = "Team Area"
 CACHE_KEY = "emp_tracking:team_area_boundaries"
 # 2026-12-10: the manager fields a locality takes from its team area
 MANAGER_FIELDS = ["field_manager", "field_manager_no", "area_manager"]
+# 2026-12-19: Area Codes made up from the name ("NOC-YEWALEWADI", NOC import / complaint form / GIS Node
+# form) were replaced by the Area's Series No (patch area_code_series); used only by that patch now
+MADE_UP_CODE_PREFIX = "NOC-"
+# 2026-12-19: an Indian postal pincode (Area.pincode)
+PINCODE_RE = re.compile(r"\d{6}")
+
+
 # 2026-12-12: words that end a building's name, never a locality (locality_from_text)
 BUILDING_WORDS = {"HEIGHTS", "HEIGHT", "TOWER", "TOWERS", "APARTMENT", "APARTMENTS", "APT", "SOCIETY", "SOC",
 	"COMPLEX", "RESIDENCY", "RESIDENCE", "ENCLAVE", "HOMES", "VILLA", "VILLAS", "BUILDING", "BLDG", "WING",
@@ -53,11 +75,12 @@ BUILDING_WORDS = {"HEIGHTS", "HEIGHT", "TOWER", "TOWERS", "APARTMENT", "APARTMEN
 # Date: 2026-12-10
 def push_manager_to_localities(team_area):
 	"""Copy a team area's Area Manager to all localities under it (also used by patch
-	area_manager_from_team_area). Direct update: only these three fields change, the tree stays."""
-	row = frappe.db.get_value("Area", team_area, MANAGER_FIELDS, as_dict=True)
+	area_manager_from_team_area). Direct update: only these three fields change.
+	2026-12-19: the team area is a Team Area record."""
+	row = frappe.db.get_value(TEAM_AREA, team_area, MANAGER_FIELDS, as_dict=True)
 	if not row:
 		return 0
-	names = frappe.get_all("Area", filters={"team_area": team_area, "is_team_area": 0}, pluck="name")
+	names = frappe.get_all("Area", filters={"team_area": team_area}, pluck="name")
 	for name in names:
 		frappe.db.set_value("Area", name, row, update_modified=False)
 	return len(names)
@@ -78,61 +101,41 @@ def point_in_ring(lat, lon, ring):
 	return inside
 
 
-# 2026-11-28: a tree (user: "only show Team 1 .. 6 and under teams the area names"): team areas
-# are the groups, each locality sits under its Team Area; a locality with no team area yet is at
-# the top until one is set
-class Area(NestedSet):
-	nsm_parent_field = "parent_area"
+# 2026-11-28: was a tree (team areas as groups, localities under them). 2026-12-19: a plain list of
+# localities; the team areas are the Team Area master
+class Area(Document):
+	# Date: 2026-12-19
+	def before_insert(self):
+		"""Area Code = Series No (user: "make all series, move pincode to new field"). The Series No
+		(ARE-00182 ...) is given here first so master_series.set_series_no (doc event, runs after this)
+		keeps it. A pincode sent as the code goes to Pincode."""
+		code = (self.area_code or "").strip()
+		if PINCODE_RE.fullmatch(code) and not self.pincode:
+			self.pincode = code
+		if not self.series_no:
+			from emp_tracking.master_series import next_series_no
 
-	# Date: 2026-11-27 (2026-11-28: tree place from the Team Area)
+			self.series_no = next_series_no("Area")
+		self.area_code = self.series_no
+
+	# Date: 2026-11-27 (2026-12-19: localities only; team-area checks moved to Team Area)
 	def validate(self):
-		if self.is_team_area:
-			self.is_group, self.parent_area, self.team_area = 1, None, None
-		else:
-			self.is_group = 0
-			self.parent_area = self.team_area or None
-			self.set_manager_from_team_area()  # 2026-12-10
-		if self.boundary:
-			try:
-				ring = json.loads(self.boundary)
-			except ValueError:
-				frappe.throw(frappe._("Boundary must be JSON: [[latitude, longitude], ...]"))
-			if not isinstance(ring, list) or len(ring) < 3:
-				frappe.throw(frappe._("Boundary needs at least 3 corners."))
+		# 2026-12-19: Area Code always follows the Series No; Pincode is 6 digits when given
+		if self.series_no:
+			self.area_code = self.series_no
+		self.pincode = (self.pincode or "").strip() or None
+		if self.pincode and not PINCODE_RE.fullmatch(self.pincode):
+			frappe.throw(_("Pincode must be 6 digits, e.g. 411014."))
+		self.set_manager_from_team_area()  # 2026-12-10
 
 	# Date: 2026-12-10
 	def set_manager_from_team_area(self):
 		"""A locality in a team area has that team area's Area Manager (Field Staff, number, login)."""
 		if not self.team_area:
 			return
-		row = frappe.db.get_value("Area", self.team_area, MANAGER_FIELDS, as_dict=True)
+		row = frappe.db.get_value(TEAM_AREA, self.team_area, MANAGER_FIELDS, as_dict=True)
 		if row:
 			self.update(row)
-
-	def on_update(self):
-		super().on_update()  # NestedSet keeps the tree (lft / rgt) in order
-		# 2026-12-10: a team area's changed manager goes to every locality under it
-		if self.is_team_area and any(self.has_value_changed(f) for f in MANAGER_FIELDS):
-			push_manager_to_localities(self.name)
-
-	def on_change(self):
-		frappe.cache.delete_value(CACHE_KEY)
-
-
-# Date: 2026-11-28
-@frappe.whitelist()
-def get_tree_children(doctype=None, parent=None, is_root=False, **kwargs):
-	"""Areas tree: at the top only the team areas (Area 1-6, with their manager), under each its
-	localities A-Z. Localities without a team area are not in the tree (the page links to them)."""
-	frappe.has_permission("Area", "read", throw=True)
-	if not parent or frappe.utils.cint(is_root) or parent == _("All Areas"):
-		rows = frappe.get_all("Area", filters={"is_team_area": 1}, fields=["name", "field_manager"], order_by="name asc")
-		counts = dict(frappe.db.sql("select parent_area, count(*) from `tabArea` where coalesce(parent_area, '') != '' group by parent_area"))
-		return [{"value": r.name, "expandable": 1,
-			"title": f"{r.name} · {r.field_manager or _('no manager')} · {_('{0} areas').format(counts.get(r.name, 0))}"}
-			for r in rows]
-	return [{"value": r.name, "expandable": 0, "title": r.name}
-		for r in frappe.get_all("Area", filters={"parent_area": parent}, fields=["name"], order_by="name asc")]
 
 
 # Date: 2026-11-28
@@ -143,14 +146,14 @@ def add_to_team_area(team_area, areas):
 	localities that have no team area yet get this one and its Area Manager."""
 	frappe.has_permission("Area", "write", throw=True)
 	areas = frappe.parse_json(areas) if isinstance(areas, str) else areas
-	if not frappe.db.get_value("Area", team_area, "is_team_area"):
+	if not frappe.db.exists(TEAM_AREA, team_area):  # 2026-12-19: Team Area master
 		frappe.throw(_("{0} is not one of the team areas (Area 1-6).").format(team_area))
 	staff, user = area_managers(team_area)
 	added = []
 	for name in areas or []:
-		row = frappe.db.get_value("Area", name, ["is_team_area", "team_area"], as_dict=True)
-		if not row or row.is_team_area or row.team_area:
-			continue  # a team area itself, or already in a team: never moved from here
+		row = frappe.db.get_value("Area", name, ["team_area"], as_dict=True)
+		if not row or row.team_area:
+			continue  # unknown, or already in a team area: never moved from here
 		doc = frappe.get_doc("Area", name)
 		doc.team_area = team_area
 		doc.save()
@@ -163,11 +166,11 @@ def add_to_team_area(team_area, areas):
 
 
 def team_area_boundaries():
-	"""[(area name, ring)] of the active team areas, cached until an Area is saved."""
+	"""[(area name, ring)] of the active team areas, cached until a Team Area is saved."""
 	rows = frappe.cache.get_value(CACHE_KEY)
 	if rows is None:
 		rows = []
-		for a in frappe.get_all("Area", filters={"is_team_area": 1, "status": "Active", "boundary": ["is", "set"]},
+		for a in frappe.get_all(TEAM_AREA, filters={"status": "Active", "boundary": ["is", "set"]},
 				fields=["name", "boundary"], order_by="name asc"):
 			try:
 				rows.append((a.name, json.loads(a.boundary)))
@@ -179,11 +182,14 @@ def team_area_boundaries():
 
 # Date: 2026-11-27
 def area_managers(area):
-	"""(Field Staff, User or None) of an Area. The User is the Area's own Area Manager login, else
-	an enabled User whose full name is the Field Staff's name (the managers have no logins yet)."""
+	"""(Field Staff, User or None) of a team area (or a locality). The User is the area's own Area
+	Manager login, else an enabled User whose full name is the Field Staff's name (the managers have
+	no logins yet). 2026-12-19: a team area is read from Team Area, a locality from Area."""
 	if not area:
 		return None, None
-	row = frappe.db.get_value("Area", area, ["field_manager", "area_manager"], as_dict=True) or {}
+	fields = ["field_manager", "area_manager"]
+	row = (frappe.db.get_value(TEAM_AREA, area, fields, as_dict=True)
+		or frappe.db.get_value("Area", area, fields, as_dict=True) or {})
 	staff, user = row.get("field_manager"), row.get("area_manager")
 	if staff and not user:
 		name = frappe.db.get_value("Field Staff", staff, "staff_name") or staff
@@ -192,13 +198,13 @@ def area_managers(area):
 
 
 def team_area_of(area):
-	"""The team area of an Area: itself when it is one, else the locality's Team Area."""
+	"""The team area of an Area: itself when it is one, else the locality's Team Area.
+	2026-12-19: "itself" = a Team Area record of that name."""
 	if not area:
 		return None
-	row = frappe.db.get_value("Area", area, ["is_team_area", "team_area"], as_dict=True)
-	if not row:
-		return None
-	return area if row.is_team_area else row.team_area
+	if frappe.db.exists(TEAM_AREA, area):
+		return area
+	return frappe.db.get_value("Area", area, "team_area")
 
 
 @frappe.whitelist()
@@ -230,8 +236,8 @@ def locality_from_text(text):
 	words = [w for w in words if re.search(r"[A-Z]", w)]
 	if len(words) < 2:
 		return None
-	# localities only: Area 1-6 are team areas, never a complaint's locality
-	localities = frappe.get_all("Area", filters={"is_team_area": 0}, pluck="name")
+	# localities only (2026-12-19: every Area is one; Area 1-6 are the Team Area master)
+	localities = frappe.get_all("Area", pluck="name")
 	by_key = {re.sub(r"[^A-Z0-9 ]", "", n.upper()).strip(): n for n in localities}
 	for count in (2, 1):
 		key = " ".join(words[-count:])
@@ -252,8 +258,9 @@ def locality_from_text(text):
 def create_locality(name, node=None):
 	"""Creates a new locality Area chosen on the Complaint form, placed under the node's team area
 	when the node has one (so it gets that Area Manager). NOC users may not create Areas
-	themselves, so anyone who can create complaints may add a locality this way (code "NOC-<NAME>"
-	as in the NOC import). An Area that already exists is returned as it is."""
+	themselves, so anyone who can create complaints may add a locality this way. 2026-12-19: its
+	Area Code is its Series No (Area.before_insert; was "NOC-<NAME>"). An Area that already exists
+	is returned as it is."""
 	frappe.has_permission("Complaint Information", "create", throw=True)
 	name = re.sub(r"\s+", " ", (name or "")).strip().title()
 	if not re.search(r"[A-Za-z]", name):
@@ -262,10 +269,8 @@ def create_locality(name, node=None):
 	if existing:
 		return existing
 	team_area = frappe.db.get_value("GIS Node", (node or "").strip().upper(), "team_area") if node else None
-	doc = frappe.get_doc({
-		"doctype": "Area", "area_name": name, "status": "Active", "team_area": team_area,
-		"area_code": "NOC-" + re.sub(r"[^A-Z0-9]+", "-", name.upper()).strip("-"),
-	})
+	# 2026-12-19: no area_code: Area.before_insert gives the Series No
+	doc = frappe.get_doc({"doctype": "Area", "area_name": name, "status": "Active", "team_area": team_area})
 	doc.insert(ignore_permissions=True)
 	# 2026-12-14: remind NOC (floating bar on the complaint) to fill the new Area's details
 	frappe.get_doc({

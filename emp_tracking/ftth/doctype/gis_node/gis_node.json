@@ -57,7 +57,7 @@
   {
    "fieldname": "team_area",
    "fieldtype": "Link",
-   "options": "Area",
+   "options": "Team Area",
    "label": "Team Area",
    "in_list_view": 1,
    "in_standard_filter": 1,
@@ -164,7 +164,7 @@
    "link_fieldname": "node_id"
   }
  ],
- "modified": "2026-12-02 12:00:00.000000",
+ "modified": "2026-12-19 17:00:00.000000",
  "modified_by": "Administrator",
  "module": "FTTH",
  "name": "GIS Node",

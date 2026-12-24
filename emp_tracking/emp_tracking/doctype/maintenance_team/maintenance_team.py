@@ -26,6 +26,8 @@
 #   2026-12-03  Dropdown shows only the team name again (user's screenshot: "dont add this" on the
 #               "TEAM 1, TEM-00001, Area 1" line). team_query (hooks standard_queries) still
 #               finds a team by name, series no or area but returns just the name.
+#   2026-12-19  Area is labelled Team Area and links to the new Team Area master (Area 1-6 moved out
+#               of Area); the manager is read from there.
 # ---------------------------------------------------------------------------------------------
 
 import frappe
@@ -40,7 +42,7 @@ class MaintenanceTeam(Document):
 		2026-11-28 (user: "no TL, only area manager"): Manager = the team Area's Area Manager."""
 		self.team_leader_name = frappe.db.get_value("Employee", self.team_leader, "employee_name") if self.team_leader else None
 		if self.area:
-			manager = frappe.db.get_value("Area", self.area, "field_manager")
+			manager = frappe.db.get_value("Team Area", self.area, "field_manager")  # 2026-12-19
 			if manager:
 				self.manager_name = frappe.db.get_value("Field Staff", manager, "staff_name") or manager
 

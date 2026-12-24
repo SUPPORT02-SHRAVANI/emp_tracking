@@ -1,4 +1,4 @@
-# Copyright (c) 2026, Softworld and contributors
+ # Copyright (c) 2026, Softworld and contributors
 # For license information, please see license.txt
 #
 # Created 2026-12-15 (user's request: "Reason for Delay in Aligning the Team" becomes the same

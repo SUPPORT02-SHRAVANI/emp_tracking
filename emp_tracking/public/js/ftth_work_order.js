@@ -32,6 +32,19 @@
 //               Location & Survey / Fiber & Splicing tabs (user's request).
 //   2026-12-02  Fiber Team view (wo_fiber_team_view): a Fiber Team-only user sees only the
 //               Fiber & Splicing tab (user's request).
+//   2026-12-19  Stage tracker: "AT & HOTO by Accounts", owner Accounts (was "by Project Head"; user: "send
+//               AT & HOTO stage to accounts").
+//   2026-12-21  Fiber Team view: + the Details tab, as the Area Manager sees it (AM_HIDDEN left out)
+//               (user: "fiber team show details tab ka info jo area manager ko dikh raha tha").
+//   2026-12-21  Fiber Team view: Area Manager name / number shown on the Details tab, and a "Contacts & site
+//               files" card on the Fiber & Splicing tab (wo_fiber_info_card): contact person, Area Manager,
+//               Vendor, Company Engineer with tap-to-call numbers, A / B End photos and the KMZ (user's request).
+//   2026-12-21  Header (wo_hero) shows "Created <date time>" for every user (user: "that created on date
+//               should be for everyone"); the Fiber Team card's own "WO created on" row removed.
+//   2026-12-21  "Contacts & site files" card removed again (user: "remove this", chose "whole card"); the
+//               Fiber Team sees the contacts on the Details tab (GIS / Node section).
+//   2026-12-23  Fiber Team view opens Fiber & Splicing only when the stage rule shows it (user: "same for
+//               fiber team show only current stage tab").
 // ---------------------------------------------------------------------------------------------
 
 // Date: 2026-11-02
@@ -46,7 +59,7 @@ const WO_STEPS = [
 	{ key: "Splicer Assignment by Area Manager", label: "Splicer", owner: "Area Manager" },
 	{ key: "Splicing by Splicing Team", label: "Splicing", owner: "Splicing Team" },
 	{ key: "Final Details by Project Head", label: "Final Details", owner: "Project Head" },
-	{ key: "AT & HOTO by Project Head", label: "AT & HOTO", owner: "Project Head" },
+	{ key: "AT & HOTO by Accounts", label: "AT & HOTO", owner: "Accounts" },  // 2026-12-19: was Project Head
 	{ key: "Billing by Accounts", label: "Billing", owner: "Accounts" },
 	{ key: "Closed", label: "Closed" },
 ];
@@ -150,6 +163,11 @@ function wo_hero(frm) {
 			d.wo_id ? `WO ${d.wo_id}` : "",
 			d.area,
 			d.wo_date ? frappe.datetime.str_to_user(d.wo_date) : "",
+			// 2026-12-21: when the work order was made in the system, for everyone (user: "that created on
+			// date should be for everyone"); seconds left out
+			d.creation && !frm.is_new()
+				? __("Created {0}", [frappe.datetime.str_to_user(d.creation).replace(/:\d{2}$/, "")])
+				: "",
 		],
 		badges: [
 			d.stage ? { label: stage_label, color: wo_stage_color(d.stage) } : null,
@@ -187,6 +205,7 @@ function wo_area_manager_view(frm) {
 // Fiber Team view (user: "fiber team will see only fiber & splicing tab"): a user whose only work
 // role is Fiber Team (same list as emp_tracking/ftth_access.py) sees just the Fiber & Splicing tab.
 // Every section and tab outside it is hidden; Frappe then hides the empty tabs and opens this one.
+// 2026-12-21: except the Details tab, shown as the Area Manager sees it (without AM_HIDDEN).
 // Screen-only, like the Area Manager view.
 const FIBER_TAB = "tab_fiber";
 const NOT_FIBER_ONLY_ROLES = OFFICE_ROLES.concat(["Area Manager", "Splicing Team", "Accounts User",
@@ -200,14 +219,29 @@ function wo_fiber_team_view(frm) {
 		if (df.fieldtype === "Tab Break") {
 			tab = df.fieldname;
 			if (tab !== FIBER_TAB) hide.push(df.fieldname);
-		} else if (tab !== FIBER_TAB && df.fieldtype === "Section Break") {
+		} else if (tab !== null && tab !== FIBER_TAB && df.fieldtype === "Section Break") {
+			// 2026-12-21: the Details tab (tab === null) stays: the Fiber Team sees what the Area Manager
+			// sees there (user: "fiber team show details tab ka info jo area manager ko dikh raha tha")
 			hide.push(df.fieldname);
 		}
 	});
-	hide.forEach((f) => frm.toggle_display(f, false));
+	// 2026-12-21: and, on the Details tab, not what the Area Manager does not see either, except the Area
+	// Manager's own name and number (user: the Fiber Team needs the Area Manager's mobile)
+	hide.push(...AM_HIDDEN.filter((f) => !FIBER_SHOWN.includes(f)));
+	hide.forEach((f) => frm.get_field(f) && frm.toggle_display(f, false));
+	frm.get_field("area_manager_user") && frm.toggle_display("area_manager_user", false);
+	// 2026-12-21: the "Contacts & site files" card (wo_fiber_info_card) was removed the same day (user: "remove
+	// this" on its screenshot, then "whole card"); the contacts are on the Details tab (GIS / Node).
 	const fiber = (frm.layout.tabs || []).find((t) => t.df && t.df.fieldname === FIBER_TAB);
-	if (fiber) fiber.set_active();
+	// 2026-12-23: not when the stage rule hid it (show_stage_tabs in the doctype's own form script: the
+	// Fiber Team sees Fiber & Splicing only at its stage); opening a hidden tab left a blank page
+	if (fiber && !fiber.df.hidden) fiber.set_active();
 }
+
+// Date: 2026-12-21
+// Area Manager fields the Fiber Team sees although the Area Manager view hides them.
+const FIBER_SHOWN = ["area_manager", "area_manager_no"];
+
 
 frappe.ui.form.on("FTTH Work Order", {
 	// Date: 2026-10-31

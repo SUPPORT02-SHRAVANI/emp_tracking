@@ -36,6 +36,8 @@
 //               progress bars, one strip of small figures, a stacked status bar, labelled bar lists
 //               instead of charts with cut-off labels, all-zero table columns hidden; count text
 //               no longer shows raw HTML (oh.fmt uses format_number).
+//   2026-12-19  Drill-down boxes (render_drill) in place of the big cards when the server sends
+//               "drill" (Sites Dashboard: Total / Pending / Completed / RFS and their breakdowns).
 // ---------------------------------------------------------------------------------------------
 
 frappe.provide("oh");
@@ -96,6 +98,12 @@ const OH_BOARD_STYLE = `<style id="oh-board-style">
 	.ohb .hcard.link:hover { transform:translateY(-2px); box-shadow:0 6px 16px rgba(16,24,40,.08); border-color:color-mix(in srgb, var(--tone) 40%, var(--ohb-line)); }
 	.ohb .hcard .go { position:absolute; right:16px; top:16px; opacity:0; color:var(--tone); transition:opacity .15s; font-size:14px; }
 	.ohb .hcard.link:hover .go { opacity:1; }
+	/* 2026-12-19: drill-down path above the boxes (render_drill) */
+	.ohb .drill-path { grid-column:1 / -1; display:flex; flex-wrap:wrap; align-items:center; gap:6px; font-size:13px; color:var(--ohb-muted); }
+	.ohb .drill-path a { cursor:pointer; color:var(--primary, #2563eb); }
+	.ohb .drill-path a:hover { text-decoration:underline; }
+	.ohb .drill-path b { color:var(--text-color); font-weight:600; }
+	.ohb .drill-path .open-list { margin-left:auto; font-size:12.5px; }
 
 	/* small figures */
 	.ohb .minis { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px,1fr)); padding:0; margin-bottom:14px; }
@@ -216,7 +224,8 @@ oh.board = function (wrapper, cfg) {
 		</div>
 	</div>`).appendTo(page.main);
 
-	const state = { group_by: cfg.default_group || "gis", range: "all", data: null };
+	// 2026-12-19: drill_path = keys of the drill-down boxes opened (render_drill)
+	const state = { group_by: cfg.default_group || "gis", range: "all", data: null, drill_path: [] };
 	const fields = {};
 	let timer = null, loading = 0;
 
@@ -286,6 +295,7 @@ oh.board = function (wrapper, cfg) {
 	function render(data) {
 		$board.find(".toolbar .note").html(__("{0} sites in these filters", [`<b>${esc(oh.fmt(data.count))}</b>`]));
 		render_tiles(data.tiles || []);
+		if (data.drill) render_drill(data.drill);  // 2026-12-19: Sites Dashboard boxes
 		render_charts(data.charts || []);
 		render_table(data.table || {});
 	}
@@ -322,6 +332,62 @@ oh.board = function (wrapper, cfg) {
 		});
 		$hero.toggle(Boolean($hero.children().length));
 		$minis.toggle(Boolean($minis.children().length));
+	}
+
+	// Date: 2026-12-19
+	// Drill-down boxes in place of the big cards (Sites Dashboard; server: dashboards.build_drill).
+	// A box with a next level opens it in place (Pending > Issue sites > A End issue ...); a box
+	// without one opens its sites in the Work Order list. The path above the boxes goes back up, and
+	// "Open these sites" lists the sites of the level being shown. The path is kept on reload (filters
+	// changed) as long as those boxes still exist.
+	function render_drill(top) {
+		const $hero = $board.find(".hero").empty().show();
+		const trail = [];
+		let level = top;
+		for (const key of state.drill_path || []) {
+			const node = level.find((n) => n.key === key);
+			if (!node || !node.children) break;
+			trail.push(node);
+			level = node.children;
+		}
+		state.drill_path = trail.map((n) => n.key);
+
+		const $path = $(`<div class="drill-path"></div>`).appendTo($hero);
+		const crumb = (label, depth) => $(`<a class="crumb">${esc(label)}</a>`).on("click", () => {
+			state.drill_path = state.drill_path.slice(0, depth);
+			render_drill(top);
+		});
+		$path.append(crumb(__("All sites"), 0));
+		trail.forEach((n, i) => {
+			$path.append(`<span class="sep">&rsaquo;</span>`);
+			$path.append(i === trail.length - 1 ? $(`<b>${esc(n.label)}</b>`) : crumb(n.label, i + 1));
+		});
+		if (trail.length) {
+			const here = trail[trail.length - 1];
+			$(`<a class="open-list">${__("Open these sites")} &nearr;</a>`).appendTo($path)
+				.on("click", () => oh.open_sites(here.filters));
+		}
+
+		level.forEach((n) => {
+			const tone = `tone-${n.color || "none"}`;
+			const $t = $(`<div class="card hcard link ${tone}">
+				<div class="hl">${esc(n.label)}</div>
+				<div class="hv">${esc(oh.fmt(n.value))}</div>
+				<div class="hs">${esc(n.sub || "")}</div>
+				${n.pct != null ? `<div class="track"><i style="width:${Math.min(100, Math.max(0, n.pct))}%"></i></div>` : ""}
+				<span class="go">${n.children ? "&#9662;" : "&rarr;"}</span>
+			</div>`).appendTo($hero);
+			if (n.children) {
+				$t.attr("title", __("Click to see the breakdown"));
+				$t.on("click", () => {
+					state.drill_path = [...state.drill_path, n.key];
+					render_drill(top);
+				});
+			} else {
+				$t.attr("title", __("Click to see these sites"));
+				$t.on("click", () => oh.open_sites(n.filters));
+			}
+		});
 	}
 
 	function render_charts(charts) {

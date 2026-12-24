@@ -3,7 +3,8 @@
 //
 // How this file works
 //   Loaded on every desk page through app_include_js in hooks.py (a plain file, no bench build).
-//   It only defines helpers; nothing runs until a form script calls them. Styles are in
+//   It mostly defines helpers that run when a form script calls them; the one thing it does on load
+//   (2026-12-17) is wrap the desk sidebar's nest_section_items (drop_empty_sidebar_sections). Styles are in
 //   public/css/evision.css.
 //
 //   evision.stepper(frm, opts) draws a stage tracker at the top of a form's first tab: a row of
@@ -52,6 +53,13 @@
 //   2026-12-03  The new tab opens on the summary table, not the dashboard (user: "summary report khulna
 //               chahiye na ki dashboard"): ev_summary=1 in the URL shows the table and hides the tiles /
 //               chart until "Hide summary" is clicked.
+//   2026-12-17  drop_empty_sidebar_sections(): a sidebar heading whose links the user may not open is
+//               not drawn (NOC executives: NOC Reports, Performance & Teams, Settings).
+//   2026-12-19  drop_denied_sidebar_links(): Billing Dashboard not in a Project Head's sidebar, even with
+//               FTTH Manager too (SIDEBAR_DENIED; server rule ftth/dashboards.billing_denied).
+//   2026-12-19  render_team_areas / add_team_areas read the new Team Area master (Area 1-6 moved out of
+//               Area); every Area is a locality now. The "Open Areas tree" button opens the Areas list
+//               of that team area (Area is no longer a tree).
 // ---------------------------------------------------------------------------------------------
 
 frappe.provide("evision");
@@ -312,13 +320,14 @@ evision.render_team_areas = async function (frm, area_field, html_field) {
 		$w.html("");
 		return;
 	}
+	// 2026-12-19: the team area is a Team Area record (was Area with "RKBG Team Area" ticked)
 	var res = await Promise.all([
-		frappe.db.get_value("Area", area, ["is_team_area", "field_manager", "field_manager_no"]),
+		frappe.db.get_value("Team Area", area, ["name", "field_manager", "field_manager_no"]),
 		frappe.db.get_list("Area", { filters: { team_area: area }, fields: ["name", "area_code", "status"], order_by: "name asc", limit: 500 }),
 	]);
 	var t = res[0].message || {};
 	var places = res[1];
-	if (!t.is_team_area) {
+	if (!t.name) {
 		$w.html('<p class="text-muted small">' + __("{0} is a locality, not one of the team areas (Area 1-6).", [esc(area)]) + "</p>");
 		return;
 	}
@@ -350,7 +359,7 @@ evision.render_team_areas = async function (frm, area_field, html_field) {
 		<div class="tm-areas-head">
 			<div><b>${esc(area)}</b> · ${__("{0} areas", [places.length])}
 				<span class="text-muted">· ${__("Area Manager")}: ${esc(t.field_manager || __("not set"))}${t.field_manager_no ? " (" + esc(t.field_manager_no) + ")" : ""}</span></div>
-			<a class="btn btn-xs btn-default" href="/app/area/view/tree">${__("Open Areas tree")}</a>
+			<a class="btn btn-xs btn-default" href="/app/area?team_area=${encodeURIComponent(area)}">${__("Open Areas list")}</a>
 		</div>
 		${places.length ? `<div class="tm-grid"><table>
 				<thead><tr><th class="no">${__("No.")}</th><th>${__("Area")}</th><th>${__("Area Code")}</th><th>${__("Status")}</th><th class="edit"></th></tr></thead>
@@ -364,7 +373,7 @@ evision.render_team_areas = async function (frm, area_field, html_field) {
 
 // Date: 2026-11-28
 evision.add_team_areas = function (frm, area, area_field, html_field) {
-	var free = { is_team_area: 0, team_area: ["is", "not set"] };
+	var free = { team_area: ["is", "not set"] };  // 2026-12-19: every Area is a locality
 	var d = new frappe.ui.Dialog({
 		title: __("Add areas to {0}", [area]),
 		fields: [
@@ -750,3 +759,43 @@ evision.noc_report_after_render = function (datatable) {
 	}
 	evision.noc_report_month_bands();
 };
+
+// Date: 2026-12-17
+// Sidebar headings with nothing under them are not drawn. Frappe's server drops the links a user
+// may not open (a NOC executive: NOC Reports, Performance & Teams, Settings; emp_tracking/
+// noc_access.py) but keeps their Section Break, and the desk draws it as an empty heading.
+// A heading is empty when the next row (spacers skipped) is another heading or the end of the
+// list. Runs inside Frappe's own nest_section_items, before it groups the rows; skipped when a
+// Frappe version no longer has that method.
+evision.drop_empty_sidebar_sections = function (items) {
+	if (!Array.isArray(items)) return items;
+	return items.filter((item, i) => {
+		if (item.type !== "Section Break") return true;
+		for (let j = i + 1; j < items.length; j++) {
+			if (items[j].type === "Spacer") continue;
+			return items[j].type !== "Section Break";
+		}
+		return false;
+	});
+};
+// Date: 2026-12-19
+// Sidebar links a role must not see even when another of its roles opens the screen. Frappe's page
+// roles can only grant, so a Project Head who is also FTTH Manager would still get the Billing
+// Dashboard (user: "In project head, remove billing dashboard"). Same rule as the server's
+// ftth/dashboards.billing_denied(); System Managers keep everything.
+evision.SIDEBAR_DENIED = [{ role: "Project Head", link_type: "Page", link_to: "oh-billing-dashboard" }];
+evision.drop_denied_sidebar_links = function (items) {
+	if (!Array.isArray(items) || frappe.user.has_role("System Manager")) return items;
+	const denied = evision.SIDEBAR_DENIED.filter((d) => frappe.user.has_role(d.role));
+	if (!denied.length) return items;
+	return items.filter((item) => !denied.some((d) => item.link_type === d.link_type && item.link_to === d.link_to));
+};
+if (frappe.ui && frappe.ui.Sidebar && frappe.ui.Sidebar.prototype.nest_section_items) {
+	const ev_nest_section_items = frappe.ui.Sidebar.prototype.nest_section_items;
+	frappe.ui.Sidebar.prototype.nest_section_items = function () {
+		// 2026-12-19: denied links first, so a heading left empty by them is dropped too
+		this.sidebar_items = evision.drop_denied_sidebar_links(this.sidebar_items);
+		this.sidebar_items = evision.drop_empty_sidebar_sections(this.sidebar_items);
+		return ev_nest_section_items.apply(this, arguments);
+	};
+}

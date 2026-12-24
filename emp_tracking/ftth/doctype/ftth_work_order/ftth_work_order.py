@@ -60,12 +60,59 @@
 #               field after it (stopped_locked_fields) except STOPPED_OPEN_FIELDS; the form locks them.
 #   2026-12-14  add_checkpoint_kmz_point(): a route checkpoint inserted as a new ODF / Encloser KMZ Point
 #               (user: "checkpoint 2 odf ya encloser hoga toh vo insert ka bhi option de do").
+#   2026-12-19  Issue At / Issue Reason (Sites Dashboard drill-down): validate_issue_reason() refuses a
+#               reason that is not one of its Issue At's (logic.ISSUE_REASONS); both stay open on a
+#               stopped work order (STOPPED_OPEN_FIELDS).
+#   2026-12-19  send_to_next_stage() returns {stage, sent, to} (to = names of the people told, as
+#               ftth_stages.stage_users), so the form can confirm "Sent to <names>" (user's request).
+#   2026-12-19  KMZ_APPROVAL_STAGES: the AT & HOTO stage is "AT & HOTO by Accounts" now.
+#   2026-12-19  validate_distance_issue(): Distance Issue ticked needs a Survey Distance (user: "if Distance
+#               Issue ticked then give Area manager Distance option"); the field sits under the tick now.
+#   2026-12-19  validate_fiber_team_after_survey(): a Fiber Team needs the Survey Distance first (user: "make
+#               survey distance required before choosing fiber team").
+#   2026-12-19  send_to_next_stage(): "to" leaves out the sender (same people ftth_stages.on_update tells).
+#   2026-12-21  Splicer assignment is sent on Save (user: "make splicer assignment send automatically on
+#               save"): a work order saved at Splicer Assignment that is ready for Splicing moves on and is
+#               marked sent, as with the "Send to Splicing Team" button (auto_send_splicer).
+#   2026-12-21  Route Video sends it back on Save (user: "once they will upload the video, send it back to
+#               area manager"): at Fiber Work, with the Route Video in and the fiber work complete, the work
+#               order goes to Splicer Assignment (Area Manager), or to Splicing if a Splicer is already chosen
+#               (auto_send_splicer).
+#   2026-12-21  ... also from Fiber Team Assignment (team chosen, never sent): the Route Video then sends it to
+#               the Area Manager too (user, as Fiber Team on FTTH-41492: "why not able to upload video?").
+#   2026-12-22  download_kmz() (user: "give option to download kmz"): the Route Map (A end, B end, planned /
+#               road route and the KMZ route) as a .kmz file for Google Earth; anyone who may read the
+#               work order can download it.
+#   2026-12-23  Testing switch (FTTH Settings test_notify): onload passes it to the form; no "Sent" message on an
+#               automatic send while it is on (the form asks who to notify, ftth_stages.notify_test).
+#   2026-12-23  validate_new_b_end_lat_long(): with B End Issue ticked the New B End Lat, Long is required on the
+#               server too (user: "if new B end location then ask for new B end lat long too").
+#   2026-12-23  Fiber Team assignment is sent on Save too (auto_send_splicer; user: "yes send fiber team
+#               automatically on save"): choosing the Fiber Team moves the work order to Fiber Work and
+#               tells the team, with a "Sent" message, as the splicer step does.
+#   2026-12-23  clear_issue_type_on_clear_site(): Work Status / Issue is hidden for a Clear Site and emptied when
+#               the Site Status is set to Clear Site (user: "if clear site then no need of work issue field").
+#   2026-12-23  set_payment_totals(): Payments Received table -> Amount Received / Amount Pending and the
+#               Payment Status (user: "we should get history of this too like how much paid how much remaining").
+#   2026-12-23  set_billing_year(): Billing Year filled by default, the financial year of the HOTO Date, else the
+#               current one once with Accounts (user: "should come default"); a typed year is kept.
+#   2026-12-23  set_kmz_done_from_file(): KMZ Done ticked once a KMZ File is attached, unticked when that file is
+#               removed (user: "after uploading the KMZ file, the KMZ done field should get ticked automatically").
+#   2026-12-23  send_to_next_stage(): from Splicing only the Area Manager (or Project Head / office) sends it on,
+#               after checking the splicing photos (user: "area manager should check photos and send to project
+#               head"); the app's second photo no longer sends it (field_app.work_order_photo).
+#   2026-12-24  team_area_login(): Area Manager (Login) falls back to the login set on the GIS Node's Team Area when
+#               the Area Manager (the Team Area's field manager) has no login of their own (user: "fix the Area
+#               Manager login for S9X"; Akash Pardeshi's employee has no User ID, so Send went to every Area Manager).
 #   2026-12-24  check_splicing_photo_stage(): a Splicing Team desk login changes the splicing photos only at the
 #               Splicing stage, like the mobile app (user: "fix all three"; a splicer saved a photo at Survey).
 
+import io
 import json
 import math
 import re
+import zipfile
+from xml.sax.saxutils import escape
 
 import frappe
 import requests
@@ -76,6 +123,13 @@ from frappe.utils import cint, flt, getdate
 from emp_tracking.ftth.doctype.ftth_settings.ftth_settings import SPLICING_TEAM_FIELDS, splicing_team_count
 from emp_tracking.ftth.linking import Matcher
 from emp_tracking.ftth.logic import (
+	ISSUE_REASONS,
+	STAGE_FIBER_TEAM,
+	STAGE_FIBER_WORK,
+	STAGE_SPLICER,
+	STAGE_AT_HOTO,
+	STAGE_BILLING,
+	STAGE_CLOSED,
 	STAGE_SPLICING,
 	a_end_blocked,
 	b_end_building,
@@ -83,17 +137,17 @@ from emp_tracking.ftth.logic import (
 	b_end_pin_names,
 	derive,
 	final_amount,
+	financial_year,
+	payment_totals,
 	haversine_m,
 	hoto_values,
+	issue_reason_allowed,
 	line_from_geojson,
 	parse_lat_long,
 	parse_wo_number,
 	route_map_geojson,
 )
 
-# 2026-12-23: who may send a work order on from Splicing (after checking the splicing photos), in
-# send_to_next_stage; same list in the form JS (SPLICING_CHECK_ROLES)
-SPLICING_CHECK_ROLES = {"Area Manager", "Project Head", "FTTH Manager", "FTTH User", "System Manager"}
 MAX_KMZ_MATCH_DISTANCE_M = 500
 # 2026-12-10: data of the stages after Survey; refused while A End Permission blocks the work order
 PROGRESS_FIELDS = ["fiber_team", "fiber_id", "route_video", "splicer", "splicer_2", "splicer_3", "splicer_4",
@@ -103,8 +157,15 @@ PROGRESS_FIELDS = ["fiber_team", "fiber_id", "route_video", "splicer", "splicer_
 # further we will stop entry there itself"): every field after it is locked, except these, which stay
 # open to change the answer, keep the refusal's photo and record why / cancel (same list in the form JS,
 # STOPPED_OPEN_FIELDS).
-STOPPED_OPEN_FIELDS = {"a_end_permission", "a_end_photo", "site_status", "issue_type", "rework_required_date",
-					   "issue_detail", "next_action"}
+# 2026-12-19: + issue_at / issue_reason (where and why an Issue Site is stuck)
+STOPPED_OPEN_FIELDS = {"a_end_permission", "a_end_photo", "site_status", "issue_type", "issue_at", "issue_reason",
+					   "rework_required_date", "issue_detail", "next_action"}
+# 2026-12-23: Work Status values kept when the Site Status becomes Clear Site (clear_issue_type_on_clear_site;
+# same list in the form JS, KEEP_ON_CLEAR_SITE): outcomes that set the Status, not issues
+KEEP_ON_CLEAR_SITE = {"Completed", "Cancelled"}
+# 2026-12-23: who may send a work order on from Splicing (after checking the splicing photos), in
+# send_to_next_stage; same list in the form JS (SPLICING_CHECK_ROLES)
+SPLICING_CHECK_ROLES = {"Area Manager", "Project Head", "FTTH Manager", "FTTH User", "System Manager"}
 # field types that hold no value of their own
 LAYOUT_FIELDTYPES = {"Section Break", "Column Break", "Tab Break", "HTML", "Heading", "Image", "Fold", "Button"}
 
@@ -122,6 +183,8 @@ class FTTHWorkOrder(Document):
 		self.connect_link_register()
 		self.connect_kmz_pins()
 		self.match_kmz_route()
+		self.set_kmz_done_from_file()  # 2026-12-23: before derive, whose KMZ bucket reads kmz_done
+		self.clear_issue_type_on_clear_site()  # 2026-12-23: before derive, which reads issue_type
 		self.apply_derived_values()
 		self.set_section_name()  # 2026-12-10: after derive (final B end), before the HOTO billing values
 		self.set_stage_sent()  # 2026-12-10
@@ -132,6 +195,101 @@ class FTTHWorkOrder(Document):
 		self.set_area_manager_user()
 		self.set_manager_user()  # 2026-12-04
 		self.set_billing_values()
+		self.validate_issue_reason()  # 2026-12-19
+		self.validate_distance_issue()  # 2026-12-19
+		self.validate_fiber_team_after_survey()  # 2026-12-19
+		self.validate_new_b_end_lat_long()  # 2026-12-23
+
+	# Date: 2026-12-23
+	def set_kmz_done_from_file(self):
+		"""KMZ Done follows the KMZ File (user: "after uploading the KMZ file, the KMZ done field should get
+		ticked automatically"): a KMZ File attached ticks it. A KMZ File removed in this save unticks it, but
+		only when it had a file before; a tick given by hand or by Approve KMZ without a file is left alone."""
+		if self.kmz_file:
+			self.kmz_done = 1
+			return
+		before = self.get_doc_before_save()
+		if before and before.get("kmz_file"):
+			self.kmz_done = 0
+
+	# Date: 2026-12-23
+	def clear_issue_type_on_clear_site(self):
+		"""Clear Site: no Work Status / Issue (user: "if clear site then no need of work issue field"; chose "hide
+		it fully"). The form hides the field for a Clear Site (depends_on); here it is emptied when the Site
+		Status becomes Clear Site in this save (or a new work order is saved as one). Work orders that were
+		already Clear Site keep their stored value (on newsite ~950, e.g. 556 "Completed"), so their Status and
+		the Sites Dashboard do not change until their Site Status is changed. Imports keep the sheet's value.
+		With nothing in it a Clear Site counts as "Work in progress" on the Sites Dashboard; cancelling needs
+		Site Status Issue Site (or blank) and Cancelled.
+		"Completed" and "Cancelled" are kept (KEEP_ON_CLEAR_SITE): they are outcomes, not issues, and set the
+		Status (RFS Done / Cancelled); emptying "Completed" turned an RFS Done work order back to New (newsite
+		test, FTTH-34046)."""
+		if self.flags.from_ftth_import or frappe.flags.in_import or frappe.flags.in_patch:
+			return
+		if self.site_status != "Clear Site" or not self.issue_type or self.issue_type in KEEP_ON_CLEAR_SITE:
+			return
+		before = self.get_doc_before_save()
+		if not before or before.site_status != self.site_status:
+			self.issue_type = None
+
+	# Date: 2026-12-23
+	def validate_new_b_end_lat_long(self):
+		"""B End Issue ticked: the new B end needs its coordinates too (user: "if new B end location then ask
+		for new B end lat long too"). The form marks the field required (mandatory_depends_on), which Frappe
+		does not check on the server, so it is checked here as well. Only when B End Issue, New B End Location
+		or its Lat, Long is set or changed in this save, and not on imports, so older work orders with the
+		tick but no coordinates still save."""
+		if self.flags.from_ftth_import or frappe.flags.in_import or frappe.flags.in_patch:
+			return
+		if not self.b_end_issue or (self.new_b_end_lat_long or "").strip():
+			return
+		before = self.get_doc_before_save()
+		changed = (not before or cint(before.b_end_issue) != cint(self.b_end_issue)
+				   or before.new_b_end != self.new_b_end or before.get("new_b_end_lat_long") != self.new_b_end_lat_long)
+		if changed:
+			frappe.throw(_("B End Issue is ticked: fill the New B End Lat, Long (the new B end's coordinates)."),
+						 title=_("New B End Lat, Long required"))
+
+	# Date: 2026-12-19
+	def validate_fiber_team_after_survey(self):
+		"""A Fiber Team is chosen only after the survey: Survey Distance must be filled first (user: "make
+		survey distance required before choosing fiber team"; without it the work order stays at Survey
+		and cannot be sent to the team). Checked only when the Fiber Team is newly set or changed, or the
+		distance cleared, and not on imports, so older work orders with a team but no distance still save."""
+		if self.flags.from_ftth_import or frappe.flags.in_import or frappe.flags.in_patch:
+			return
+		if not self.fiber_team or flt(self.survey_distance) > 0:
+			return
+		before = self.get_doc_before_save()
+		changed = (not before or before.fiber_team != self.fiber_team
+				   or flt(before.survey_distance) != flt(self.survey_distance))
+		if changed:
+			frappe.throw(_("Fill the Survey Distance (m) first, then choose the Fiber Team."),
+						 title=_("Survey Distance required"))
+
+	# Date: 2026-12-19
+	def validate_distance_issue(self):
+		"""Distance Issue ticked = the Area Manager must give the Survey Distance (user: "if Distance Issue
+		ticked then give Area manager Distance option"). The field's mandatory_depends_on shows it as
+		required in the form; this is the server check, since Frappe does not count 0 as empty. Only when
+		the tick or the distance is being changed (not on imports), so older work orders that were ticked
+		without a distance still save."""
+		if self.flags.from_ftth_import or frappe.flags.in_import or frappe.flags.in_patch:
+			return
+		if not cint(self.distance_issue) or flt(self.survey_distance) > 0:
+			return
+		if self.is_new() or self.has_value_changed("distance_issue") or self.has_value_changed("survey_distance"):
+			frappe.throw(_("Distance Issue is ticked: please enter the Survey Distance (m)."),
+						 title=_("Survey Distance required"))
+
+	# Date: 2026-12-19
+	def validate_issue_reason(self):
+		"""Issue Reason must be one of its Issue At's reasons (logic.ISSUE_REASONS), e.g. "Terrace Key
+		Issue" only at the B End. A reason without an Issue At is refused too."""
+		if not issue_reason_allowed(self.issue_at, self.issue_reason):
+			frappe.throw(_("Issue Reason {0} does not belong to Issue At {1}. Choose one of: {2}").format(
+				frappe.bold(self.issue_reason), frappe.bold(self.issue_at or _("(not set)")),
+				", ".join(ISSUE_REASONS.get(self.issue_at or "", ())) or _("set Issue At first")))
 
 	# Date: 2026-12-04
 	def set_b_end_from_odf(self):
@@ -216,7 +374,51 @@ class FTTHWorkOrder(Document):
 			for field, value in hoto_values(rows).items():
 				if not self.get(field):
 					self.set(field, value)
+		self.set_billing_year()  # 2026-12-23: after the Link Register's HOTO year, which comes first
 		self.final_amount = final_amount(self.base_amount, self.gst_amount)
+		self.set_payment_totals()  # 2026-12-23: after Final Amount, which Amount Pending is taken from
+
+	# Date: 2026-12-23
+	def set_payment_totals(self):
+		"""Payments Received (user: "we should get history of this too like how much paid how much remaining"):
+		each row is one payment; Amount Received = their total, Amount Pending = Final Amount - received, and
+		the Payment Status follows the rows (logic.payment_totals). A new row records who entered it. More
+		received than the Final Amount is allowed (rounding, late fee) but the user is told."""
+		for row in self.get("payments") or []:
+			if not row.entered_by:
+				row.entered_by = frappe.session.user
+		amounts = [row.amount for row in self.get("payments") or []]
+		self.amount_received, self.amount_pending, self.payment_status = payment_totals(
+			self.final_amount, amounts, self.payment_status)
+		# every payment row deleted in this save: the status the rows gave no longer holds. Only then, so old
+		# imported work orders marked Fully Received without any rows keep their status.
+		before = None if self.is_new() else self.get_doc_before_save()
+		if (not amounts and before and before.get("payments")
+				and self.payment_status in ("Partially Received", "Fully Received")):
+			self.payment_status = "Awaiting Payment"
+		if amounts and self.final_amount and self.amount_received > self.final_amount:
+			frappe.msgprint(_("Amount Received ({0}) is more than the Final Amount ({1}).").format(
+				frappe.format_value(self.amount_received, {"fieldtype": "Currency"}),
+				frappe.format_value(self.final_amount, {"fieldtype": "Currency"})),
+				title=_("Payments Received"), indicator="orange")
+
+	# Date: 2026-12-23
+	def set_billing_year(self):
+		"""Billing Year by default (user: "should come default"): the financial year (April-March) of the HOTO
+		Date, as every billed work order on the sheet has it. With no HOTO Date yet, once the work order is with
+		Accounts (AT & HOTO / Billing / Closed), the current financial year. A changed HOTO Date moves the year
+		on only when it still holds the default worked out before (from the old HOTO Date or today), so a year
+		typed by Accounts is kept."""
+		if self.hoto_date:
+			if not self.billing_year:
+				self.billing_year = financial_year(self.hoto_date)
+			elif not self.is_new() and self.has_value_changed("hoto_date"):
+				before = self.get_doc_before_save()
+				old_default = financial_year(before.hoto_date) if before and before.hoto_date else financial_year(getdate())
+				if self.billing_year == old_default:
+					self.billing_year = financial_year(self.hoto_date)
+		elif not self.billing_year and self.stage in (STAGE_AT_HOTO, STAGE_BILLING, STAGE_CLOSED):
+			self.billing_year = financial_year(getdate())
 
 	# Date: 2026-12-04
 	@property
@@ -249,7 +451,23 @@ class FTTHWorkOrder(Document):
 			self.area_manager_user = None
 		if self.area_manager_user or not self.area_manager:
 			return
-		self.area_manager_user = login_of(self.area_manager)
+		self.area_manager_user = login_of(self.area_manager) or self.team_area_login()
+
+	# Date: 2026-12-24
+	def team_area_login(self):
+		"""Fallback for set_area_manager_user: the Area Manager (Login) set on the GIS Node's Team Area, when the
+		work order's Area Manager is that Team Area's Area Manager (field_manager) and has no login of their own.
+		(S9X / Team Area "Area 1": Akash Pardeshi's employee has no User ID, so every Send went to all Area Managers.)
+		Only an enabled user; another name typed as Area Manager gets no Team Area login."""
+		if not self.gis:
+			return None
+		team_area = frappe.db.get_value("GIS Node", self.gis, "team_area")
+		if not team_area:
+			return None
+		area = frappe.db.get_value("Team Area", team_area, ["field_manager", "area_manager"], as_dict=True)
+		if not area or not area.area_manager or area.field_manager != self.area_manager:
+			return None
+		return area.area_manager if frappe.db.get_value("User", area.area_manager, "enabled") else None
 
 	# Date: 2026-12-04
 	def set_manager_user(self):
@@ -381,6 +599,7 @@ class FTTHWorkOrder(Document):
 		for field, value in derived.items():
 			if self.meta.has_field(field):
 				self.set(field, value)
+		self.auto_send_splicer(keep)  # 2026-12-21
 		route_coords = None
 		if self.kmz_route:
 			route_coords = line_from_geojson(frappe.db.get_value("KMZ Route", self.kmz_route, "location"))
@@ -400,6 +619,38 @@ class FTTHWorkOrder(Document):
 		before = self.get_doc_before_save()
 		if not self.billing_section_name or (before and self.billing_section_name == section_name_of(before)):
 			self.billing_section_name = auto
+
+	# Date: 2026-12-21
+	def auto_send_splicer(self, kept_stage):
+		"""User: "make splicer assignment send automatically on save". When a plain Save held the work order
+		at Splicer Assignment although its data is ready for Splicing (a Splicer is chosen), it moves on now
+		and is marked sent (set_stage_sent), so ftth_stages.on_update tells the Splicing Team and WhatsApps
+		the splicers, as the "Send to Splicing Team" button would. A jump past Splicing (splicing photos
+		already in) is not sent here.
+		2026-12-21 (later): also Fiber Work -> Splicer Assignment / Splicing once the Route Video is in (see
+		below). 2026-12-23: also Fiber Team Assignment -> Fiber Work once a Fiber Team is chosen. Every other
+		hand-over still waits for the button."""
+		# 2026-12-21 (later): + Fiber Work: once the Fiber Team has uploaded the Route Video and the fiber
+		# work is complete, it goes back to the Area Manager for the splicer (user: "once they will upload
+		# the video, send it back to area manager"). With a Splicer already chosen it goes on to Splicing.
+		# 2026-12-21 (later): also from Fiber Team Assignment, when the Area Manager chose the team but never
+		# sent it (FTTH-41492). There Splicer Assignment has the same owner (Area Manager), so derive already
+		# moved the stage on without next_stage, but the work order was unsent and nobody would be told: the
+		# target is then the derived stage itself, and it is sent so the Area Manager hears of it.
+		target = self.flags.next_stage or self.stage
+		fiber_done = (kept_stage in (STAGE_FIBER_TEAM, STAGE_FIBER_WORK) and bool(self.route_video)
+					  and target in (STAGE_SPLICER, STAGE_SPLICING) and target != kept_stage)
+		# 2026-12-23: Fiber Team Assignment -> Fiber Work on Save once a Fiber Team is chosen (user: "yes send
+		# fiber team automatically on save"; on FTTH-41494 the team was chosen and saved but never sent, so
+		# the team was not told). The Fiber Team then gets the bell, WhatsApp and phone push.
+		fiber_team_chosen = kept_stage == STAGE_FIBER_TEAM and self.flags.next_stage == STAGE_FIBER_WORK
+		splicer_chosen = kept_stage == STAGE_SPLICER and self.flags.next_stage == STAGE_SPLICING
+		if not (fiber_done or fiber_team_chosen or splicer_chosen):
+			return
+		self.stage = target
+		self.flags.next_stage = None
+		self.flags.send_stage = True
+		self.flags.auto_sent_splicer = True
 
 	# Date: 2026-12-10
 	def is_bulk_save(self):
@@ -442,6 +693,8 @@ class FTTHWorkOrder(Document):
 	def onload(self):
 		"""The form shows as many Splicer + Assistant Splicer teams as FTTH Settings says."""
 		self.set_onload("splicing_teams", splicing_team_count())
+		# 2026-12-23: testing switch, so the form asks who to notify after a send
+		self.set_onload("test_notify", cint(frappe.db.get_single_value("FTTH Settings", "test_notify")))
 
 	def validate_people(self):
 		# 2026-12-04: "Rider" is called Assistant Splicer now (user); Field Staff typed Rider still fit.
@@ -463,6 +716,27 @@ class FTTHWorkOrder(Document):
 	# ------------------------------------------------------------ after save
 	def on_update(self):
 		self.mark_node_site()
+		if self.flags.auto_sent_splicer:  # 2026-12-21: say who it went to, as the Send button's "Sent"
+			from emp_tracking.ftth_stages import stage_users, test_notify_on
+
+			# 2026-12-23: testing (FTTH Settings): nobody was told; the form asks who to notify instead
+			if test_notify_on():
+				return
+
+			to = [frappe.utils.get_fullname(u) for u in stage_users(self) if u and u != frappe.session.user]
+			# 2026-12-21 (later): also after the Fiber Team's Route Video (to the Area Manager)
+			if self.stage == STAGE_SPLICING:
+				what, nobody = _("Splicer assigned"), _("the Splicing Team")
+			elif self.stage == STAGE_FIBER_WORK:  # 2026-12-23: Fiber Team chosen and saved
+				what, nobody = _("Fiber Team assigned"), _("the Fiber Team")
+			else:
+				what, nobody = _("Route Video uploaded"), _("the Area Manager")
+			frappe.msgprint(
+				_("{0}: work order {1} was sent to {2}.").format(
+					what, frappe.bold(self.name), ", ".join(frappe.bold(n) for n in to) or nobody)
+				+ "<br>" + _("Now at: {0}").format(frappe.bold(self.stage)),
+				title=_("Sent"), indicator="green",
+			)
 
 	def mark_node_site(self):
 		if not self.end_location:
@@ -715,7 +989,8 @@ def stopped_locked_fields(meta):
 
 # Date: 2026-12-10
 # Stages at which the work is physically done (fiber work and splicing finished), so the KMZ can be approved
-KMZ_APPROVAL_STAGES = ("Final Details by Project Head", "AT & HOTO by Project Head", "Billing by Accounts")
+# 2026-12-19: "AT & HOTO by Accounts" (was "... by Project Head")
+KMZ_APPROVAL_STAGES = ("Final Details by Project Head", "AT & HOTO by Accounts", "Billing by Accounts")
 KMZ_APPROVER_ROLES = ("Project Head", "System Manager")
 
 
@@ -748,6 +1023,60 @@ def approve_kmz(name):
 	return {"date": str(today), "stage": doc.stage}
 
 
+# 2026-12-22: KML line styles for download_kmz, by the Route Map line's name (KML colour is aabbggrr):
+# planned straight line orange, road route blue, the KMZ route (any other line) red and thicker.
+KML_LINE_STYLES = {"planned": ("ff0b9ef5", 3), "road": ("ffeb6325", 4), "route": ("ff2626dc", 5)}
+
+
+@frappe.whitelist()
+def download_kmz(name):
+	"""2026-12-22: the form's "Download KMZ" (user: "give option to download kmz"). Builds a .kmz from the
+	saved Route Map, the same picture the form shows: A end and B end pins, the planned / road route and the
+	work order's KMZ Route, so it opens in Google Earth / Maps. Read permission is enough: it gives out
+	nothing the form does not already show."""
+	from emp_tracking.ftth.logic import PLANNED_LINE, ROAD_LINE
+
+	doc = frappe.get_doc("FTTH Work Order", name)
+	doc.check_permission("read")
+	try:
+		geo = json.loads(doc.route_map) if isinstance(doc.route_map, str) else (doc.route_map or {})
+	except ValueError:
+		geo = {}
+	features = (geo or {}).get("features") or []
+	if not features:
+		frappe.throw(_("This work order has no Route Map yet: fill the End / B End Lat, Long or draw the KMZ route first."))
+
+	placemarks = []
+	for f in features:
+		geom = f.get("geometry") or {}
+		title = escape(str((f.get("properties") or {}).get("name") or ""))
+		coords = geom.get("coordinates") or []
+		if geom.get("type") == "Point" and len(coords) >= 2:
+			placemarks.append(f"<Placemark><name>{title}</name><Point><coordinates>{coords[0]},{coords[1]},0"
+							  "</coordinates></Point></Placemark>")
+		elif geom.get("type") == "LineString" and len(coords) >= 2:
+			raw = (f.get("properties") or {}).get("name")
+			style = "planned" if raw == PLANNED_LINE else "road" if raw == ROAD_LINE else "route"
+			points = " ".join(f"{c[0]},{c[1]},0" for c in coords if len(c) >= 2)
+			placemarks.append(f"<Placemark><name>{title}</name><styleUrl>#{style}</styleUrl><LineString>"
+							  f"<tessellate>1</tessellate><coordinates>{points}</coordinates></LineString></Placemark>")
+
+	styles = "".join(f'<Style id="{key}"><LineStyle><color>{colour}</color><width>{width}</width></LineStyle></Style>'
+					 for key, (colour, width) in KML_LINE_STYLES.items())
+	label = section_name_of(doc) or doc.end_location or doc.name  # "<A end> to <B end>"
+	kml = ('<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document>'
+		   f"<name>{escape(f'{doc.name} - {label}')}</name>{styles}{''.join(placemarks)}</Document></kml>")
+
+	# A KMZ is a zip with the KML inside as doc.kml
+	buf = io.BytesIO()
+	with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+		z.writestr("doc.kml", kml)
+	safe = re.sub(r"[^\w\-]+", "_", f"{doc.name} {label}").strip("_")[:120]
+	frappe.local.response.filename = f"{safe}.kmz"
+	frappe.local.response.filecontent = buf.getvalue()
+	frappe.local.response.type = "download"
+
+
 @frappe.whitelist()
 def send_to_next_stage(name):
 	"""2026-12-10: the form's "Send to ..." button. The work order is already saved; this moves it to the
@@ -758,13 +1087,27 @@ def send_to_next_stage(name):
 	if doc.a_end_permission == "No" and doc.issue_type != "Cancelled":
 		frappe.throw(_("A End Permission is No: the work order is stopped and cannot be sent. Set it to Yes "
 					   "once the A end permission is received."), title=_("A End permission refused"))
+	# 2026-12-23: after Splicing the Area Manager checks the splicing photos and sends the work order to the
+	# Project Head (user: "area manager should check photos and send to project head"); the Splicing Team
+	# does not send it on itself
+	if doc.stage == STAGE_SPLICING and not set(frappe.get_roles()) & SPLICING_CHECK_ROLES:
+		frappe.throw(_("The Area Manager checks the splicing photos and sends this work order to the Project Head."),
+					 frappe.PermissionError)
 	before = (doc.stage, cint(doc.stage_sent))
 	doc.flags.send_stage = True
 	doc.save()
 	if (doc.stage, cint(doc.stage_sent)) == before:
 		frappe.msgprint(_("Nothing new to send: the work order is still at {0}.").format(frappe.bold(doc.stage)),
 						indicator="orange")
-	return doc.stage
+		return {"stage": doc.stage, "sent": 0, "to": []}
+	# 2026-12-19: who it went to, for the form's "Sent" confirmation (user: "after clicking on sent to
+	# area manager it should give acknowledgement"); the same people ftth_stages.on_update notifies
+	from emp_tracking.ftth_stages import stage_users
+
+	# 2026-12-19: not the sender themselves (on_update does not notify them either), e.g. a Fiber Team login
+	# moving its own team's work order to Fiber Work
+	to = [frappe.utils.get_fullname(u) for u in stage_users(doc) if u and u != frappe.session.user]
+	return {"stage": doc.stage, "sent": 1, "to": to}
 
 
 @frappe.whitelist()

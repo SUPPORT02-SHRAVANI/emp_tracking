@@ -5,6 +5,8 @@
 #   2026-11-28  New node flow (user: "how does someone add a new node from the start"): the Team
 #               Area comes from the area most of the node's Network Links are in when not picked,
 #               and the Area Manager always follows the Team Area (Area.field_manager).
+#   2026-12-19  Team Area links to the new Team Area master (Area 1-6 moved out of Area): the
+#               manager is read from Team Area, and a Network Link's Area is always a team area.
 
 import frappe
 from frappe.model.document import Document
@@ -36,12 +38,12 @@ class GISNode(Document):
 		if not self.meta.has_field("team_area"):
 			return
 		if not self.team_area and self.name:
-			rows = frappe.db.sql("""select l.area, count(*) n from `tabNetwork Link` l join `tabArea` a on a.name = l.area
-				where l.node_id = %s and a.is_team_area = 1 group by l.area order by n desc limit 1""", self.name)
+			rows = frappe.db.sql("""select l.area, count(*) n from `tabNetwork Link` l join `tabTeam Area` a on a.name = l.area
+				where l.node_id = %s group by l.area order by n desc limit 1""", self.name)
 			if rows:
 				self.team_area = rows[0][0]
 		if self.team_area:
-			manager = frappe.db.get_value("Area", self.team_area, "field_manager")
+			manager = frappe.db.get_value("Team Area", self.team_area, "field_manager")
 			if manager:
 				self.area_manager = manager
 				self.area_manager_no = frappe.db.get_value("Field Staff", manager, "contact_no")

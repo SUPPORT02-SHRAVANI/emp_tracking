@@ -58,17 +58,37 @@
 //   2026-12-02  "Map contents" can be grouped by GIS Node (user: "My Places folder node ke hisaab
 //               se"): "Group by: KMZ folders / GIS Node" above the tree; by node, each node is a
 //               top folder (A-Z, "No GIS Node" last) with its KMZ folders inside. Remembered per browser.
+//   2026-12-19  "Hide All" / "Show All" (user: "give hide all nodes option in kmz map", then: "hide all
+//               means everything will be hidden and only when clicked on one particular node to unhide or
+//               clicked on unhide icon then show"): a page button and a link above "Map contents" take
+//               every line, shape and pin off the map; each node / folder then comes back with its eye or
+//               by clicking its name. Items loaded later (filters, reload) stay hidden until shown.
+//   2026-12-19  Satellite view (user: "when shifted to satellite view the lines are not visible properly"):
+//               lines and pins get a white halo there (class km-sat), so dark KMZ colours stand out on
+//               the photo; colours themselves are unchanged. The chosen base map is remembered per browser.
+//               Node pins are bigger there too (KM_SAT_NODE; user: "make the node pins bigger on satellite too"),
+//               as are all other pins (KM_SAT_PIN; user: "make the other pins bigger on satellite too"),
+//               and so are their labels (km-node-lbl, 15px bold; user: "make the node labels bigger on
+//               satellite too"), raised to clear the bigger pin (label_offset).
+//               Lines are also drawn thicker there (user: "make the satellite lines thicker too"):
+//               KM_SAT_WEIGHT x their street width, set on base map change (route_weight / set_line_weights).
+//   2026-12-19  No grey on the map (user: "dont use grey color"): node colour slate #334155 -> amber
+//               #b45309 in KM_PALETTE, Pole / Light pins grey -> brown #92400e.
 // ---------------------------------------------------------------------------------------------
 
 const KM_METHOD = "emp_tracking.emp_tracking.page.kmz_map.kmz_map.";
 // 2026-10-27: no purple / pink (looked like the fuchsia no-node colour) and no red (open complaints)
+// 2026-12-19: no grey either (user: "dont use grey color"): slate #334155 -> amber #b45309
 const KM_PALETTE = ["#2563eb", "#16a34a", "#ea580c", "#854d0e", "#0891b2", "#1e3a8a", "#ca8a04", "#4f46e5",
-	"#334155", "#0d9488", "#4d7c0f", "#65a30d"];
+	"#b45309", "#0d9488", "#4d7c0f", "#65a30d"];
 // 2026-10-27: these three and KM_PIN_TYPES are replaced by KMZ Map Settings when the page loads
 let KM_UNMATCHED = "#c026d3"; // fuchsia: rows with no GIS Node (2026-10-27: was grey, hard to see)
 let KM_DOWN = "#dc2626"; // red: site with an open complaint
 let KM_AFFECTED = "#f97316"; // orange: site fed through a down site
 const KM_MAX_ZOOM = 22; // 2026-11-27: deepest zoom (tiles enlarged past level 19)
+const KM_SAT_WEIGHT = 1.8; // 2026-12-19: routes on the satellite map are 1.8x their street width (3 -> 5.4)
+const KM_SAT_NODE = 1.6; // 2026-12-19: node pins on the satellite map are 1.6x their street radius (8 -> 12.8)
+const KM_SAT_PIN = 1.5; // 2026-12-19: other pins on the satellite map are 1.5x their street radius (5 -> 7.5)
 // 2026-11-27: icons of the "Map contents" tree (folder, pin, line, eye open / shut)
 const KM_ICONS = {
 	// 2026-11-27: a KMZ Polygon (shape) row in the tree
@@ -119,7 +139,7 @@ function km_esc(v) {
 let KM_PIN_TYPES = [
 	{ key: "odf", label: __("ODF"), colour: "#0f766e", test: /\bodf\b/i },
 	{ key: "enc", label: __("Encloser / JC"), colour: "#eab308", test: /\bencl\w*|\bjc\b|\btapping\b/i },
-	{ key: "pole", label: __("Pole / Light"), colour: "#64748b", test: /\b(pole|light)\b/i },
+	{ key: "pole", label: __("Pole / Light"), colour: "#92400e", test: /\b(pole|light)\b/i }, // brown (2026-12-19: was grey)
 	{ key: "tree", label: __("Tree"), colour: "#22c55e", test: /\btree\b/i },
 	{ key: "chamber", label: __("Chamber / HH"), colour: "#0ea5e9", test: /\b(hh|chamber|manhole|mh)\b/i },
 	// short codes with a digit, e.g. "1PZ21", "G7M03", "C2"
@@ -189,6 +209,11 @@ const KM_STYLE = `
 	box-shadow:0 0 0 1px rgba(0,0,0,.25); }
 .km-index .ln { width:18px; height:4px; border-radius:2px; flex:none; background:var(--sw); }
 .km-index .ln.thick { height:6px; }
+/* 2026-12-19: on satellite the map's canvas (all lines and pins, preferCanvas) gets a white halo */
+.km-sat .leaflet-overlay-pane canvas, .km-sat .leaflet-overlay-pane svg {
+	filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 1.5px rgba(255,255,255,.9)); }
+/* 2026-12-19: node labels (GIS code) bigger and bolder on satellite (user: "make the node labels bigger") */
+.km-sat .km-node-lbl { font-size:15px; font-weight:700; padding:4px 9px; }
 .km-index .pt { cursor:pointer; } .km-index .pt.off { opacity:.4; text-decoration:line-through; }
 .km-index .bang { width:16px; height:16px; border-radius:50%; flex:none; background:var(--km-down); color:#fff; font-weight:500;
 	font-size:10px; display:flex; align-items:center; justify-content:center; }
@@ -266,6 +291,7 @@ class KMZMap {
 							<span>${__("Group by")}</span>
 							<button class="btn btn-xs btn-default" data-group="folder">${__("KMZ folders")}</button>
 							<button class="btn btn-xs btn-default" data-group="node">${__("GIS Node")}</button>
+							<a class="km-all" style="margin-left:auto">${__("Hide All")}</a>
 						</div>
 						<div class="km-tree"></div></div>
 					<div class="km-pane" data-pane="nodes" style="display:none">
@@ -278,6 +304,8 @@ class KMZMap {
 		this.tree_open = new Set();
 		this.hidden_rows = new Set();
 		this.shown_rows = new Set(); // pins opened from the tree although their type is off in the Index
+		this.all_hidden = false; // 2026-12-19: "Hide All" is on (toggle_all)
+		this.$(".km-all").on("click", () => this.toggle_all());
 		this.$(".km-tab").on("click", (e) => {
 			const tab = $(e.currentTarget).attr("data-tab");
 			this.$(".km-tab").removeClass("active").filter(`[data-tab="${tab}"]`).addClass("active");
@@ -320,6 +348,8 @@ class KMZMap {
 		this.page.set_primary_action(__("Refresh"), () => this.refresh(), "refresh");
 		this.page.add_inner_button(__("Upload KMZ"), () => frappe.new_doc("KMZ Upload"));
 		this.page.add_inner_button(__("Clear Filters"), () => this.clear_filters());
+		// 2026-12-19: everything off / on at once (toggle_all); the tree's "Hide all" link does the same
+		this.all_btn = this.page.add_inner_button(__("Hide All"), () => this.toggle_all());
 		// 2026-10-27: pin types and colours
 		this.page.add_inner_button(__("Map Settings"), () => frappe.set_route("Form", "KMZ Map Settings"));
 		// 2026-10-27: draw one route on the map (start_draw), for users who may create KMZ Routes
@@ -475,6 +505,29 @@ class KMZMap {
 		L.control.layers({ [__("Street")]: street, [__("Satellite")]: satellite },
 			{ [__("Shapes")]: this.polygons_layer, [__("Routes")]: this.routes_layer, [__("Pins")]: this.points_layer,
 				[__("Open Complaints")]: this.faults_layer }).addTo(this.map);
+		// 2026-12-19: halo on satellite (km-sat CSS), and the base map choice kept in this browser
+		const on_base = (sat) => {
+			$(this.map.getContainer()).toggleClass("km-sat", sat);
+			this.satellite = sat;
+			this.set_line_weights();
+			try {
+				localStorage.setItem("km_base", sat ? "satellite" : "street");
+			} catch (e) {
+				// blocked storage: the choice just is not remembered
+			}
+		};
+		this.map.on("baselayerchange", (e) => on_base(e.layer === satellite));
+		let sat_saved = false;
+		try {
+			sat_saved = localStorage.getItem("km_base") === "satellite";
+		} catch (e) {
+			// blocked storage: start on the street map
+		}
+		if (sat_saved) {
+			this.map.removeLayer(street);
+			satellite.addTo(this.map);
+			on_base(true);
+		}
 		// 2026-11-30: ⚙ map settings (hover details, index) on the map, top right. A new index corner
 		// needs the page built again; anything else is redrawn in place.
 		if (evision.map_settings_button) {
@@ -726,6 +779,70 @@ class KMZMap {
 		});
 	}
 
+	// Date: 2026-12-19
+	// Satellite lines thicker (user: "make the satellite lines thicker too"): a route's width on the
+	// satellite map is KM_SAT_WEIGHT x its street width (kept in options.km_weight).
+	route_weight(street) {
+		return this.satellite ? Math.round(street * KM_SAT_WEIGHT * 10) / 10 : street;
+	}
+
+	// 2026-12-19: node pins bigger on satellite (user: "make the node pins bigger on satellite too"):
+	// KM_SAT_NODE x their street radius (kept in options.km_radius).
+	node_radius(street) {
+		return this.satellite ? Math.round(street * KM_SAT_NODE * 10) / 10 : street;
+	}
+
+	// 2026-12-19: every other pin bigger on satellite too (user: "make the other pins bigger on satellite
+	// too"): KM_SAT_PIN x its street radius; node pins keep KM_SAT_NODE (node_radius).
+	pin_radius(street, node) {
+		if (node) return this.node_radius(street);
+		return this.satellite ? Math.round(street * KM_SAT_PIN * 10) / 10 : street;
+	}
+
+	// 2026-12-19: a node label's offset: -6 px above the pin on the street map (as before), raised by
+	// as much as the pin grows on satellite, so the bigger label does not cover the bigger pin.
+	label_offset(street_radius) {
+		return [0, -6 - (this.node_radius(street_radius) - street_radius)];
+	}
+
+	// Re-widths the routes and re-sizes the node pins already on the map when the base map changes
+	// (no reload needed).
+	set_line_weights() {
+		for (const i of this.items || []) {
+			if (i.doctype === "KMZ Route" && i.layer.options.km_weight) {
+				i.layer.setStyle({ weight: this.route_weight(i.layer.options.km_weight) });
+			} else if (i.doctype === "KMZ Point" && i.layer.options.km_radius) {
+				i.layer.setRadius(this.pin_radius(i.layer.options.km_radius, i.layer.options.km_node));
+				// 2026-12-19: the node's label moves up with the pin's new size (other pins' hover
+				// tooltips keep their own offset)
+				const tip = i.layer.options.km_node && i.layer.getTooltip();
+				if (tip) {
+					tip.options.offset = L.point(this.label_offset(i.layer.options.km_radius));
+					if (tip.isOpen()) tip.update();
+				}
+			}
+		}
+	}
+
+	// Date: 2026-12-19
+	// "Hide All" / "Show All": Hide All takes every line, shape and pin off the map and clears what was
+	// shown one by one; while it is on (all_hidden), is_off treats anything not shown from the tree as
+	// hidden, so items a filter change or reload brings in stay hidden too. Show All clears both again.
+	// Pin types switched off in the Index stay off.
+	toggle_all() {
+		this.all_hidden = !this.all_hidden;
+		this.hidden_rows.clear();
+		this.shown_rows.clear();
+		for (const i of this.items || []) {
+			if (this.is_off(i)) i.group.removeLayer(i.layer);
+			else if (!i.group.hasLayer(i.layer)) i.layer.addTo(i.group);
+		}
+		const label = this.all_hidden ? __("Show All") : __("Hide All");
+		if (this.all_btn) this.all_btn.text(label);
+		this.$(".km-all").text(label);
+		this.paint_tree();
+	}
+
 	// Date: 2026-10-26
 	async refresh(fit = true) {
 		const v = this.values();
@@ -822,10 +939,11 @@ class KMZMap {
 		for (const [name, gis, title, coords, site, pi] of data.routes) {
 			const st = state(site);
 			const colour = st ? (st === "down" ? KM_DOWN : KM_AFFECTED) : km_colour(gis);
+			// 2026-12-19: street width kept in km_weight; thicker on satellite (route_weight)
 			const line = L.polyline(coords, st
-				? { color: colour, weight: 6, opacity: 0.95 }
+				? { color: colour, weight: this.route_weight(6), km_weight: 6, opacity: 0.95 }
 				// 2026-10-27: a route with no GIS Node is dashed, so it never looks like a node's colour
-				: { color: colour, weight: 3, opacity: 0.85, dashArray: gis ? null : "7 5" });
+				: { color: colour, weight: this.route_weight(3), km_weight: 3, opacity: 0.85, dashArray: gis ? null : "7 5" });
 			this.register(line, st ? this.faults_layer : this.routes_layer, "KMZ Route", name, title, pi, colour, false, gis);
 			// 2026-11-28: the chosen details (none by default), then the down / affected warning
 			const box = hover("route", { title, gis, site }, () => "");
@@ -844,8 +962,11 @@ class KMZMap {
 			// in Google Earth; it only reaches the map when its eye is opened there
 			const type_off = !!(type && !st && this.hidden_types.has(type.key));
 			const fill = st === "down" ? KM_DOWN : st === "affected" ? KM_AFFECTED : type ? type.colour : km_colour(gis);
+			// 2026-12-19: every pin's street radius kept in km_radius (km_node: a node pin); bigger on
+			// satellite (pin_radius)
+			const radius = is_node ? (node_faults ? 11 : 8) : st ? 6 : 5;
 			const pin = L.circleMarker([lat, lon], {
-				radius: is_node ? (node_faults ? 11 : 8) : st ? 6 : 5,
+				radius: this.pin_radius(radius, is_node), km_radius: radius, km_node: !!is_node,
 				color: node_faults ? KM_DOWN : is_node ? "#111827" : "#ffffff", weight: node_faults ? 4 : is_node ? 2 : 1.5,
 				fillColor: fill, fillOpacity: 0.95,
 			});
@@ -855,7 +976,8 @@ class KMZMap {
 			if (is_node) {
 				node_pins[gis] = [lat, lon];
 				pin.bindTooltip(node_faults ? `⚠ ${km_esc(gis)} · ${__("{0} open", [node_faults])}` : km_esc(gis),
-					{ permanent: true, direction: "top", offset: [0, -6] });
+					// 2026-12-19: km-node-lbl (bigger on satellite); offset clears the bigger pin (label_offset)
+					{ permanent: true, direction: "top", offset: this.label_offset(radius), className: "km-node-lbl" });
 			} else {
 				// 2026-10-28: hover shows the pin's own name (e.g. the building), not its type; type if unnamed
 				const label = km_esc((title || "").trim() || type.label);
@@ -906,7 +1028,8 @@ class KMZMap {
 
 	// off the map: hidden with its eye in the tree, or its pin type is off and the tree did not open it
 	is_off(item) {
-		return this.hidden_rows.has(item.id) || (item.type_off && !this.shown_rows.has(item.id));
+		// 2026-12-19: after "Hide All" everything is off until shown from the tree (shown_rows)
+		return this.hidden_rows.has(item.id) || ((item.type_off || this.all_hidden) && !this.shown_rows.has(item.id));
 	}
 
 	// Date: 2026-11-27
@@ -1127,7 +1250,9 @@ class KMZMap {
 					this.tree_open.add(key);
 					if (this.search) this.search.closed.delete(key);
 				}
-				this.paint_tree();
+				// 2026-12-19: clicking a hidden node / folder's name shows it (as a pin row already did)
+				if (!on_arrow && items.every((i) => this.is_off(i))) this.set_hidden(items, false);
+				else this.paint_tree();
 				if (!on_arrow) this.zoom_to(items);
 				return;
 			}

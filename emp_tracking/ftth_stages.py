@@ -7,8 +7,9 @@
 # How it works
 #   FTTH Tracker (ftth_tracker app) works out each work order's Stage on save
 #   (ftth/logic.py compute_stage). This module adds what New Project already does:
-#     - on_update (doc_events in hooks.py): when the Stage changes, a bell notification and a
-#       WhatsApp message (WhatsApp Settings "project_stage_template") go to whoever acts next:
+#     - on_update (doc_events in hooks.py): when the Stage changes, a bell notification, a phone push
+#       (2026-12-23, push_stage) and a WhatsApp message (WhatsApp Settings "project_stage_template")
+#       go to whoever acts next:
 #         Area Manager stages  -> the work order's Area Manager (Login), else role Area Manager
 #         Project Head stages  -> role Project Head
 #         Fiber Work           -> the Fiber Team's contact number + role Fiber Team
@@ -51,6 +52,53 @@
 #               (stage_sent, the form's "Send to ..." button). (The new work order mail is no longer
 #               sent from here: the form asks after the first save, see ftth_mail.py.)
 #   2026-12-10  HOTO Distance (hoto_distance) on the Project Head level with the other HOTO fields.
+#   2026-12-19  KMZ Polygon in LINKED_DOCTYPES: Project Head / Area Manager / Fiber / Splicing Team read the
+#               KMZ Map's shapes (Area Manager got "Insufficient Permission for KMZ Polygon").
+#   2026-12-19  Handover link: Network Link's Area is now a Team Area (Area 1-6 moved to their own
+#               master), so the work order's locality gives its Team Area; find_area also matches a
+#               Team Area name ("Area 3").
+#   2026-12-19  IBD Team renamed "OH Vendor": LINKED_DOCTYPES and the Project Head grant use the new name.
+#   2026-12-19  Billing tab hidden from Project Head (user: "dont show billing data and tab to project
+#               head"): every field of the tab (AT & HOTO, Network Link, Billed, Section Name, Final
+#               Amount) moves to the new level 6; Project Head may not read levels 5 and 6
+#               (LEVEL_READ_DENIED), so Frappe drops the empty tab. AT & HOTO are now filled by FTTH
+#               Manager / FTTH User (level 6 writers), no longer by Project Head.
+#   2026-12-19  Billing tab for Accounts only (user: "dont show billing tab to anyone except accounts"):
+#               levels 5 and 6 (BILLING_LEVELS) are read and written only by BILLING_ROLES (System
+#               Manager, Accounts User, Accounts Manager), read_denied(); FTTH Manager / FTTH User keep
+#               the other levels (WORK_LEVELS). AT & HOTO are now filled by Accounts.
+#   2026-12-19  The AT & HOTO stage is Accounts' ("AT & HOTO by Accounts", was "by Project Head"; user:
+#               "send AT & HOTO stage to accounts"): stage_users() tells Accounts User / Manager
+#               (ACCOUNTS_STAGES), no longer Project Heads.
+#   2026-12-19  No WhatsApp to the person who moved the work order (user: "yes skip the whatsapp when team
+#               moves it"): stage_mobiles() leaves out the sender's own login and mobile, and the Fiber
+#               Team's Contact No when the sender is that team's login.
+#   2026-12-21  Splicing: + a phone push to the splicing team's employees (ftth/field_app.py
+#               push_to_splicers), who now see their work orders in the EmployeeTracker app.
+#   2026-12-23  Testing switch (FTTH Settings test_notify; user: "for testing after sending give me email ka box"):
+#               on_update tells nobody while it is on; the form asks for addresses and notify_test() sends the
+#               bell / push (users) or an e-mail (other addresses) to them.
+#   2026-12-23  New B End Lat, Long (new_b_end_lat_long) on the Area Manager level (2).
+#   2026-12-23  Area Manager may also write level 4 (Splicing Snap A / B and the Splicing Snaps tick; user: "for
+#               area manager give option to upload splicers photos"). Applied by apply_field_levels on migrate.
+#   2026-12-23  Phone push for every stage (push_stage; user: "add notification for everyone like if sent
+#               to area manager or fiber team or project head"): the people who get the bell also get a
+#               push on the EmployeeTracker app (their login's token and their linked Employee's);
+#               Splicing adds the splicers' phones (field_app.splicer_tokens, was push_to_splicers).
+#   2026-12-23  notify_test also takes Employees (user: "and some emp dont have email id"): each gets the bell
+#               (if they have a login), the app push (their Employee token) and WhatsApp (their mobile).
+#   2026-12-23  notify_splicing_photos(): both splicing photos in from the app -> the Area Manager is told to check
+#               them and send the work order to the Project Head (user: "area manager should check photos and
+#               send to project head").
+#   2026-12-23  stage_users(): Accounts stages list each person once (both Accounts roles gave two bells).
+#   2026-12-23  LINKED_DOCTYPES + FTTH Work Status (new Work Status / Issue master): the field roles may pick it.
+#   2026-12-23  on_update: a work order that has just become Closed goes into the masters (Area, Link Register,
+#               Network Link, Node Site, Site, KMZ map), ftth/close_sync.py.
+#   2026-12-23  make_network_link(): an Area text matching no Area record no longer stops the link; the GIS Node's
+#               Team Area is used (FTTH-41496 "Salunkhe Vihar" vs the Area master's "Salunke Vihar").
+#   2026-12-23  HOTO Date entered / "Create Network Link" button: the Network Link and then the other masters
+#               (FTTH Master Data, Link Register, Area, Node Site, Site, KMZ map), close_sync.push_to_masters.
+#   2026-12-23  FIELD_LEVELS: Payments Received table on the billing level (5), Amount Received / Pending on 6.
 # ---------------------------------------------------------------------------------------------
 
 import frappe
@@ -67,11 +115,26 @@ AREA_MANAGER_STAGES = (
 	"Fiber Team Assignment by Area Manager",
 	"Splicer Assignment by Area Manager",
 )
-PROJECT_HEAD_STAGES = ("B End Approval by Project Head", "Final Details by Project Head", "AT & HOTO by Project Head")
+# 2026-12-19: AT & HOTO moved to Accounts (ACCOUNTS_STAGES), user: "send AT & HOTO stage to accounts"
+PROJECT_HEAD_STAGES = ("B End Approval by Project Head", "Final Details by Project Head")
 FIBER_WORK = "Fiber Work by Fiber Team"
 SPLICING = "Splicing by Splicing Team"
+AT_HOTO = "AT & HOTO by Accounts"
 BILLING = "Billing by Accounts"
+ACCOUNTS_STAGES = (AT_HOTO, BILLING)
 FINISHED = ("Closed", "Cancelled")
+# 2026-12-23: short step name for the phone push title (push_stage)
+STAGE_TITLES = {
+	"Survey by Area Manager": "Survey",
+	"B End Approval by Project Head": "B End Approval",
+	"Fiber Team Assignment by Area Manager": "Fiber Team Assignment",
+	FIBER_WORK: "Fiber Work",
+	"Splicer Assignment by Area Manager": "Splicer Assignment",
+	SPLICING: "Splicing",
+	"Final Details by Project Head": "Final Details",
+	AT_HOTO: "AT & HOTO",
+	BILLING: "Billing",
+}
 
 # What each New Project role may do on FTTH Work Order.
 WORK_ORDER_PERMS = {
@@ -84,7 +147,11 @@ WORK_ORDER_PERMS = {
 	"Accounts Manager": ("read", "write", "report", "export", "print"),
 }
 # Records a work order links to; the roles need to pick / open them.
-LINKED_DOCTYPES = ("Fiber Team", "Field Staff", "IBD Team", "GIS Node", "KMZ Route", "KMZ Point", "FTTH Link")
+# 2026-12-19: + KMZ Polygon: the KMZ Map draws the KMZ's shapes (area / DSA / cluster boundaries) with
+# KMZ Routes / Points, and an Area Manager got "Insufficient Permission for KMZ Polygon" (user's report)
+# 2026-12-23: + FTTH Work Status (the Work Status / Issue master)
+LINKED_DOCTYPES = ("Fiber Team", "Field Staff", "OH Vendor", "GIS Node", "KMZ Route", "KMZ Point", "KMZ Polygon",
+				   "FTTH Link", "FTTH Work Status")
 
 # 2026-10-31: who may edit which part of a work order, as New Project did with its tab levels
 # (1 = Project Head, 2 = Area Manager, 3 = Fiber Team, 4 = Splicing Team; 5 = Accounts added).
@@ -101,13 +168,15 @@ FIELD_LEVELS = {
 		"planning_distance", "final_distance", "distance_shared", "kmz_file", "kmz_done", "kmz_route",
 		"mail_to_planning_date", "approval_date", "approval_snap", "approval_kmz", "approved_length",
 		"required_length", "deviation_reason", "rsu", "pincode", "nearest_odf", "feeder_type",
-		"work_completed_date", "ho_date", "rfs_date", "at_status", "at_paper_status", "hoto_no",
-		"hoto_date", "hoto_signature_status", "billing_year", "billing_section_name",
-		"hoto_distance",  # 2026-12-10: HOTO Distance (m) on the Billing tab, with the other HOTO details
+		"work_completed_date", "ho_date", "rfs_date",
+		# 2026-12-19: AT / HOTO / Billing Year moved to level 6 (Billing tab, hidden from Project Head);
+		# billing_section_name (Distance & RFS tab) stays here
+		"billing_section_name",
 	),
 	2: (  # Area Manager: site status, survey, B End issue, team and splicer assignment
 		"site_status", "issue_type", "rework_required_date", "issue_detail", "next_action",
 		"survey_distance", "b_end_issue", "new_b_end", "fiber_team",
+		"new_b_end_lat_long",  # 2026-12-23: coordinates of the new B end (B End Issue)
 		# 2026-12-02: Distance Issue (split from B End Issue) and the A / B End permission ticks
 		"distance_issue", "a_end_permission", "b_end_permission",
 		"a_end_photo", "b_end_photo",  # 2026-12-02: survey photo of each end (user's request)
@@ -125,22 +194,53 @@ FIELD_LEVELS = {
 	5: (  # Accounts: PO, invoice, amount, payment
 		"billing_status", "po_no", "po_date", "invoice_no", "invoice_date", "invoice_sent", "arn",
 		"airtel_approver", "base_amount", "gst_amount", "payment_due_date", "payment_status", "billing_remark",
+		"payments",  # 2026-12-23: Payments Received table
+	),
+	# 2026-12-19: the rest of the Billing tab, which Project Head may not see (LEVEL_READ_DENIED).
+	# The read-only / calculated ones (Billed, Section Name, Final Amount) are here too, so the tab has
+	# nothing left for Project Head; the server still sets them on save (Frappe resets fields of a
+	# level the user may not write before validate runs, and validate then recalculates them).
+	6: (
+		"at_status", "at_paper_status", "hoto_no", "hoto_date", "hoto_signature_status", "hoto_distance",
+		"billing_year", "is_billed", "billing_section_name_view", "final_amount",
+		"amount_received", "amount_pending",  # 2026-12-23: worked out from the Payments Received table
 	),
 }
 # Levels each role may edit (all roles with access may read every level). Project Head and the
 # FTTH office / import roles keep editing everything, so imports and corrections still work.
 ALL_LEVELS = tuple(FIELD_LEVELS)
+# 2026-12-19: the Billing tab's levels (5 = billing, 6 = AT & HOTO and the rest of the tab). Only
+# BILLING_ROLES read or write them (user: "dont show billing tab to anyone except accounts").
+BILLING_LEVELS = (5, 6)
+BILLING_ROLES = ("System Manager", "Accounts User", "Accounts Manager")
+WORK_LEVELS = tuple(lv for lv in ALL_LEVELS if lv not in BILLING_LEVELS)
 LEVEL_WRITERS = {
 	"System Manager": ALL_LEVELS,
-	"Project Head": ALL_LEVELS,
-	"FTTH Manager": ALL_LEVELS,
-	"FTTH User": ALL_LEVELS,
-	"Area Manager": (2,),
+	# 2026-12-19: not the Billing tab (levels 5 and 6)
+	"Project Head": (1, 2, 3, 4),
+	# 2026-12-19: no Billing tab either (Accounts only); was ALL_LEVELS
+	"FTTH Manager": WORK_LEVELS,
+	"FTTH User": WORK_LEVELS,
+	# 2026-12-23: + level 4, the splicing photos (user: "for area manager give option to upload splicers photos")
+	"Area Manager": (2, 4),
 	"Fiber Team": (3,),
 	"Splicing Team": (4,),
-	"Accounts User": (5,),
-	"Accounts Manager": (5,),
+	# 2026-12-19: + level 6, so Accounts fill AT & HOTO now (only they see the Billing tab)
+	"Accounts User": BILLING_LEVELS,
+	"Accounts Manager": BILLING_LEVELS,
 }
+# 2026-12-19: levels a role may not even read (every other level stays readable): the Billing levels
+# for every role but BILLING_ROLES (read_denied). Was {"Project Head": (5, 6)} only. A user who also
+# holds a billing role still reads them (Frappe adds rights up), so ftth_work_order.js hides the
+# Billing tab unless the user has one of BILLING_ROLES.
+LEVEL_READ_DENIED = {"Project Head": BILLING_LEVELS}
+
+
+def read_denied(role):
+	"""Levels `role` may not read on a work order: the Billing levels unless it is a billing role."""
+	if role in BILLING_ROLES:
+		return ()
+	return tuple(set(LEVEL_READ_DENIED.get(role, ())) | set(BILLING_LEVELS))
 
 
 # Date: 2026-10-29
@@ -154,15 +254,31 @@ def on_update(doc, method=None):
 	if doc.flags.from_ftth_import or frappe.flags.in_import or frappe.flags.in_patch:
 		return
 	before = doc.get_doc_before_save()
-	if doc.get("hoto_date") and str(doc.hoto_date) != str(before.get("hoto_date") if before else None):
-		make_network_link(doc)
 	previous = before.stage if before else None
+	hoto_entered = doc.get("hoto_date") and str(doc.hoto_date) != str(before.get("hoto_date") if before else None)
+	# 2026-12-23: just closed -> the masters get its data (user: "after closing the wo the data should be there in
+	# link registers, KMZ map, areas, GIS node, sites, network links, and vendors"); only on the change to Closed.
+	# 2026-12-23 (later): already at the handover, i.e. when the HOTO Date makes the Network Link (user: "after
+	# creating link network it should also get the data into FTTH master data, then link register, KMZ file, area
+	# master data, ... node site"); push_to_masters makes the link first. A save that does both runs it once.
+	if doc.get("stage") == "Closed" and previous != "Closed":
+		from emp_tracking.ftth.close_sync import on_closed
+
+		on_closed(doc)
+	elif hoto_entered:
+		from emp_tracking.ftth.close_sync import push_to_masters
+
+		push_to_masters(doc, "handover")
 	# 2026-12-10: nobody is told while the work order is unsent (new, not yet sent). The first Send
 	# tells the current stage's people even when the stage itself did not change.
 	if not doc.get("stage") or not doc.get("stage_sent"):
 		return
 	first_send = bool(before) and not before.get("stage_sent")
 	if previous == doc.stage and not first_send:
+		return
+	# 2026-12-23: testing (FTTH Settings > "Testing: ask who to notify on Send"): the usual people are not told;
+	# the form asks for the address(es) to notify and calls notify_test() instead
+	if test_notify_on():
 		return
 	users = [u for u in stage_users(doc) if u != frappe.session.user]
 	if users:
@@ -180,6 +296,176 @@ def on_update(doc, method=None):
 			},
 		)
 	send_whatsapp(doc, previous)
+	# 2026-12-21: the splicing team also gets a phone push; the app lists the work order for them.
+	# 2026-12-23: every stage's people get the phone push too, not only the splicers (push_stage).
+	push_stage(doc, users)
+
+
+# Date: 2026-12-23
+def test_notify_on():
+	"""FTTH Settings > "Testing: ask who to notify on Send" (user: "for testing after sending give me email ka box,
+	i will type ki kisko jayega toh unko notify kardo, just for testing; once done then flow ke hisaab se jana
+	chahiye"). While ticked, on_update tells nobody (no bell, push or WhatsApp) and the form asks instead."""
+	return bool(frappe.db.get_single_value("FTTH Settings", "test_notify"))
+
+
+# Date: 2026-12-23
+@frappe.whitelist()
+def notify_test(work_order, emails=None, employees=None):
+	"""Testing only: the bell and phone push of a sent work order go to the typed address(es) instead of the
+	stage's people. An address that is a User (by login or e-mail) gets the bell and, if signed in to the app,
+	the push (their login's token and their linked Employee's); any other address gets an e-mail. Allowed only
+	while testing is on, and only to someone who may open the work order.
+
+	2026-12-23: `employees` (list of Employee IDs, for staff with no e-mail; user: "and some emp dont have
+	email id"). Each gets what they can receive: the bell if linked to a login, the app push if their
+	Employee has a token, WhatsApp on their mobile (only while WhatsApp Settings is enabled). The answer
+	says, per employee, what went out, so one reached by nothing is visible."""
+	import re
+
+	from emp_tracking.app_push import _queue, user_tokens
+	from emp_tracking.complaint_push import TOKEN_FIELD, employee_tokens
+
+	if not test_notify_on():
+		frappe.throw(_("Testing notifications are off (FTTH Settings)."))
+	doc = frappe.get_doc(WORK_ORDER, work_order)
+	doc.check_permission("read")
+	addresses = [a.strip() for a in re.split(r"[,;\s]+", emails or "") if a.strip()]
+	employees = [e for e in (frappe.parse_json(employees) if isinstance(employees, str) else employees) or [] if e]
+	if not addresses and not employees:
+		frappe.throw(_("Type an email address or choose an employee."))
+	subject = _("[Test] {0} ({1}) is now at: {2}").format(doc.name, doc.end_location or doc.wo_id or "", doc.stage)
+	users, mails, unknown = [], [], []
+	# 2026-12-23: the chosen employees: their login (bell + push), own app token and mobile (WhatsApp)
+	whatsapp_on = bool(frappe.db.get_single_value("WhatsApp Settings", "enabled"))
+	has_token = frappe.db.has_column("Employee", TOKEN_FIELD)
+	extra_tokens, mobiles, reached = set(), [], []
+	for emp in employees:
+		row = frappe.db.get_value("Employee", emp, ["name", "employee_name", "user_id", "cell_number"]
+			+ ([TOKEN_FIELD] if has_token else []), as_dict=True)
+		if not row:
+			frappe.throw(_("Employee {0} not found.").format(emp))
+		via = []
+		if row.user_id and frappe.db.get_value("User", row.user_id, "enabled"):
+			users.append(row.user_id)
+			via.append(_("bell"))
+		token = row.get(TOKEN_FIELD) or ""
+		if token.startswith("ExponentPushToken"):
+			extra_tokens.add(token)
+			via.append(_("app"))
+		if row.cell_number:
+			mobiles.append(row.cell_number)
+			via.append(_("WhatsApp") if whatsapp_on else _("WhatsApp (off)"))
+		reached.append({"employee": row.name, "name": row.employee_name or row.name, "via": via})
+	for address in addresses:
+		user = frappe.db.get_value("User", {"name": address, "enabled": 1}) or frappe.db.get_value(
+			"User", {"email": address, "enabled": 1})
+		if user:
+			users.append(user)
+		elif frappe.utils.validate_email_address(address):
+			mails.append(address)
+		else:
+			unknown.append(address)
+	if unknown:
+		frappe.throw(_("Not a user or a valid email address: {0}").format(", ".join(unknown)))
+	users = list(dict.fromkeys(users))  # an employee's login may also have been typed
+	tokens = set(extra_tokens)
+	if users:
+		# from Administrator, so a tester notifying their own login still gets the bell
+		enqueue_create_notification(users, {"type": "Alert", "document_type": doc.doctype, "document_name": doc.name,
+			"subject": subject, "from_user": "Administrator"})
+		tokens.update(user_tokens(users).values())
+		tokens.update(employee_tokens(frappe.get_all("Employee", filters={"user_id": ["in", users]}, pluck="name",
+			ignore_permissions=True)).values())
+	if tokens:
+		body = " · ".join(filter(None, [doc.end_location, doc.wo_id and f"WO {doc.wo_id}", doc.get("area"),
+			_("Stage: {0}").format(doc.stage)]))
+		_queue(list(tokens), _("[Test] FTTH work order sent to you: {0}").format(STAGE_TITLES.get(doc.stage, doc.stage)),
+			body or doc.name, {"type": "ftth_work_order", "work_order": doc.name, "stage": doc.stage})
+	if mails:
+		frappe.sendmail(recipients=mails, subject=subject, reference_doctype=doc.doctype, reference_name=doc.name,
+			message=_("Work order {0} was sent on and is now at: {1}.").format(doc.name, doc.stage)
+			+ "<br>" + frappe.utils.get_url_to_form(doc.doctype, doc.name))
+	# 2026-12-23: WhatsApp to the chosen employees' mobiles, same template as a real send (send_whatsapp);
+	# send_template does nothing while WhatsApp Settings is disabled
+	if mobiles and whatsapp_on:
+		from emp_tracking.emp_tracking.doctype.whatsapp_settings.whatsapp_settings import send_template
+
+		send_template(mobiles, frappe.db.get_single_value("WhatsApp Settings", "project_stage_template"),
+			[doc.name, doc.end_location or doc.wo_id, _("Test"), doc.stage],
+			reference_doctype=doc.doctype, reference_name=doc.name)
+	names = users + mails + [r["name"] for r in reached]
+	doc.add_comment("Info", _("Test notification sent to: {0}").format(", ".join(dict.fromkeys(names))))
+	return {"users": users, "emails": mails, "phones": len(tokens), "employees": reached}
+
+
+# Date: 2026-12-23
+def push_stage(doc, users):
+	"""Phone push (EmployeeTracker app) to whoever the work order was just sent to. User: "add
+	notification for everyone like if sent to area manager or fiber team or project head".
+
+	Goes to the same people as the bell (stage_users, minus the sender): each login's own app token
+	(User.custom_expo_push_token, the app's manager login) and the token of the Employee linked to
+	that login. At Splicing the splicing team's phones are added (field_app.splicer_tokens). One
+	push per phone; queued after the save commits and never fails the save (errors go to the Error Log)."""
+	try:
+		from emp_tracking.app_push import _queue, user_tokens
+		from emp_tracking.complaint_push import employee_tokens
+
+		tokens = set(user_tokens(users).values())
+		if users:
+			employees = frappe.get_all("Employee", filters={"user_id": ["in", users]}, pluck="name",
+				ignore_permissions=True)
+			tokens.update(employee_tokens(employees).values())
+		if doc.stage == SPLICING:
+			from emp_tracking.ftth.field_app import splicer_tokens
+
+			tokens.update(splicer_tokens(doc))
+		# the sender's own phone is never told, even when it is also on a record above
+		sender = frappe.session.user
+		tokens -= set(user_tokens([sender]).values())
+		tokens -= set(employee_tokens(frappe.get_all("Employee", filters={"user_id": sender}, pluck="name",
+			ignore_permissions=True)).values())
+		if not tokens:
+			return
+		owner = STAGE_TITLES.get(doc.stage, doc.stage)
+		body = " · ".join(filter(None, [doc.end_location, doc.wo_id and f"WO {doc.wo_id}", doc.get("area"),
+			_("Stage: {0}").format(doc.stage)]))
+		_queue(list(tokens), _("FTTH work order sent to you: {0}").format(owner), body or doc.name,
+			{"type": "ftth_work_order", "work_order": doc.name, "stage": doc.stage})
+	except Exception:
+		frappe.log_error(title=f"FTTH stage push {doc.name}")
+
+
+# Date: 2026-12-23
+def notify_splicing_photos(doc):
+	"""Both splicing photos are in (from the mobile app): the work order waits at Splicing for its Area Manager
+	to check them and send it to the Project Head (user: "area manager should check photos and send to project
+	head"; before, the second photo sent it straight on). Tells the work order's Area Manager login (else every
+	Area Manager, as stage_users does): bell + phone push. Nobody while testing is on (FTTH Settings). Never
+	fails the upload: errors go to the Error Log."""
+	try:
+		if test_notify_on():
+			return
+		users = [doc.area_manager_user] if doc.get("area_manager_user") else users_with_role("Area Manager")
+		if not users:
+			return
+		subject = _("{0} ({1}): splicing photos uploaded, check them and send to Project Head").format(
+			doc.name, doc.end_location or doc.wo_id or "")
+		enqueue_create_notification(users, {"type": "Alert", "document_type": doc.doctype,
+			"document_name": doc.name, "subject": subject, "from_user": "Administrator"})
+		from emp_tracking.app_push import _queue, user_tokens
+		from emp_tracking.complaint_push import employee_tokens
+
+		tokens = set(user_tokens(users).values())
+		tokens.update(employee_tokens(frappe.get_all("Employee", filters={"user_id": ["in", users]}, pluck="name",
+			ignore_permissions=True)).values())
+		if tokens:
+			body = " · ".join(filter(None, [doc.end_location, doc.wo_id and f"WO {doc.wo_id}", doc.get("area")]))
+			_queue(list(tokens), _("Splicing photos uploaded: check and send to Project Head"), body or doc.name,
+				{"type": "ftth_work_order", "work_order": doc.name, "stage": doc.stage})
+	except Exception:
+		frappe.log_error(title=f"FTTH splicing photos notice {doc.name}")
 
 
 # Date: 2026-10-29
@@ -199,8 +485,9 @@ def stage_users(doc):
 		return [u for u in users_with_role("Fiber Team") if u not in team_logins]
 	if doc.stage == SPLICING:
 		return users_with_role("Splicing Team")
-	if doc.stage == BILLING:
-		return users_with_role("Accounts User") + users_with_role("Accounts Manager")
+	if doc.stage in ACCOUNTS_STAGES:  # 2026-12-19: AT & HOTO too (was Project Head)
+		# 2026-12-23: once per person (a user with both roles was listed and notified twice)
+		return list(dict.fromkeys(users_with_role("Accounts User") + users_with_role("Accounts Manager")))
 	return []  # Closed / Cancelled: nobody has to act (Project Heads get the WhatsApp only)
 
 
@@ -209,8 +496,12 @@ def stage_mobiles(doc):
 	"""Mobile numbers for the WhatsApp message. Fiber and splicing staff have no login, so their
 	numbers come from the Fiber Team / Field Staff records the work order points to."""
 	numbers = []
+	sender = frappe.session.user
 	if doc.stage == FIBER_WORK and doc.get("fiber_team"):
-		numbers.append(frappe.db.get_value("Fiber Team", doc.fiber_team, "contact_no"))
+		contact, login = frappe.db.get_value("Fiber Team", doc.fiber_team, ["contact_no", "team_login"]) or (None, None)
+		# 2026-12-19: the team moved it to its own step itself: no WhatsApp to its own number
+		if login != sender:
+			numbers.append(contact)
 	if doc.stage == SPLICING:
 		# 2026-12-04: + teams 3 and 4
 		for field in ("splicer", "assistant_splicer", "splicer_2", "rider_1", "rider_2", "splicer_3",
@@ -220,8 +511,17 @@ def stage_mobiles(doc):
 	if doc.stage in AREA_MANAGER_STAGES and doc.get("area_manager_no") and not doc.get("area_manager_user"):
 		numbers.append(doc.area_manager_no)
 	users = users_with_role("Project Head") if doc.stage in FINISHED else stage_users(doc)
-	numbers += mobiles_of_users(users)
-	return [n for n in numbers if n]
+	# 2026-12-19: not the sender's own login (the bell already skips them, see on_update)
+	numbers += mobiles_of_users([u for u in users if u != sender])
+	# 2026-12-19: nor their own mobile when it is also on a record above (compared by the last 10 digits)
+	own = {digits_tail(n) for n in mobiles_of_users([sender])} - {""}
+	return [n for n in numbers if n and digits_tail(n) not in own]
+
+
+# Date: 2026-12-19
+def digits_tail(number):
+	"""Last 10 digits of a phone number, so "+91 98765 43210" and "9876543210" compare equal."""
+	return "".join(ch for ch in str(number or "") if ch.isdigit())[-10:]
 
 
 # Date: 2026-10-29
@@ -274,12 +574,19 @@ def make_network_link(doc):
 		doc.db_set(NETWORK_LINK_FIELD, link_id, update_modified=False)
 		return
 	# Area is plain text on the work order but a Link on Network Link: match it to an Area record
+	from emp_tracking.emp_tracking.doctype.area.area import team_area_of  # 2026-12-19
+
 	area = find_area(doc.get("area"))
+	# 2026-12-23: the link only keeps the Team Area, so when the Area text matches no Area record (FTTH-41496:
+	# GIS Node "Salunkhe Vihar", Area master "Salunke Vihar") the GIS Node's own Team Area is used instead
+	team_area = team_area_of(area) if area else None
+	if not team_area and doc.get("gis"):
+		team_area = frappe.db.get_value("GIS Node", doc.gis, "team_area")
 	missing = []
 	if not link_id:
 		missing.append(_("RKBG Link ID"))
-	if not area:
-		missing.append(_("Area (must match an Area record)"))
+	if not team_area:
+		missing.append(_("Area (must match an Area record, or a GIS Node with a Team Area)"))
 	if not doc.get("end_location"):
 		missing.append(_("End Location Name"))
 	if missing:
@@ -301,7 +608,8 @@ def make_network_link(doc):
 		"project": doc.name,
 		"society_building": doc.end_location,
 		"location": doc.end_location,
-		"area": area,
+		# 2026-12-19: the link holds the team area (Team Area master), not the locality
+		"area": team_area,
 		"latitude": doc.get("latitude") or None,
 		"longitude": doc.get("longitude") or None,
 		"maintenance_responsibility": "RKBG",
@@ -321,11 +629,12 @@ def make_network_link(doc):
 
 # Date: 2026-10-31
 def find_area(text):
-	"""Area record for the work order's Area text: exact name first, then a name containing it."""
+	"""Area record for the work order's Area text: exact name first, then a name containing it.
+	2026-12-19: a Team Area name ("Area 3") is returned as it is too."""
 	text = (text or "").strip()
 	if not text:
 		return None
-	if frappe.db.exists("Area", text):
+	if frappe.db.exists("Area", text) or frappe.db.exists("Team Area", text):
 		return text
 	return frappe.db.get_value("Area", {"area_name": ["like", f"%{text}%"]}, "name")
 
@@ -339,7 +648,11 @@ def create_network_link(work_order):
 	doc.check_permission("write")
 	if not doc.hoto_date:
 		frappe.throw(_("Fill the HOTO Date first."))
-	make_network_link(doc)
+	# 2026-12-23: the Network Link, then the other masters (FTTH Master Data, Link Register, Area, Node Site,
+	# Site, KMZ map), as when the HOTO Date is entered
+	from emp_tracking.ftth.close_sync import push_to_masters
+
+	push_to_masters(doc, "handover")
 	return doc.get(NETWORK_LINK_FIELD)
 
 
@@ -352,6 +665,8 @@ def make_custom_fields():
 	create_custom_fields({WORK_ORDER: [{
 		"fieldname": NETWORK_LINK_FIELD, "label": "Network Link (Maintenance)", "fieldtype": "Link",
 		"options": "Network Link", "insert_after": "hoto_signature_status", "read_only": 1, "no_copy": 1,
+		# 2026-12-19: Billing tab level, hidden from Project Head (FIELD_LEVELS 6)
+		"permlevel": 6,
 		"description": "Made when the HOTO Date is entered; complaints are traced to this link.",
 	}]}, update=True)
 
@@ -371,7 +686,7 @@ def grant_permissions():
 			_grant(doctype, role, ("select", "read"))
 	# 2026-12-02: Project Head may add a vendor missing from the master straight from the work
 	# order's Extract & Fill ("create it?" prompt, user's request)
-	_grant("IBD Team", "Project Head", ("select", "read", "create", "write"))
+	_grant("OH Vendor", "Project Head", ("select", "read", "create", "write"))
 
 
 # Date: 2026-10-29
@@ -416,7 +731,9 @@ def apply_field_levels():
 			if not frappe.db.exists("Custom DocPerm", {"parent": WORK_ORDER, "role": role, "permlevel": level}):
 				frappe.get_doc({"doctype": "Custom DocPerm", "parent": WORK_ORDER, "parenttype": "DocType",
 					"parentfield": "permissions", "role": role, "permlevel": level}).insert(ignore_permissions=True)
-			update_permission_property(WORK_ORDER, role, level, "read", 1, validate=False)
+			# 2026-12-19: except the levels the role may not see (LEVEL_READ_DENIED)
+			can_read = 0 if level in read_denied(role) else 1
+			update_permission_property(WORK_ORDER, role, level, "read", can_read, validate=False)
 			# Explicit 0 too, so taking a level away in LEVEL_WRITERS takes effect on the next migrate
 			can_write = 1 if level in LEVEL_WRITERS.get(role, ()) else 0
 			update_permission_property(WORK_ORDER, role, level, "write", can_write, validate=False)

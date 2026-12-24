@@ -23,14 +23,18 @@
 //   2026-10-27  "Topology" button: opens the Network Topology page on this node.
 //   2026-11-28  Area dropdown (all Areas, with their team area) on the Area text field; a
 //               locality in a team area fills the Team Area; Team Area offers Area 1-6 only.
+//   2026-12-19  "Create new area?": Area Code optional, no "NOC-<NAME>" default; blank = Series No.
+//   2026-12-19  Area 1-6 are the Team Area master now: Team Area needs no filter, every Area is a
+//               locality, and a typed team area name ("Area 3") fills Team Area instead of asking to
+//               create a new Area.
+//   2026-12-19  "Create new area?" asks for the Pincode (new Area field); Area Code is always the
+//               Series No, given by the server.
 // ---------------------------------------------------------------------------------------------
 
 // Form events: when a saved GIS Node is opened or reloaded, draw its site diagram.
+// 2026-11-28: Team Area is one of the six team areas (its Area Manager then fills on save);
+// 2026-12-19: the field links to the Team Area master, so no set_query filter is needed.
 frappe.ui.form.on("GIS Node", {
-	// 2026-11-28: Team Area is one of the six team areas (its Area Manager then fills on save)
-	setup(frm) {
-		frm.set_query("team_area", () => ({ filters: { is_team_area: 1 } }));
-	},
 	// 2026-11-28 (user: "in GIS node no dropdown for area"): Area stays free text (242 nodes have
 	// spellings not in the Area list), with every Area offered as a dropdown while typing / on click
 	onload_post_render(frm) {
@@ -41,8 +45,14 @@ frappe.ui.form.on("GIS Node", {
 	async area(frm) {
 		const typed = (frm.doc.area || "").trim();
 		if (!typed) return;
-		const found = await frappe.db.get_list("Area", { filters: { name: ["like", typed] }, fields: ["name", "team_area", "is_team_area"], limit: 1 });
+		const found = await frappe.db.get_list("Area", { filters: { name: ["like", typed] }, fields: ["name", "team_area"], limit: 1 });
 		if (!found.length) {
+			// 2026-12-19: a team area's name ("Area 3") is a Team Area, not a new locality
+			const team = await frappe.db.get_list("Team Area", { filters: { name: ["like", typed] }, fields: ["name"], limit: 1 });
+			if (team.length) {
+				if (!frm.doc.team_area) frm.set_value("team_area", team[0].name);
+				return;
+			}
 			ask_create_area(frm, typed);
 			return;
 		}
@@ -51,8 +61,7 @@ frappe.ui.form.on("GIS Node", {
 			frm.set_value("area", a.name); // "hadapsar" -> "Hadapsar": the Area's own spelling
 			return;
 		}
-		const team = a.is_team_area ? a.name : a.team_area;
-		if (team && !frm.doc.team_area) frm.set_value("team_area", team);
+		if (a.team_area && !frm.doc.team_area) frm.set_value("team_area", a.team_area);
 	},
 	// Date: 2026-10-07
 	refresh(frm) {
@@ -85,8 +94,8 @@ async function area_suggestions(frm) {
 	if (!field || !field.$input || field.$input.data("gn-areas")) return;
 	field.$input.data("gn-areas", 1);
 	if (!GN_AREAS) {
-		GN_AREAS = (await frappe.db.get_list("Area", { fields: ["name", "team_area", "is_team_area"], order_by: "name asc", limit: 1000 }))
-			.filter((a) => !a.is_team_area)
+		// 2026-12-19: every Area is a locality (Area 1-6 are the Team Area master)
+		GN_AREAS = (await frappe.db.get_list("Area", { fields: ["name", "team_area"], order_by: "name asc", limit: 1000 }))
 			.map((a) => ({ label: a.team_area ? `${a.name}  ·  ${a.team_area}` : a.name, value: a.name }));
 	}
 	const aw = new Awesomplete(field.$input.get(0), { list: GN_AREAS, minChars: 0, maxItems: 50, autoFirst: true,
@@ -102,19 +111,20 @@ async function area_suggestions(frm) {
 // ask should I create new"). Yes -> a new locality Area with its Team Area and a code; No -> the
 // typed text stays as it is.
 function ask_create_area(frm, name) {
-	const code = "NOC-" + name.toUpperCase().replace(/[^A-Z0-9]+/g, "-").replace(/^-|-$/g, "");
 	const d = new frappe.ui.Dialog({
 		title: __("Create new area?"),
 		fields: [
 			{ fieldtype: "HTML", fieldname: "q", options: `<p>${__("\"{0}\" is not in the Area list. Create it as a new area?", [frappe.utils.escape_html(name)])}</p>` },
 			{ fieldtype: "Data", fieldname: "area_name", label: __("Area Name"), default: name, reqd: 1 },
-			{ fieldtype: "Link", fieldname: "team_area", label: __("Team Area"), options: "Area", default: frm.doc.team_area,
-				get_query: () => ({ filters: { is_team_area: 1 } }), description: __("Area 1-6 this place belongs to") },
-			{ fieldtype: "Data", fieldname: "area_code", label: __("Area Code"), default: code, reqd: 1 },
+			{ fieldtype: "Link", fieldname: "team_area", label: __("Team Area"), options: "Team Area", default: frm.doc.team_area,
+				description: __("Area 1-6 this place belongs to") },
+			// 2026-12-19: Area Code is always the Series No (Area.before_insert); the pincode has its own field
+			{ fieldtype: "Data", fieldname: "pincode", label: __("Pincode"), length: 6,
+				description: __("6 digits, optional. The Area Code is given automatically (ARE-00182 ...).") },
 		],
 		primary_action_label: __("Yes, create"),
 		primary_action: async (v) => {
-			const doc = await frappe.db.insert({ doctype: "Area", area_name: v.area_name.trim(), area_code: v.area_code,
+			const doc = await frappe.db.insert({ doctype: "Area", area_name: v.area_name.trim(), pincode: v.pincode || null,
 				status: "Active", team_area: v.team_area || null });
 			d.hide();
 			GN_AREAS = null; // the dropdown reloads with the new area

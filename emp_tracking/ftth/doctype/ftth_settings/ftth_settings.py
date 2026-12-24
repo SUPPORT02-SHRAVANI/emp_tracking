@@ -12,6 +12,8 @@
 #               (ftth_mail.mail_suggestions), where more addresses can be added.
 #   2026-12-10  Road Route Provider (road_route_provider): OpenStreetMap (OSRM), no key, the default; or
 #               OpenRouteService with its key (ftth_work_order.road_route).
+#   2026-12-23  Testing section: "Testing: ask who to notify on Send" (test_notify). While ticked, a sent work
+#               order notifies only the address(es) typed in the form's box (ftth_stages.notify_test).
 
 import frappe
 from frappe import _

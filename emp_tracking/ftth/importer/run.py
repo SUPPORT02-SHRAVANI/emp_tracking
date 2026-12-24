@@ -5,6 +5,7 @@
 Change log
   2026-10-29  billing_to_work_orders(): billing rows without a Link ID fill the Billing tab of the
               work order with the same building name (and GIS; RFS month breaks ties).
+  2026-12-19  Vendors go to the "OH Vendor" master (the IBD Team doctype was renamed).
 """
 
 import shutil
@@ -220,7 +221,8 @@ class Importer:
 		self.gis_codes = existing
 		vendors = set(self.data.ibd_teams) | {l["vendor"] for l in self.data.links.values() if l.get("vendor")}
 		for name in sorted(vendors):
-			self.ensure("IBD Team", "team_name", name)
+
+			self.ensure("OH Vendor", "team_name", name)
 		for name in sorted(self.data.fiber_teams):
 			self.ensure("Fiber Team", "team_name", name)
 		frappe.db.commit()
@@ -279,7 +281,7 @@ class Importer:
 		values, hvalues = [], []
 		for lid in sorted(link_ids):
 			r = dict(self.data.links.get(lid, {"link_id": lid}))
-			r["vendor"] = self.canonical("IBD Team", r.get("vendor"))
+			r["vendor"] = self.canonical("OH Vendor", r.get("vendor"))
 			r["supervisor"] = self.canonical("Field Staff", r.get("supervisor"))
 			hotos = self.data.hotos.get(lid, [])
 			if lid in have:
@@ -390,7 +392,7 @@ class Importer:
 			values = {k: v for k, v in rec.items() if v not in (None, "") and k != "wo_id"}
 			if values.get("gis") and not self._gis(values["gis"]):
 				values.pop("gis")
-			for link_field, doctype in (("ibd_team", "IBD Team"), ("fiber_team", "Fiber Team"),
+			for link_field, doctype in (("ibd_team", "OH Vendor"), ("fiber_team", "Fiber Team"),
 										("splicer", "Field Staff"), ("assistant_splicer", "Field Staff"),
 										("splicer_2", "Field Staff"), ("rider_1", "Field Staff"), ("rider_2", "Field Staff")):
 				if values.get(link_field):

@@ -11,6 +11,7 @@
   "unique_cut_days",
   "second_area_distance_m",
   "complaint_edit_approver",
+  "demo_area_manager",
   "own_fiber_rfo",
   "outage_days_per_month",
   "cb_complaints",
@@ -50,6 +51,12 @@
   "tab_formulas",
   "formula_table",
   "formulas",
+  "tab_underground",
+  "ug_help",
+  "ug_site_url",
+  "cb_underground",
+  "ug_api_key",
+  "ug_api_secret",
   "tab_more",
   "more"
  ],
@@ -95,6 +102,13 @@
    "fieldname": "complaint_edit_approver",
    "fieldtype": "Link",
    "label": "Complaint edit approver",
+   "options": "User"
+  },
+  {
+   "description": "Area Manager login used for demos / testing. It sees every complaint assigned to any Area Manager, not only its own. Other Area Managers still see only their own complaints. Leave empty for none.",
+   "fieldname": "demo_area_manager",
+   "fieldtype": "Link",
+   "label": "Demo Area Manager",
    "options": "User"
   },
   {
@@ -335,6 +349,42 @@
    "label": "Formulas"
   },
   {
+   "fieldname": "tab_underground",
+   "fieldtype": "Tab Break",
+   "label": "Underground",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "ug_help",
+   "fieldtype": "HTML",
+   "options": "<p class=\"text-muted\">Used by the Admin Dashboard when the Underground app is not installed on this site: its figures are read from the UG site with this API key. Make the key on the UG site for a user who may open the UG Dashboard (UG Settings decides whether amounts are shown). Leave empty when Underground runs on this same site.</p>",
+   "permlevel": 1
+  },
+  {
+   "description": "e.g. https://ug.example.com",
+   "fieldname": "ug_site_url",
+   "fieldtype": "Data",
+   "label": "Underground Site URL",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "cb_underground",
+   "fieldtype": "Column Break",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "ug_api_key",
+   "fieldtype": "Data",
+   "label": "API Key",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "ug_api_secret",
+   "fieldtype": "Password",
+   "label": "API Secret",
+   "permlevel": 1
+  },
+  {
    "fieldname": "tab_more",
    "fieldtype": "Tab Break",
    "label": "Other Settings"
@@ -347,7 +397,7 @@
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-12-16 12:00:00.000000",
+ "modified": "2026-12-22 15:00:00.000000",
  "modified_by": "Administrator",
  "module": "Emp Tracking",
  "name": "EVision Settings",
@@ -374,6 +424,12 @@
   {
    "role": "All",
    "read": 1
+  },
+  {
+   "role": "System Manager",
+   "permlevel": 1,
+   "read": 1,
+   "write": 1
   }
  ],
  "sort_field": "modified",

@@ -93,6 +93,9 @@
 #               field_job_history: for the Splicer / Assistant Splicer, what happened on this complaint
 #               so far and the earlier complaints on the same route (who worked, how long, RFO, where
 #               the fault was, fibre pulled, photos).
+#   2026-12-19  Team Area and 2nd Team Area link to the new Team Area master (Area 1-6 moved out of
+#               Area). A LINKID's Area is now always its team area, so the complaint's locality is
+#               taken from it only when it names an Area (locality).
 # ---------------------------------------------------------------------------------------------
 
 import json
@@ -367,7 +370,8 @@ class ComplaintInformation(Document):
 				if not self.society_name and link.society_building:
 					self.society_name = link.society_building
 				# 2026-12-12: the Area is a locality; a link filed under a team area (Area 1-6) gives none
-				if not self.area and link.area and not frappe.db.get_value("Area", link.area, "is_team_area"):
+				# 2026-12-19: team areas are the Team Area master, so "a locality" = an existing Area
+				if not self.area and link.area and frappe.db.exists("Area", link.area):
 					self.area = link.area
 				# 2026-12-15: the link's vendor only when the LINKID is set or changed (this replaces the
 				# field's fetch_from + fetch_if_empty, which put the vendor back on every save after NOC

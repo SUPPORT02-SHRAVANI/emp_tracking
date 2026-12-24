@@ -180,12 +180,12 @@
   {
    "fieldname": "ibd_team",
    "fieldtype": "Data",
-   "label": "IBD Team"
+   "label": "Vendor"
   },
   {
    "fieldname": "ibd_team_no",
    "fieldtype": "Data",
-   "label": "IBD Team No"
+   "label": "Vendor No"
   },
   {
    "fieldname": "company_engg_name",
@@ -441,7 +441,7 @@
  "issingle": 0,
  "istable": 0,
  "links": [],
- "modified": "2026-12-02 12:00:00.000000",
+ "modified": "2026-12-19 20:00:00.000000",
  "modified_by": "Administrator",
  "module": "FTTH",
  "name": "FTTH Master Data",

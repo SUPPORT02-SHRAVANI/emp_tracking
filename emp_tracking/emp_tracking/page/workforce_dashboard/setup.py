@@ -140,6 +140,26 @@ Change log:
 	2026-12-16  Master Data (OverHead and NOC sidebars): "RFO Types" (the new RFO Type master).
 	2026-12-16  NOC > Complaints: "Operations Overview" page (Operations Managers' areas: complaints, SLA, crews).
 	2026-12-16  ...removed again the same day (user: no overview on the web; it is in the mobile app's Areas tab).
+	2026-12-17  NOC tile also for the new NOC Manager role. NOC Reports, Performance & Teams and Settings
+	            belong to NOC Manager, so a NOC executive's sidebar no longer lists them (noc_access.py).
+	2026-12-19  OverHead Project: "Fiber Store" (Fiber Dashboard, Cable Inward / Outward) and "Teams"
+	            (Fiber Teams) sections off the menu (user: remove fiber from the overhead project, menu
+	            only); their doctypes, dashboard and data are kept.
+	2026-12-19  OverHead Project > Network: "Upload KMZ" off the menu too (KMZ Upload doctype kept).
+	2026-12-19  Master Data: "Team Areas" (new Team Area master, Area 1-6) after "Areas"; Areas opens a
+	            plain list now (Area is no longer a tree).
+	2026-12-19  Employee tracking screens switched off for now (user: "for now disable emp Tracking
+	            module"; chose the screens only, NOC and OverHead untouched): EMP_TRACKING_OFF. Workforce
+	            Dashboard, Employee Performance and Employee Roster open for System Manager only, the
+	            WorkForce workspace is hidden and the HOME_ROLES land on the desk home. Set the flag to
+	            False and migrate to bring them back (apply_emp_tracking_switch).
+	2026-12-22  "Admin" section with the "Admin Dashboard" page (OH, NOC and Underground together) on top
+	            of the OverHead Project and NOC Operations menus; System Manager only (the page's role).
+	2026-12-23  OverHead Project > FTTH: "Work Orders" was split into "Pending Work Orders" and "Done Work
+	            Orders" for a trial (a filter, then a report, then a pending mode of the list); the same day
+	            it is one "Work Orders" link again (user: "dont make separate make one wo only like before").
+	2026-12-23  OverHead Project > FTTH: "Work Statuses" (new FTTH Work Status master, the work order's
+	            Work Status / Issue choices; user: "make its master").
 """
 
 import json
@@ -165,7 +185,8 @@ SIDEBAR = "Emp Tracking"
 # Who sees each module tile (System Manager sees all). Emp Tracking keeps TILE_ROLES, as EVision had.
 OH_TILE_ROLES = ["Project Head", "Area Manager", "Fiber Team", "Splicing Team", "Accounts User", "Accounts Manager",
 	"FTTH Manager", "FTTH User", "Management", "System Manager"]
-NOC_TILE_ROLES = ["NOC Head", "Maintenance Agent", "Management", "System Manager"]
+# 2026-12-17: + NOC Manager (emp_tracking/noc_access.py)
+NOC_TILE_ROLES = ["NOC Head", "NOC Manager", "Maintenance Agent", "Management", "System Manager"]
 # Earlier names of the menu; their tiles and sidebars are deleted by make_navigation()
 # 2026-10-29: "EVision" added; "OverHead Project" removed (it is a module tile again).
 # 2026-11-17: "EVision" taken out again: it is a tile once more (EVISION_TILE).
@@ -206,6 +227,15 @@ HOME_PAGE = "desk/workforce-dashboard"
 # After login Frappe sends a user to the first of their roles that has a home page; without one it falls
 # back to the portal / website home page, which on this site is the Helpdesk portal.
 HOME_ROLES = ["Employee", "Team Lead", "HR Manager", "HR User", "Finance Manager", "Management"]
+# 2026-12-19: employee tracking screens off for now (user: "for now disable emp Tracking module").
+# True: OFF_PAGES open for System Manager only, OFF_WORKSPACES hidden, HOME_ROLES land on OFF_HOME_PAGE
+# (the desk home; an empty home page would send them to the Helpdesk portal, see above).
+# False + migrate: the pages get their own roles back from their JSON, and everything else returns.
+# NOC Operations and OverHead Project share the "Emp Tracking" module and are not affected.
+EMP_TRACKING_OFF = True
+OFF_PAGES = ("workforce-dashboard", "employee-performance", "employee-roster")
+OFF_WORKSPACES = ("WorkForce",)
+OFF_HOME_PAGE = "desk"
 
 CUSTOM_FIELDS = {
 	"Task": [
@@ -374,6 +404,50 @@ def after_migrate():
 		add_hr_setup_employee_shortcut()
 	except Exception:
 		frappe.log_error(title="emp_tracking: adding the Employee tile to HR Setup failed")
+	# 2026-12-19: employee tracking screens on / off (EMP_TRACKING_OFF). Last, since the page sync
+	# earlier in the migrate may have put the pages' own roles back.
+	try:
+		apply_emp_tracking_switch()
+	except Exception:
+		frappe.log_error(title="emp_tracking: switching the employee tracking screens failed")
+
+
+# Date: 2026-12-19
+# User: "for now disable emp Tracking module" (chose: the employee tracking screens only).
+# Off: each OFF_PAGES page is opened to System Manager only. Its Has Role rows are written straight
+# to the database: saving a standard Page in developer mode would write the change into the app's
+# page JSON. Sidebars list a page only to users who may open it, so the menu entries go too. The
+# OFF_WORKSPACES are hidden, and HOME_ROLES whose home page is the Workforce Dashboard land on the
+# desk home instead.
+# On: the pages' roles are reloaded from their JSON files (force), the workspaces shown and the
+# home page set back to HOME_PAGE. Runs after every migrate (after_migrate), so a page sync that
+# restores the JSON roles is undone again while the flag is on.
+def apply_emp_tracking_switch():
+	if EMP_TRACKING_OFF:
+		for page in OFF_PAGES:
+			if not frappe.db.exists("Page", page):
+				continue
+			frappe.db.delete("Has Role", {"parenttype": "Page", "parent": page})
+			frappe.get_doc({"doctype": "Has Role", "parenttype": "Page", "parentfield": "roles", "parent": page,
+				"role": "System Manager", "idx": 1}).db_insert()
+		for ws in OFF_WORKSPACES:
+			if frappe.db.exists("Workspace", ws):
+				frappe.db.set_value("Workspace", ws, "is_hidden", 1, update_modified=False)
+		for role in HOME_ROLES:
+			if frappe.db.get_value("Role", role, "home_page") == HOME_PAGE:
+				frappe.db.set_value("Role", role, "home_page", OFF_HOME_PAGE, update_modified=False)
+	else:
+		for page in OFF_PAGES:
+			if frappe.db.exists("Page", page):
+				frappe.reload_doc("emp_tracking", "page", page.replace("-", "_"), force=True)
+		for ws in OFF_WORKSPACES:
+			if frappe.db.exists("Workspace", ws):
+				frappe.db.set_value("Workspace", ws, "is_hidden", 0, update_modified=False)
+		for role in HOME_ROLES:
+			if frappe.db.get_value("Role", role, "home_page") == OFF_HOME_PAGE:
+				frappe.db.set_value("Role", role, "home_page", HOME_PAGE, update_modified=False)
+	frappe.cache.delete_key("home_page")
+	frappe.clear_cache()
 
 
 # Date: 2026-12-11
@@ -691,9 +765,11 @@ def make_roles():
 def make_home_pages():
 	"""Land dashboard users on the dashboard page instead of the portal after login."""
 	frappe.only_for("System Manager")
+	# 2026-12-19: while the employee tracking screens are off, the desk home (EMP_TRACKING_OFF)
+	home = OFF_HOME_PAGE if EMP_TRACKING_OFF else HOME_PAGE
 	for role in HOME_ROLES:
 		if frappe.db.exists("Role", role):
-			frappe.db.set_value("Role", role, {"home_page": HOME_PAGE, "desk_access": 1})
+			frappe.db.set_value("Role", role, {"home_page": home, "desk_access": 1})
 
 	# Desk access is decided by user type; make sure the demo logins are desk users.
 	for user in frappe.get_all("User", filters={"name": ["like", "%@demo.local"]}, pluck="name"):
@@ -764,7 +840,9 @@ def oh_menu():
 	# links to that doctype, so the URL link switched the menu to "Emp Tracking" (main site). The
 	# route_options "{}" makes Frappe open the list, not the tree view (Area is a tree doctype).
 	master_data = [
-		dict(doctype("Areas", "Area"), route_options="{}"),  # the list (+ Add); "Team view" opens the tree
+		dict(doctype("Areas", "Area"), route_options="{}"),  # the list (+ Add); 2026-12-19: no tree any more
+		# 2026-12-19: Area 1-6 with their Area Manager (user: "make Area 1 to 6 different master")
+		doctype("Team Areas", "Team Area"),
 		doctype("GIS Nodes", "GIS Node"),
 		doctype("Sites", "Site"),
 		doctype("Network Links", "Network Link"),  # LINKIDs (Complaint LINKID)
@@ -775,8 +853,12 @@ def oh_menu():
 		# 2026-11-30: "Field Staff" taken off the menu (user: not needed in the sidebar); the doctype
 		# stays (Area / GIS Node managers link to it) and opens from the search bar.
 	]
+	# 2026-12-22: Admin Dashboard (OH + NOC + Underground in one page) on top of both module menus. The
+	# page is System Manager only, and Frappe shows a Page link only to users who can open it.
+	admin = [page("Admin Dashboard", "admin-dashboard")]
 	return {
 		"OverHead Project": {
+			"Admin": [dict(i) for i in admin],
 			# 2026-10-31: "Projects" (New Project) section removed: New Project was merged into
 			#             FTTH Work Order, listed here as "Work Orders".
 			"FTTH": [
@@ -785,29 +867,31 @@ def oh_menu():
 				# 2026-12-10: sites (new / pending ...) and billing dashboards (ftth/dashboards.py)
 				page("Sites Dashboard", "oh-sites-dashboard"),
 				page("Billing Dashboard", "oh-billing-dashboard"),
+				# 2026-12-23: one "Work Orders" link again (user: "dont make separate make one wo only like
+				#             before"), after a same-day trial of separate Pending / Done work order links.
 				doctype("Work Orders", "FTTH Work Order"),
 				doctype("FTTH Imports", "FTTH Import"),
 				# 2026-11-27: one row per FTTH site, from the Master Data sheet (9,730 ODN sites)
 				doctype("FTTH Master Data", "FTTH Master Data"),
+				# 2026-12-23: Work Status / Issue choices (user: "make its master")
+				doctype("Work Statuses", "FTTH Work Status"),
 			],
-			# 2026-10-26: cable drum register on ERPNext stock (emp_tracking/fiber_store.py)
-			"Fiber Store": [
-				url("Fiber Dashboard", "/app/dashboard-view/Fiber%20Store", "Stock Entry"),
-				url("Cable Inward / Outward", "/app/stock-entry?custom_fiber_direction=%5B%22is%22%2C%22set%22%5D", "Stock Entry"),
-			],
+			# 2026-12-19: "Fiber Store" section (Fiber Dashboard, Cable Inward / Outward; cable drum register
+			#             on ERPNext stock, emp_tracking/fiber_store.py) taken off the menu (user: "remove fiber
+			#             from the overhead project", menu only). The dashboard and stock entries stay and
+			#             open by URL / search bar.
 			# 2026-11-28: GIS Nodes / Sites moved to Master Data; the FTTH-only network screens stay
 			"Network": [
 				doctype("Link Register", "FTTH Link"),
 				page("KMZ Map", "kmz-map"),  # 2026-10-26: routes and pins on a map, with filters
-				doctype("Upload KMZ", "KMZ Upload"),  # 2026-10-26: whole KMZ, matched to nodes
+				# 2026-12-19: "Upload KMZ" (KMZ Upload: whole KMZ, matched to nodes) taken off the menu (user:
+				#             "upload KMZ also remove"); the doctype and uploads stay, search bar opens them.
 				page("Team Map", "team-map"),  # 2026-11-28: which team covers what, on one map
 			],
 			# 2026-11-28: shared with NOC (Areas, nodes, sites, links, teams, vendors, field staff)
 			"Master Data": [dict(i) for i in master_data],  # own copy per sidebar
-			# 2026-11-28: back on the menu (user could not find it): each fiber team has its Team Area
-			"Teams": [
-				doctype("Fiber Teams", "Fiber Team"),
-			],
+			# 2026-12-19: "Teams" section (Fiber Teams) taken off the menu with Fiber Store (same request); the
+			#             Fiber Team doctype stays (work orders link to it) and opens from the search bar.
 			# 2026-12-10: work order settings, named "OH Settings" on screen (doctype stays FTTH Settings)
 			"Settings": [
 				doctype("OH Settings", "FTTH Settings"),
@@ -826,6 +910,7 @@ def oh_menu():
 			],
 		},
 		NOC_TILE: {
+			"Admin": [dict(i) for i in admin],  # 2026-12-22
 			"Complaints": [
 				page("NOC Dashboard", "noc-dashboard"),
 				doctype("Complaints", "Complaint Information"),

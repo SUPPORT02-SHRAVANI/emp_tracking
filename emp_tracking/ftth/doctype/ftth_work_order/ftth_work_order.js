@@ -1,3 +1,5 @@
+
+
 // Copyright (c) 2026, Softworld and contributors
 // For license information, please see license.txt
 //
@@ -56,6 +58,149 @@
 //               (user: "remove the draw route button from the other tab"); lock_stopped_entry now
 //               shows / hides the Route Map button instead.
 //   2026-12-15  Send button drops btn-default, so its white label no longer vanishes on hover.
+//   2026-12-17  After Save, a popup offers the same "Send to ..." step at once (ask_send_after_save;
+//               user: "at least give a popup: send to this person"); "Later" keeps the button.
+//   2026-12-19  Extract & Fill also fills Customer Person Name / Customer Contact No from the MWO's
+//               "Site Contact Person" / "Site Contact No" lines (MESSAGE_FIELD_MAP).
+//   2026-12-19  Issue At / Issue Reason: the reason drop-down lists only the Issue At's reasons
+//               (ISSUE_REASONS, set_issue_reason_options); both stay open on a stopped work order.
+//   2026-12-19  "IBD Team / Vendor" is shown as "Vendor" (user: "it should be vendor only"); the
+//               field (ibd_team) and its IBD Team master are unchanged.
+//   2026-12-19  The IBD Team master is renamed "OH Vendor" (user: "rename IBD Team master to Vendor
+//               too"): vendor lookup and "create it now?" use OH Vendor.
+//   2026-12-19  Billing tab hidden from Project Head (user: "dont show billing data and tab to project
+//               head"), also when they hold another role that could read it (hide_billing_tab). The
+//               data itself is kept from them by permission levels 5 / 6 (ftth_stages.LEVEL_READ_DENIED).
+//   2026-12-19  Extract & Fill fills Connect From (Primary / Secondary) from the MWO's "Connect From
+//               Primary:- Y" / "Connect From Secondary:- Y" lines (get_connect_from); Cores Required is
+//               worked out on save (logic.cores_required).
+//   2026-12-19  Send confirms in a box who it was sent to and the stage it is at now (send_work_order;
+//               user: "after clicking on send to area manager it should give acknowledgement").
+//   2026-12-19  Billing tab shown to Accounts only (Accounts User / Accounts Manager / System Manager;
+//               hide_billing_tab, BILLING_ROLES); fields closed to everyone else on the server too.
+//   2026-12-19  B End Issue (tick = Yes) and New B End (shown only when ticked) moved into the "B end"
+//               section (user: "here only give B end issue yes or no, if yes then new b end"); the
+//               "Mail approval (Planning)" section is hidden from Area Managers (hide_mail_approval).
+//   2026-12-19  History tab (user: "make history tab for overhead work order too"): stage moves and
+//               every change (Vendor, Fiber Team, Splicers assigned / reassigned ...) with who and when
+//               (render_wo_history, server ftth/wo_history.py).
+//   2026-12-19  "AT & HOTO by Project Head" stage is now "AT & HOTO by Accounts" (user: "send AT & HOTO
+//               stage to accounts"): STAGE_OWNERS, KMZ_APPROVAL_STAGES and get_next_stage follow logic.py.
+//   2026-12-19  Splicer 1-4 list only Employees with Designation Splicer, Assistant Splicer 1-4 only
+//               "Assistant to the Splicer" (field_staff_sync.splicer_query; user: "it should take employee
+//               only whose designation is splicer").
+//   2026-12-19  No "Send to Area Manager" (button or popup) for the Area Manager themselves: an unsent work
+//               order at their own stage is not offered to the person it would notify (send_label,
+//               is_stage_owner; user: "i logged in as area manager still it is asking should i send to
+//               area manager?").
+//   2026-12-19  First Save of a new work order asks "Send to Area Manager?" too, then the mail question
+//               (user: "why no confirmation after sending to area manager from project head?": the
+//               first save asked only about the mail, so the work order stayed unsent and no "Sent"
+//               confirmation came). ask_send_after_save(frm, on_done); send_work_order returns its message.
+//   2026-12-19  Orange notice at Survey while Survey Distance is empty: the Survey is not finished, so no
+//               "Send to Fiber Team" even with a Fiber Team chosen (survey_distance_notice; user: "why no
+//               button to send to fiber team?").
+//   2026-12-19  Fiber Team locked until the Survey Distance is filled (lock_fiber_team, from
+//               lock_stopped_entry and the survey_distance trigger; user: "make survey distance required
+//               before choosing fiber team"). Server check: validate_fiber_team_after_survey.
+//   2026-12-19  "Splicing Snaps A & B" read-only on new work orders (proof_files_required), in
+//               lock_stopped_entry; older / imported ones keep the hand tick.
+//   2026-12-19  The next stage's own people see "Move to <step>" instead of "Send to <themselves>" (e.g.
+//               the Fiber Team on a work order the Area Manager did not send; send_label); the message
+//               says "Moved" when nobody else is told (user: "im logged in as fiber team why it is asking
+//               like this?").
+//   2026-12-21  No "Send to ...?" popup after Save (user: "it should not ask for it but when clicked on send
+//               to area manager then ask confirmation"): ask_send_after_save removed; the "Send to ..." /
+//               "Move to ..." button opens a confirmation first (confirm_send). The mail question after a
+//               first save stays.
+//   2026-12-21  Later stages' tabs / sections hidden until the work order gets there (user: "next tabs should
+//               not be visible if it is not needed or needed in next stage"): show_stage_tabs / STAGE_BLOCKS.
+//               Fiber & Splicing from Fiber Team Assignment (photos & video from Fiber Work, splicing teams
+//               from Splicer Assignment, splicing photos from Splicing), Distance & RFS from Final Details,
+//               Billing from AT & HOTO. A block that already has data always shows.
+//   2026-12-21  Route Video upload at Fiber Work saves the work order at once; the server sends it back to the
+//               Area Manager (user: "once they will upload the video, send it back to area manager").
+//   2026-12-21  Fiber Team photos & Route Video shown as soon as a Fiber Team is chosen (BLOCK_ALSO_WHEN), and
+//               the upload saves / sends at Fiber Team Assignment too (user, as Fiber Team on FTTH-41492, still
+//               unsent at Fiber Team Assignment: "why not able to upload video?").
+//   2026-12-22  "Download KMZ" (user: "give option to download kmz"): a form button and a button on the Route Map
+//               (beside "Edit KMZ route") download the Route Map as a .kmz (ftth.download_kmz, server
+//               download_kmz). Shown on saved work orders that have a Route Map.
+//   2026-12-22  "Issue Type" is labelled "Work Status / Issue" (user: "if cleared site why site issue"); with Site
+//               Status "Clear Site" its drop-down offers only Completed / WIP / Yet to Start / Cancelled
+//               (set_issue_type_options, PROGRESS_ISSUE_TYPES). Stored values are unchanged.
+//   2026-12-23  Later steps' tabs / sections hidden per person (user: "the next stage tab or the information
+//               should not be visible to a particular person"; chose "per person"): Area Manager sees up to
+//               Splicing, Fiber Team up to Fiber Work, Splicing Team up to Splicing, even when a later block
+//               holds data (view_limit / ROLE_LAST_STAGE). Office roles see as before.
+//   2026-12-23  Area Manager may upload the splicing photos (user: "for area manager give option to upload
+//               splicers photos"): write on level 4 (ftth_stages.LEVEL_WRITERS), Splicing section in view.
+//   2026-12-23  Project Head strictly by stage (user: "even to project head dont show stagewise tab"): a later
+//               tab / section shows only once the work order reaches it, even if it holds data
+//               (strict_stage); Project Head no longer in FULL_VIEW_ROLES.
+//   2026-12-23  ...and only the current stage's tab (user chose "only current stage's tab" after seeing Fiber &
+//               Splicing and Distance & RFS as Project Head): earlier stages' blocks hide too (BLOCK_UNTIL).
+//   2026-12-23  Same for the Area Manager (user: "same for area manager show only current stage tab"), in
+//               strict_stage; still never past Splicing (ROLE_LAST_STAGE).
+//   2026-12-23  Fix: whole tabs (Fiber & Splicing, Distance & RFS, Billing) were never hidden, only the sections
+//               inside them: Frappe 16 does not put tabs in frm.fields_dict, so set_df_property skipped them
+//               (user, as Project Head: "still seeing all tabs"). set_block_hidden / layout_tab hide the Tab
+//               object itself; hide_billing_tab uses it too.
+//   2026-12-23  Light colour per section inside each tab (user: "can you add light colors to subtabs"):
+//               tint_sections / WO_TINT_CSS, this form only.
+//   2026-12-23  Fiber Team also sees only the current stage's tab (user: "same for fiber team show only current
+//               stage tab"), strict_stage; keeps its photos at Fiber Team Assignment once its team is chosen.
+//               A block's window also ends at the role's own last step (Fiber & Splicing: Fiber Team up to Fiber Work).
+//   2026-12-23  Input boxes white with a border / focus ring in the section's colour, buttons tinted (user: "box
+//               is looking dull"), in WO_TINT_CSS.
+//   2026-12-23  Values bold (user: "make data look bold"): read-only values and box contents, in WO_TINT_CSS.
+//   2026-12-23  After a Save that leaves the work order ready for the Area Manager, a confirmation offers to send it
+//               at once (user: "automatically send to area manager after asking confirmation alert"):
+//               offer_send_to_area_manager in after_save; the first-save mail question comes after it.
+//   2026-12-23  Testing switch (FTTH Settings test_notify; user: "for testing after sending give me email ka box"):
+//               after a send (button or automatic on Save) a box asks who to notify (ask_test_notify).
+//   2026-12-23  New B End Lat, Long (new_b_end_lat_long), required with B End Issue (user: "if new B end location
+//               then ask for new B end lat long too"); moves the Route Map's B end (set_b_end_coordinates).
+//   2026-12-23  Survey Distance defaults to the Planning Distance; Distance Issue ticked sets it to 0 (user: "get
+//               this by default as survey as planning distance and if distance issue ticked then make it 0"),
+//               default_survey_distance and the planning_distance / distance_issue triggers.
+//   2026-12-23  Fix: "Send to ..." did nothing (user: "why it is not going to area manager even after clicking send
+//               to area manager"). frappe.xcall got { freeze } where the HTTP method goes, jQuery threw and no
+//               request was made. Same fix for the testing box, Save Route (Draw Route on Map) and Approve KMZ.
+//               The testing box now starts with "Sent to ..." (user: "even if sent then it should show na ki sent").
+//   2026-12-23  Fiber Used (A−B) worked out while the readings are typed, not only on save (user: "while typing
+//               only show distance not after save"): live_fiber_used / set_fiber_used, same rule as logic.derive.
+//   2026-12-23  Survey / Final / Shared Distance Used also while typing (user: "same for survey distance show while
+//               typing"): set_eff_distances, same rule as logic.effective_distances.
+//   2026-12-23  Area Manager / Fiber Team: past their own last step, the stage view shows their own steps' blocks again
+//               (user: "where is fiber team and splicer info tab in area manager?" on a Splicing Done work order).
+//   2026-12-23  Strict stage view: a completed stage's block stays visible, for the Project Head, Area Manager and
+//               Fiber Team (user: "same for project head ... after completing that stage it should be visible na");
+//               only later stages stay hidden. BLOCK_UNTIL removed.
+//   2026-12-23  Fiber Team also sees the splicer sections (Splicer Assignment, Splicing photos) once reached
+//               (user: "same for fiber team show splicer info also"): ROLE_LAST_STAGE Fiber Team = Splicing.
+//   2026-12-23  Clear Site: Work Status / Issue hidden (depends_on) and emptied when the Site Status is set to Clear
+//               Site (user: "if clear site then no need of work issue field"); set_issue_type_options.
+//   2026-12-23  After Splicing the Area Manager checks the splicing photos and sends to the Project Head (user: "area
+//               manager should check photos and send to project head"): note on the form (splicing_check_notice);
+//               the Splicing Team gets no Send button there (SPLICING_CHECK_ROLES).
+//   2026-12-23  Final Details: "Send to Accounts" (was "Mark RFS Done"), also before the Handover (HO) Date is in:
+//               it then asks for that date first (user: "once checked by project head give button to send to
+//               accounts"); final_details_ready_to_send / ask_handover_and_send.
+//   2026-12-23  Billing: "Close Work Order" for Accounts also before the Payment Status is done: it asks for it (Fully
+//               Received / Cancelled/ Written Off) first (user: "same for accounts give button to close after
+//               billing"). Both steps now share FINISH_STEPS / finish_step / ask_value_and_send.
+//   2026-12-23  KMZ Done follows the KMZ File: ticked on upload, unticked on removal (kmz_file trigger; user: "after
+//               uploading the KMZ file, the KMZ done field should get ticked automatically").
+//   2026-12-23  Payments Received table: Final Amount, Amount Received / Pending and Payment Status worked out while
+//               typing (update_payment_totals; Final Amount showed ₹0.00 until saved).
+//   2026-12-23  Billing Year filled with the HOTO Date's financial year when the date is picked (financial_year,
+//               hoto_date trigger; user: "should come default"); the server fills it on save as well.
+//   2026-12-23  History tab: "KMZ files" list, current + old ones kept on re-upload (kmz_files_html; user: "keep old
+//               in history tab"); clearing the KMZ File no longer deletes it (ftth/kmz_versions.py).
+//   2026-12-23  Work Status / Issue picks from the new FTTH Work Status master (user: "make its master"), enabled only.
+//   2026-12-23  Testing box: "Employees" picker besides the e-mail addresses (user: "and some emp dont have email
+//               id"); the result lists what reached each employee (bell / app / WhatsApp, or nothing).
 
 // Same name as logic.PLANNED_LINE (the planned A end -> B end line on the Route Map).
 const PLANNED_LINE = "Planned route (A end to B end)";
@@ -194,6 +339,38 @@ const ftth = {
 		ctrl.frm = frm;
 		const show = !frm.is_new() && frm.doc.a_end_permission !== "No" && frm.has_perm("write");
 		$(ctrl.__route_edit.getContainer()).toggle(show);
+		// 2026-12-22: "Download KMZ" next to it, for anyone who can open the saved work order
+		if (!ctrl.__route_download) {
+			const Download = L.Control.extend({
+				options: { position: "topleft" },
+				onAdd() {
+					const div = L.DomUtil.create("div", "leaflet-bar");
+					div.innerHTML = `<a href="#" role="button" title="${__("Download this route as a KMZ file (Google Earth)")}"
+						style="width:auto;padding:0 10px;font-size:12px;font-weight:600;white-space:nowrap">⬇️ ${__("Download KMZ")}</a>`;
+					L.DomEvent.disableClickPropagation(div);
+					L.DomEvent.on(div.firstChild, "click", (e) => {
+						L.DomEvent.preventDefault(e);
+						ftth.download_kmz(ctrl.frm || frm);
+					});
+					return div;
+				},
+			});
+			ctrl.__route_download = new Download().addTo(ctrl.map);
+		}
+		$(ctrl.__route_download.getContainer()).toggle(!frm.is_new() && !!frm.doc.route_map);
+	},
+	// Date: 2026-12-22
+	// Downloads the work order's Route Map as a .kmz (server: ftth_work_order.download_kmz). Unsaved changes
+	// are not in the file, so the user is told to save first.
+	download_kmz(frm) {
+		if (frm.is_dirty()) {
+			frappe.msgprint(__("Save the work order first: the KMZ is made from the saved Route Map."));
+			return;
+		}
+		window.open(
+			"/api/method/emp_tracking.ftth.doctype.ftth_work_order.ftth_work_order.download_kmz?name="
+				+ encodeURIComponent(frm.doc.name)
+		);
 	},
 	directions_url(frm) {
 		return (
@@ -224,6 +401,19 @@ const MESSAGE_FIELD_MAP = {
 	// 2026-12-02: "Area:- Pimple Gurav" and "CORE:- 24F" (user's sample MWO message)
 	area: "area",
 	core: "fiber_type",
+	// 2026-12-19: customer person and contact: "Site Contact Person:- Gupta Sir" and
+	// "Site Contact No:- 98..." in the MWO message; the Customer ... spellings are accepted too.
+	sitecontactperson: "customer_person_name",
+	customercontactperson: "customer_person_name",
+	customerpersonname: "customer_person_name",
+	customername: "customer_person_name",
+	contactperson: "customer_person_name",
+	sitecontactno: "customer_contact_no",
+	sitecontactnumber: "customer_contact_no",
+	customercontactno: "customer_contact_no",
+	customercontactnumber: "customer_contact_no",
+	customercontact: "customer_contact_no",
+	contactno: "customer_contact_no",
 };
 const FIBER_TYPES = ["12F", "24F", "48F", "96F"];
 
@@ -235,12 +425,13 @@ function get_vendor(text) {
 }
 
 // Date: 2026-12-02
-// The IBD Team record for a vendor name: same name (case does not matter), else the only active
-// team whose name starts with it (the master has spellings like "... ENTERPRISESS").
+
+// The OH Vendor record (was IBD Team) for a vendor name: same name (case does not matter), else the
+// only active vendor whose name starts with it (the master has spellings like "... ENTERPRISESS").
 async function find_ibd_team(vendor) {
-	const exact = await frappe.db.get_value("IBD Team", { team_name: vendor }, "name");
+	const exact = await frappe.db.get_value("OH Vendor", { team_name: vendor }, "name");
 	if (exact.message && exact.message.name) return exact.message.name;
-	const like = await frappe.db.get_list("IBD Team", {
+	const like = await frappe.db.get_list("OH Vendor", {
 		filters: { team_name: ["like", `${vendor}%`], is_active: 1 },
 		pluck: "name",
 		limit: 2,
@@ -285,6 +476,19 @@ function get_released_date(text) {
 	return `${year}-${String(month).padStart(2, "0")}-${String(cint(match[1])).padStart(2, "0")}`;
 }
 
+// Date: 2026-12-19
+// "Connect From Primary:- -" / "Connect From Secondary:- Y" -> "Secondary". Only one marked Y / Yes
+// counts; none or both gives null. Same rule as logic.connect_from_message (server, on save).
+function get_connect_from(text) {
+	const marked = new Set();
+	const re = /connect\s*from\s*(primary|secondary)\b[^:\n]*[:\-=]+\s*([^\n\r]*)/gi;
+	let m;
+	while ((m = re.exec(text || "")) !== null) {
+		if (/^\s*y(es)?\b/i.test(m[2])) marked.add(m[1].toLowerCase() === "primary" ? "Primary" : "Secondary");
+	}
+	return marked.size === 1 ? [...marked][0] : null;
+}
+
 // Date: 2026-10-29
 // City from the MWO No: the part after the state ("...-Maharashtra/PUNE/Capex/..." -> "Pune").
 function get_city(wo) {
@@ -294,20 +498,21 @@ function get_city(wo) {
 }
 
 // Date: 2026-12-02
-// Vendor named in the MWO but not in the IBD Team master: ask to create it (and fill it in), for
-// users allowed to create IBD Teams; others get it listed under "Not found in master".
+// Vendor named in the MWO but not in the OH Vendor master (was IBD Team): ask to create it (and fill
+// it in), for users allowed to create OH Vendors; others get it listed under "Not found in master".
 function ask_create_ibd_team(frm, vendor, not_found) {
 	const name = frappe.utils.escape_html(vendor).bold();
-	if (!frappe.model.can_create("IBD Team")) {
-		not_found.push(__("IBD Team / Vendor {0}", [name]));
+	if (!frappe.model.can_create("OH Vendor")) {
+		// 2026-12-19: shown as "Vendor" (was "IBD Team / Vendor"), user's request
+		not_found.push(__("Vendor {0}", [name]));
 		return;
 	}
 	frappe.confirm(
-		__("IBD Team / Vendor {0} is not in the master. Create it now?", [name]),
+		__("Vendor {0} is not in the master. Create it now?", [name]),
 		async () => {
-			const doc = await frappe.db.insert({ doctype: "IBD Team", team_name: vendor, is_active: 1 });
+			const doc = await frappe.db.insert({ doctype: "OH Vendor", team_name: vendor, is_active: 1 });
 			await frm.set_value("ibd_team", doc.name);
-			frappe.show_alert({ message: __("IBD Team {0} created", [name]), indicator: "green" });
+			frappe.show_alert({ message: __("Vendor {0} created", [name]), indicator: "green" });
 		}
 	);
 }
@@ -356,6 +561,9 @@ async function extract_and_fill(frm) {
 		if (team) values.ibd_team = team;
 		else missing_vendor = vendor;
 	}
+	// 2026-12-19: Primary / Secondary, the one marked Y in the message
+	const connect_from = get_connect_from(text);
+	if (connect_from) values.connect_from = connect_from;
 	const city = get_city(values.wo_number);
 	if (city && !frm.doc.city) values.city = city;
 	const released = get_released_date(text);
@@ -430,8 +638,46 @@ function show_section_name(frm) {
 // moving further we will stop entry there itself"). Every field after it is locked except these, which
 // stay open to change the answer, keep the refusal's photo and record why / cancel. Same list and rule
 // as STOPPED_OPEN_FIELDS / stopped_locked_fields() in ftth_work_order.py, which refuses changes on save.
-const STOPPED_OPEN_FIELDS = ["a_end_permission", "a_end_photo", "site_status", "issue_type",
+// 2026-12-19: + issue_at / issue_reason (as the server's STOPPED_OPEN_FIELDS)
+const STOPPED_OPEN_FIELDS = ["a_end_permission", "a_end_photo", "site_status", "issue_type", "issue_at", "issue_reason",
 	"rework_required_date", "issue_detail", "next_action"];
+
+// 2026-12-19: Issue At -> its Issue Reasons, the same lists as logic.ISSUE_REASONS (the server refuses
+// any other pair). The Issue Reason drop-down shows only the chosen Issue At's reasons.
+const ISSUE_REASONS = {
+	"A End": ["Permission Issue", "Customer Not Available"],
+	"B End": ["Permission Issue", "Splitter Point Issue", "Terrace Key Issue"],
+	"OLT End": ["Port Availability Issue", "Permission Issue"],
+	"Planning Approval": ["Distance Issue", "End Issue"],
+};
+
+// Date: 2026-12-19
+// Limit the Issue Reason drop-down to the Issue At's reasons. When Issue At is changed (clear = true) a
+// reason that no longer fits is cleared; on opening the form nothing is changed, so it is not "Not Saved".
+function set_issue_reason_options(frm, clear) {
+	const reasons = ISSUE_REASONS[frm.doc.issue_at] || [];
+	frm.set_df_property("issue_reason", "options", ["", ...reasons]);
+	if (clear && frm.doc.issue_reason && !reasons.includes(frm.doc.issue_reason)) frm.set_value("issue_reason", "");
+}
+
+// Date: 2026-12-22, changed 2026-12-23
+// "Work Status / Issue" (issue_type) and Site Status. 2026-12-22 a Clear Site got only the progress choices
+// (Completed / WIP / Yet to Start / Cancelled; user: "if cleared site why site issue"). 2026-12-23 a Clear Site
+// has no Work Status / Issue at all (user: "if clear site then no need of work issue field"; chose "hide it
+// fully"): the field is hidden by its depends_on, and changing the Site Status to Clear Site (clear = true)
+// empties it, as the server does (clear_issue_type_on_clear_site). On opening (clear = false) nothing is
+// changed, so older Clear Sites keep their stored value and are not marked "Not Saved". The drop-down is
+// always the doctype's full list now.
+// "Completed" / "Cancelled" are kept (hidden): outcomes that set the Status (RFS Done / Cancelled), not issues;
+// same list as the controller's KEEP_ON_CLEAR_SITE.
+const KEEP_ON_CLEAR_SITE = ["Completed", "Cancelled"];
+
+function set_issue_type_options(frm, clear) {
+	const value = frm.doc.issue_type;
+	if (clear && frm.doc.site_status === "Clear Site" && value && !KEEP_ON_CLEAR_SITE.includes(value)) {
+		frm.set_value("issue_type", "");
+	}
+}
 const STOPPED_LAYOUT = ["Section Break", "Column Break", "Tab Break", "HTML", "Heading", "Image", "Fold", "Button"];
 const STOPPED_INTRO = __("A End Permission is No: entry stops here. Every field after it is locked until it is Yes; only Site Status & Issues stays open (to record why or cancel).");
 
@@ -456,11 +702,26 @@ function approve_kmz_visible(frm) {
 		&& KMZ_APPROVAL_STAGES.includes(d.stage) && KMZ_APPROVER_ROLES.some((r) => frappe.user.has_role(r));
 }
 
+// Date: 2026-12-19
+// Fiber Team can be chosen only once the Survey Distance is filled (user: "make survey distance
+// required before choosing fiber team"); the server refuses it too (validate_fiber_team_after_survey).
+// A Fiber Team already set stays editable, so it can still be changed or cleared.
+function lock_fiber_team(frm) {
+	if (!frm.fields_dict.fiber_team) return;
+	const locked = !flt(frm.doc.survey_distance) && !frm.doc.fiber_team;
+	frm.set_df_property("fiber_team", "read_only", locked ? 1 : 0);
+}
+
 // Date: 2026-12-14
 // Lock / unlock the fields after A End Permission, and hide the KMZ buttons while it is "No".
 function lock_stopped_entry(frm) {
 	const stopped = frm.doc.a_end_permission === "No";
 	stopped_fields(frm).forEach((df) => frm.set_df_property(df.fieldname, "read_only", stopped ? 1 : 0));
+	if (!stopped) lock_fiber_team(frm);  // 2026-12-19: after the unlock above, which would undo it
+	// 2026-12-19: on new work orders "Splicing Snaps A & B" only ticks itself from both splicing photos
+	// (logic.derive resets a hand tick anyway); older / imported ones keep the hand tick, which alone
+	// finishes Splicing there (user: "yes lock splicing snaps for new work orders").
+	if (proof_files_required(frm.doc)) frm.set_df_property("splicing_snaps_done", "read_only", 1);
 	// 2026-12-15: the Route Map's "Edit KMZ route" button replaces draw_kmz_route; it is shown / hidden in
 	// ftth.route_edit_button (same rule), so refresh it here too when A End Permission changes.
 	ftth.route_edit_button(frm);
@@ -545,7 +806,7 @@ async function fill_from_pin(frm, point_field, ll_field) {
 }
 
 // 2026-12-10: same as ftth_work_order.KMZ_APPROVAL_STAGES / KMZ_APPROVER_ROLES (Approve KMZ button)
-const KMZ_APPROVAL_STAGES = ["Final Details by Project Head", "AT & HOTO by Project Head", "Billing by Accounts"];
+const KMZ_APPROVAL_STAGES = ["Final Details by Project Head", "AT & HOTO by Accounts", "Billing by Accounts"];
 const KMZ_APPROVER_ROLES = ["Project Head", "System Manager"];
 
 // Who acts at each Stage (same as New Project and logic.STAGE_OWNERS); the Send button is named after them.
@@ -557,7 +818,7 @@ const STAGE_OWNERS = {
 	"Splicer Assignment by Area Manager": "Area Manager",
 	"Splicing by Splicing Team": "Splicing Team",
 	"Final Details by Project Head": "Project Head",
-	"AT & HOTO by Project Head": "Project Head",
+	"AT & HOTO by Accounts": "Accounts",  // 2026-12-19: was "AT & HOTO by Project Head"
 	"Billing by Accounts": "Accounts",
 	Closed: null,
 	Cancelled: null,
@@ -573,7 +834,7 @@ function get_next_stage(doc) {
 	if (doc.a_end_permission === "No") return "Survey by Area Manager";
 	// 2026-12-02: + Handover (HO) Date, which sets the (hidden) RFS Date on save
 	if (doc.ho_date || doc.rfs_date || doc.work_completed_date || doc.issue_type === "Completed") {
-		if (!(doc.at_status === "Done" && doc.hoto_date)) return "AT & HOTO by Project Head";
+		if (!(doc.at_status === "Done" && doc.hoto_date)) return "AT & HOTO by Accounts";
 		if (!PAYMENT_DONE.includes(doc.payment_status)) return "Billing by Accounts";
 		return "Closed";
 	}
@@ -617,6 +878,352 @@ function show_splicing_teams(frm) {
 	});
 }
 
+// Date: 2026-12-21
+// Tabs / sections of later stages stay hidden until the work order reaches that stage (user: "next tabs
+// should not be visible if it is not needed or needed in next stage"). Each block shows from its stage
+// on (order of STAGE_OWNERS = logic.STAGES), or whenever it already holds data (imported rows,
+// cancelled work orders), so nothing filled in is ever hidden. Location & Survey, Site Status & Issues
+// and History always show. The Billing tab also stays Accounts-only (hide_billing_tab runs after this).
+const STAGE_BLOCKS = [
+	["tab_fiber", "Fiber Team Assignment by Area Manager"],
+	["sb_snaps", "Fiber Work by Fiber Team"],
+	["sb_splice", "Splicer Assignment by Area Manager"],
+	["sb_splice_photos", "Splicing by Splicing Team"],
+	["tab_rfs", "Final Details by Project Head"],
+	["tab_billing", "AT & HOTO by Accounts"],
+];
+// 2026-12-21 (later): a block may open before its stage. The Fiber Team's photos & Route Video show as
+// soon as a Fiber Team is chosen, even if the Area Manager has not sent the work order on yet (user, logged
+// in as Fiber Team on FTTH-41492, still at Fiber Team Assignment: "why not able to upload video?").
+const BLOCK_ALSO_WHEN = {
+	sb_snaps: (doc) => !!doc.fiber_team,
+};
+const NO_DATA_TYPES = ["Section Break", "Column Break", "Tab Break", "Check", "Button", "HTML", "Heading"];
+// Filled in automatically, not by a person, so they do not open a block early: KMZ Route (matched by the
+// server, match_kmz_route) and Fiber Type (from the MWO message). On newsite 277 / 144 work orders at
+// Survey had them, which would have shown Distance & RFS / Fiber & Splicing at once.
+const AUTO_FILLED = ["kmz_route", "fiber_type"];
+
+// True when a field of the tab / section (up to the next break of the same level) has a value that
+// someone entered (read-only, calculated fields and ticks are left out).
+function block_has_data(frm, block) {
+	const fields = frm.meta.fields;
+	const start = fields.findIndex((df) => df.fieldname === block);
+	if (start < 0) return false;
+	const is_tab = fields[start].fieldtype === "Tab Break";
+	for (let i = start + 1; i < fields.length; i++) {
+		const df = fields[i];
+		if (df.fieldtype === "Tab Break" || (!is_tab && df.fieldtype === "Section Break")) break;
+		if (NO_DATA_TYPES.includes(df.fieldtype) || df.read_only || AUTO_FILLED.includes(df.fieldname)) continue;
+		const value = frm.doc[df.fieldname];
+		if (Array.isArray(value) ? value.length : value) return true;
+	}
+	return false;
+}
+
+// Date: 2026-12-23
+// Per person (user: "if it is on a particular stage, the next stage tab or the information should not be
+// visible to a particular person"; chose "per person"): the field roles never see the blocks of steps after
+// their own last step, whatever the stage and even when those blocks hold data. Area Manager: up to Splicing
+// (the same day the Area Manager may also upload the splicing photos, user: "for area manager give option to
+// upload splicers photos"; so no Distance & RFS, Billing); Fiber Team: up to Fiber Work; Splicing Team: up to
+// Splicing. Office roles (FULL_VIEW_ROLES) and Administrator keep the stage rule only; a user with none
+// of these roles too. A user holding several field roles gets the furthest of their limits.
+// Display only: the field levels (ftth_stages.LEVEL_WRITERS) still decide who may edit what.
+const ROLE_LAST_STAGE = {
+	"Area Manager": "Splicing by Splicing Team",  // sees and uploads the splicing photos too
+	// 2026-12-23: was Fiber Work; the splicer sections too, read-only by field levels (user: "same for fiber team
+	// show splicer info also")
+	"Fiber Team": "Splicing by Splicing Team",
+	"Splicing Team": "Splicing by Splicing Team",
+};
+// 2026-12-23 (later): Project Head taken out (user: "even to project head dont show stagewise tab"), see
+// strict_stage().
+const FULL_VIEW_ROLES = ["System Manager", "FTTH Manager", "FTTH User", "Accounts User", "Accounts Manager"];
+
+// Date: 2026-12-23
+// Strict stage view (strict_stage) for the Project Head (user: "even to project head dont show stagewise tab"),
+// the Area Manager and the Fiber Team: a block shows only once the work order has reached its stage
+// (STAGE_BLOCKS); a later stage's block never shows early, even when it already holds data (imported rows).
+// A completed stage's block stays visible (user: "same for project head show fiber and splicer info, after
+// completing that stage it should be visible na"); the same day it first showed only the current stage's
+// block (BLOCK_UNTIL, removed). A cancelled work order, which is at no stage, still shows the blocks that hold
+// data. Details, Location & Survey, Site Status & Issues and History always show. System Manager and
+// Administrator keep the normal rule (which also opens a block that holds data).
+
+// 2026-12-23 (later): the Area Manager too (user: "same for area manager show only current stage tab"),
+// unless they also hold an FTTH office role (as wo_area_manager_view in public/js/ftth_work_order.js).
+function strict_stage() {
+	if (frappe.session.user === "Administrator" || frappe.user.has_role("System Manager")) return false;
+	if (frappe.user.has_role("Project Head")) return true;
+	if (["FTTH Manager", "FTTH User"].some((r) => frappe.user.has_role(r))) return false;
+	// 2026-12-23 (later): the Fiber Team too (user: "same for fiber team show only current stage tab")
+	return frappe.user.has_role("Area Manager") || frappe.user.has_role("Fiber Team");
+}
+
+// Index (in the STAGE_OWNERS order) of the last step whose blocks this user may see; Infinity = no limit.
+function view_limit(order) {
+	if (frappe.session.user === "Administrator" || FULL_VIEW_ROLES.some((r) => frappe.user.has_role(r))) return Infinity;
+	const own = Object.keys(ROLE_LAST_STAGE).filter((r) => frappe.user.has_role(r));
+	return own.length ? Math.max(...own.map((r) => order.indexOf(ROLE_LAST_STAGE[r]))) : Infinity;
+}
+
+function show_stage_tabs(frm) {
+	const order = Object.keys(STAGE_OWNERS);
+	const stage = frm.doc.stage || "Survey by Area Manager";
+	// Cancelled comes last in the order but has not reached any step: only blocks with data show.
+	const at = stage === "Cancelled" ? -1 : order.indexOf(stage);
+	const upto = view_limit(order);  // 2026-12-23: per person
+	const strict = strict_stage();  // 2026-12-23 (later): Project Head
+	STAGE_BLOCKS.forEach(([block, from]) => {
+		if (!frm.fields_dict[block] && !layout_tab(frm, block)) return;  // 2026-12-23: tabs are not in fields_dict
+		// 2026-12-23: in the strict view only the Fiber Team keeps BLOCK_ALSO_WHEN, and only at Fiber Team
+		// Assignment (its photos / Route Video once its team is chosen: unsent older work orders must not block
+		// the upload)
+		const early = strict && frappe.user.has_role("Fiber Team") && BLOCK_ALSO_WHEN[block] &&
+			stage === "Fiber Team Assignment by Area Manager" && BLOCK_ALSO_WHEN[block](frm.doc);
+		// 2026-12-23: strict view: from the block's stage on, completed stages included (user, as Area Manager on
+		// a "Splicing Done" work order: "where is fiber team and splicer info tab", then the same for the Project
+		// Head); `upto` below still ends it at the person's own last step (Fiber Team: no splicing sections)
+		const reached = strict
+			? (at >= 0 ? at >= order.indexOf(from) || early : block_has_data(frm, block))
+			: (at >= 0 && at >= order.indexOf(from)) || block_has_data(frm, block) ||
+				(BLOCK_ALSO_WHEN[block] && at >= 0 && BLOCK_ALSO_WHEN[block](frm.doc));
+		const show = reached && order.indexOf(from) <= upto;
+		set_block_hidden(frm, block, !show);
+	});
+}
+
+// Date: 2026-12-23
+// Testing (user: "for testing after sending give me email ka box, i will type ki kisko jayega toh unko notify
+// kardo, just for testing; once done then flow ke hisaab se jana chahiye"). While FTTH Settings > "Testing: ask
+// who to notify on Send" is ticked, the server tells nobody on a send; this box asks for the address(es) and
+// ftth_stages.notify_test sends the bell + phone push (logins) or an e-mail (other addresses). Unticked, the
+// work order notifies its stage's people as usual and this box never shows.
+function test_notify_on(frm) {
+	return !!cint((frm.doc.__onload || {}).test_notify);
+}
+
+function ask_test_notify(frm, usual) {
+	const esc = frappe.utils.escape_html;
+	const d = new frappe.ui.Dialog({
+		// 2026-12-23: says "Sent" first (user: "even if sent then it should show na ki sent"), then asks
+		title: __("Sent. Testing: who should be notified?"),
+		fields: [
+			{
+				fieldtype: "HTML",
+				options: `<p class="text-success" style="font-weight:600">&#10004; ${(usual || []).length
+					? __("Work order {0} was sent to {1}.", [esc(frm.doc.name), usual.map(esc).join(", ")])
+					: __("Work order {0} was sent.", [esc(frm.doc.name)])}</p>`
+					+ `<p>${__("Now at: {0}", [esc(__(frm.doc.stage || "")).bold()])}</p>`
+					+ `<p class="text-muted">${__("Testing is on (OH Settings), so nobody was notified automatically. Choose employees and / or type email addresses:")}</p>`,
+			},
+			// 2026-12-23: employees picked by name, for staff with no e-mail (user: "and some emp dont have
+			// email id"); they get the bell (if they have a login), the app push and WhatsApp on their mobile
+			{
+				fieldname: "employees", fieldtype: "MultiSelectList", label: __("Employees"),
+				description: __("Search by name. Gets the bell (if they have a login), the app notification and WhatsApp on their mobile."),
+				// name in bold, the ID and search text under it (the list prints both as HTML, hence escaped)
+				get_data: (txt) => frappe.xcall("frappe.desk.search.search_link",
+					{ doctype: "Employee", txt: txt || "", filters: { status: "Active" }, page_length: 20 }, "POST")
+					.then((rows) => (rows || []).map((r) => ({
+						value: r.value,
+						label: esc(r.label || r.description || r.value),
+						description: esc([...new Set([r.value, r.label ? r.description : ""].filter(Boolean))].join(" · ")),
+					}))),
+			},
+			{
+				// 2026-12-23: no longer required: an employee may be chosen instead
+				fieldname: "emails", fieldtype: "Small Text", label: __("Email address(es)"),
+				description: __("Comma or one per line. A login (e.g. areamanager@demo.local) gets the bell and the phone notification; any other address gets an e-mail."),
+			},
+		],
+		primary_action_label: __("Notify"),
+		primary_action: async (v) => {
+			const employees = v.employees || [];
+			if (!employees.length && !(v.emails || "").trim()) {
+				frappe.msgprint(__("Choose an employee or type an email address."));
+				return;
+			}
+			// 2026-12-23: "POST" is xcall's third argument, the options its fourth (see send_work_order)
+			const r = await frappe.xcall("emp_tracking.ftth_stages.notify_test",
+				{ work_order: frm.doc.name, emails: v.emails || "", employees }, "POST", { freeze: true });
+			d.hide();
+			// 2026-12-23: per employee, what reached them (nothing: no login, no app, no mobile)
+			const lines = (r.employees || []).map((e) => `<li>${esc(e.name)}: ${e.via.length
+				? esc(e.via.join(", ")) : `<span class="text-danger">${__("nothing (no login, app or mobile)")}</span>`}</li>`);
+			const who = (r.users || []).concat(r.emails || []).map(esc).join(", ");
+			frappe.msgprint({ title: __("Test notification sent"), indicator: "green",
+				message: (who ? __("Sent to {0}.", [who]) + " " : "")
+					+ (r.phones ? __("Phones: {0}.", [r.phones]) : "")
+					+ (lines.length ? `<ul style="margin:8px 0 0">${lines.join("")}</ul>` : "") });
+			frm.reload_doc();
+		},
+		secondary_action_label: __("Skip"),
+	});
+	d.show();
+}
+
+// Date: 2026-12-23
+// B end coordinates of the Route Map (user: "if new B end location then ask for new B end lat long too"):
+// with B End Issue ticked and a readable New B End Lat, Long, the new B end's; otherwise B End Lat, Long.
+// Same rule as logic.derive on save.
+function set_b_end_coordinates(frm) {
+	const d = frm.doc;
+	const fresh = d.b_end_issue ? ftth.parse_lat_long(d.new_b_end_lat_long) : [null, null];
+	const [lat, lon] = fresh[0] !== null ? fresh : ftth.parse_lat_long(d.b_end_lat_long);
+	frm.set_value({ b_end_latitude: lat, b_end_longitude: lon });
+}
+
+// Date: 2026-12-23
+// Survey Distance by default = Planning Distance (user: "get this by default as survey as planning distance
+// and if distance issue ticked then make it 0"). Filled while it is empty / 0 and Distance Issue is not
+// ticked: when the Planning Distance is entered (also by Extract & Fill), when Distance Issue is unticked,
+// and on opening a work order at Survey by someone who may edit it (permission level 2), which then shows
+// "Not Saved" until saved. Distance Issue ticked sets it to 0 (distance_issue trigger): 0 counts as not
+// surveyed (logic.compute_stage), so the work order waits at Survey for the real distance.
+function default_survey_distance(frm) {
+	const d = frm.doc;
+	if (d.distance_issue || flt(d.survey_distance) || !flt(d.planning_distance)) return;
+	if (!frm.is_new() && !((frm.perm || [])[2] || {}).write) return;
+	frm.set_value("survey_distance", flt(d.planning_distance));
+}
+
+// Date: 2026-12-23
+// Fiber Used (A−B) while typing (user: "while typing only show distance not after save"). Same rule as
+// logic.derive on save: |A − B| when both readings are filled, blank otherwise. Float boxes only report
+// a change when the cursor leaves them, so the two inputs' "input" events are watched as well, reading
+// the text as it is typed. Bound once per form (the inputs are kept across refreshes).
+const FIBER_READINGS = ["fiber_reading_a", "fiber_reading_b"];
+const is_blank = (v) => v === null || v === undefined || String(v).trim() === "";
+
+function fiber_used_value(a, b) {
+	return is_blank(a) || is_blank(b) ? null : Math.abs(flt(a) - flt(b));
+}
+
+// only when it differs, so opening a saved work order does not mark it "Not Saved" (blank and 0 alike)
+function set_if_changed(frm, field, value) {
+	const now = frm.doc[field] ?? null;
+	if (now === value || (!now && !value)) return;
+	frm.set_value(field, value);
+}
+
+function set_fiber_used(frm, a, b) {
+	set_if_changed(frm, "fiber_used", fiber_used_value(a, b));
+}
+
+// Date: 2026-12-23
+// Survey / Final / Shared Distance Used while typing (user: "same for survey distance show while typing").
+// Same rule as logic.effective_distances on save: a blank or 0 distance means "same as the step before"
+// (Survey <- Planning, Final <- Survey, Shared <- Final).
+const DISTANCES = ["planning_distance", "survey_distance", "final_distance", "distance_shared"];
+
+function set_eff_distances(frm, v) {
+	const given = (x) => (is_blank(x) || !flt(x) ? null : flt(x));
+	const s = given(v.survey_distance) ?? (is_blank(v.planning_distance) ? null : flt(v.planning_distance));
+	const f = given(v.final_distance) ?? s;
+	const sh = given(v.distance_shared) ?? f;
+	set_if_changed(frm, "eff_survey_distance", s);
+	set_if_changed(frm, "eff_final_distance", f);
+	set_if_changed(frm, "eff_shared_distance", sh);
+}
+
+// The text in a box as it is being typed (the saved value when the box is not editable here)
+function typed_value(frm, field) {
+	const c = frm.fields_dict[field];
+	const $i = c && c.$input;
+	return $i && $i.length && c.disp_status === "Write" ? $i.val() : frm.doc[field];
+}
+
+function typed_values(frm, fields) {
+	return Object.fromEntries(fields.map((f) => [f, typed_value(frm, f)]));
+}
+
+// Float boxes only report a change when the cursor leaves them; their "input" events are watched so
+// Fiber Used and the Distance Used values follow each key. Bound once per input (inputs are kept across
+// refreshes; one made later is bound on the next refresh).
+function live_fiber_used(frm) {
+	const bind = (fields, recalc) => fields.forEach((f) => {
+		const $i = frm.fields_dict[f] && frm.fields_dict[f].$input;
+		if (!$i || !$i.length || $i.data("wo-live")) return;
+		$i.data("wo-live", 1).on("input", () => recalc(typed_values(frm, fields)));
+	});
+	bind(FIBER_READINGS, (v) => set_fiber_used(frm, v.fiber_reading_a, v.fiber_reading_b));
+	bind(DISTANCES, (v) => set_eff_distances(frm, v));
+}
+
+// Date: 2026-12-23
+// Light colour per section (user: "can you add light colors to subtabs", on the Location & Survey tab's
+// sections): each section inside a tab gets a pale background and a coloured left edge, the colours
+// repeating blue, green, amber, violet, teal down the tab. Only on this form (class wo-tint on its
+// wrapper, styles added once to the page), so the other forms using evision.form_style keep their look.
+// color-mix over the theme's card colour keeps it light in light mode and dark in dark mode.
+const WO_TINT_CSS = `
+.wo-tint .tab-pane > .form-section { --wo-c: #2563eb; background: color-mix(in srgb, var(--wo-c) 6%, var(--card-bg, #fff));
+	border-left: 3px solid color-mix(in srgb, var(--wo-c) 55%, transparent); border-radius: 10px; margin: 10px 0;
+	border-bottom: 0 !important; }
+.wo-tint .tab-pane > .form-section:nth-of-type(5n+2) { --wo-c: #16a34a; }
+.wo-tint .tab-pane > .form-section:nth-of-type(5n+3) { --wo-c: #d97706; }
+.wo-tint .tab-pane > .form-section:nth-of-type(5n+4) { --wo-c: #7c3aed; }
+.wo-tint .tab-pane > .form-section:nth-of-type(5n+5) { --wo-c: #0d9488; }
+.wo-tint .tab-pane > .form-section .section-head { color: color-mix(in srgb, var(--wo-c) 70%, var(--text-color, #1f2937)); }
+/* 2026-12-23 (user: "box is looking dull"): input boxes white on the tinted section, with a light border
+   and a focus ring in the section's colour; buttons (Attach, Extract & Fill) tinted to match */
+.wo-tint .tab-pane > .form-section .frappe-control .form-control,
+.wo-tint .tab-pane > .form-section .frappe-control .ql-editor {
+	background: var(--card-bg, #fff) !important; border: 1px solid color-mix(in srgb, var(--wo-c) 25%, var(--border-color, #e5e7eb)) !important;
+	border-radius: 8px; box-shadow: 0 1px 2px rgba(16, 24, 40, .05); transition: border-color .15s, box-shadow .15s; }
+.wo-tint .tab-pane > .form-section .frappe-control .form-control:focus {
+	border-color: color-mix(in srgb, var(--wo-c) 65%, transparent) !important;
+	box-shadow: 0 0 0 3px color-mix(in srgb, var(--wo-c) 16%, transparent) !important; }
+.wo-tint .tab-pane > .form-section .btn-default,
+.wo-tint .tab-pane > .form-section .btn-attach {
+	background: color-mix(in srgb, var(--wo-c) 12%, var(--card-bg, #fff)) !important;
+	color: color-mix(in srgb, var(--wo-c) 80%, var(--text-color, #1f2937)) !important;
+	border: 1px solid color-mix(in srgb, var(--wo-c) 30%, transparent) !important; font-weight: 500; }
+/* 2026-12-23 (user: "make data look bold"): the values bold (read-only values and what is typed / picked in a
+   box); labels and descriptions stay as they are */
+.wo-tint .tab-pane > .form-section .frappe-control .like-disabled-input,
+.wo-tint .tab-pane > .form-section .frappe-control .control-value,
+.wo-tint .tab-pane > .form-section .frappe-control .form-control,
+.wo-tint .tab-pane > .form-section .frappe-control .ql-editor { font-weight: 600; color: var(--heading-color, #111827); }
+.wo-tint .tab-pane > .form-section .frappe-control .form-control::placeholder { font-weight: 400; }
+.wo-tint .tab-pane > .form-section .btn-default:hover,
+.wo-tint .tab-pane > .form-section .btn-attach:hover { background: color-mix(in srgb, var(--wo-c) 20%, var(--card-bg, #fff)) !important; }
+`;
+
+function tint_sections(frm) {
+	if (!document.getElementById("wo-tint-style")) {
+		$("<style id='wo-tint-style'>").text(WO_TINT_CSS).appendTo("head");
+	}
+	$(frm.wrapper).addClass("wo-tint");
+}
+
+// Date: 2026-12-23
+// Frappe 16 keeps tabs out of frm.fields_dict (layout.make_tab only adds them to frm.layout.tabs), so
+// frm.set_df_property(<Tab Break>, "hidden") changed nothing and the stage tabs always showed (user, as
+// Project Head on a new work order: "still seeing all tabs"). Sections still go through set_df_property;
+// a tab is hidden on its Tab object (Tab.refresh reads df.hidden), and when the open tab is hidden the
+// first visible tab is opened instead.
+function layout_tab(frm, fieldname) {
+	return ((frm.layout && frm.layout.tabs) || []).find((t) => t.df && t.df.fieldname === fieldname);
+}
+
+function set_block_hidden(frm, block, hide) {
+	if (frm.fields_dict[block]) {
+		frm.set_df_property(block, "hidden", hide ? 1 : 0);
+		return;
+	}
+	const tab = layout_tab(frm, block);
+	if (!tab) return;
+	tab.df.hidden = hide ? 1 : 0;
+	tab.refresh();
+	if (hide && tab.is_active()) {
+		const first = frm.layout.tabs.find((t) => !t.hidden);
+		if (first) first.set_active();
+	}
+}
+
 // Date: 2026-12-04
 // Red notice for the files still missing at Fiber Work / Splicing (new work orders only).
 function proof_files_notice(frm) {
@@ -627,6 +1234,19 @@ function proof_files_notice(frm) {
 	} else if (doc.stage === "Splicing by Splicing Team" && !(doc.splicing_snap_a && doc.splicing_snap_b)) {
 		frm.set_intro(__("Upload both splicing photos (A End and B End) to finish Splicing."), "red");
 	}
+}
+
+// Date: 2026-12-19
+// The Survey is finished only with a Survey Distance (get_next_stage / logic.compute_stage). Without it
+// the work order stays at Survey even with a Fiber Team chosen, and no "Send to Fiber Team" button
+// shows (user: "why no button to send to fiber team?", FTTH-41270). Says so instead of leaving the
+// button missing; the A End permission notices above take precedence.
+function survey_distance_notice(frm) {
+	const doc = frm.doc;
+	if (frm.is_new() || doc.stage !== "Survey by Area Manager" || doc.survey_distance) return;
+	if (doc.a_end_permission === "No" || doc.issue_type === "Cancelled") return;
+	const next = doc.fiber_team ? __("send it to the Fiber Team") : __("choose the Fiber Team");
+	frm.set_intro(__("Fill the Survey Distance (m) (Survey section) and save to finish the Survey; then you can {0}.", [next]), "orange");
 }
 
 // Date: 2026-12-04
@@ -648,15 +1268,123 @@ function send_label(doc) {
 	const saved = doc.stage;
 	const next = get_next_stage(doc);
 	if (next === saved) {
-		// a new work order is saved unsent: the first Send tells the people at its stage
+		// a new work order is saved unsent: the first Send tells the people at its stage. 2026-12-19: not
+		// offered to those people themselves (an Area Manager was asked to "Send to Area Manager").
 		const owner = STAGE_OWNERS[saved];
-		return !doc.stage_sent && owner ? __("Send to {0}", [__(owner)]) : null;
+		return !doc.stage_sent && owner && !is_stage_owner(doc, owner) ? __("Send to {0}", [__(owner)]) : null;
 	}
 	if (next === "Cancelled") return __("Cancel Work Order");
 	if (next === "Closed") return __("Close Work Order");
-	if (saved === "Final Details by Project Head") return __("Mark RFS Done");
+	// 2026-12-23: "Send to Accounts" (was "Mark RFS Done"; user: "once checked by project head give button to
+	// send to accounts"): AT & HOTO is the Accounts' step
+	if (saved === "Final Details by Project Head") return __("Send to {0}", [__("Accounts")]);
 	const owner = STAGE_OWNERS[next];
-	return owner && owner !== STAGE_OWNERS[saved] ? __("Send to {0}", [__(owner)]) : null;
+	if (!owner || owner === STAGE_OWNERS[saved]) return null;
+	// 2026-12-19: the next stage's own people (e.g. the Fiber Team opening a work order the Area Manager
+	// has not sent yet) are not asked to "Send to" themselves: they can move it on to their step instead,
+	// so it is not stuck if the sender forgot (user: "im logged in as fiber team why it is asking like this?")
+	if (is_stage_owner(doc, owner)) return __("Move to {0}", [__(next.split(" by ")[0])]);
+	return __("Send to {0}", [__(owner)]);
+}
+
+// Date: 2026-12-19
+// Roles behind each STAGE_OWNERS name (as ftth_stages.stage_users notifies them).
+const OWNER_ROLES = {
+	"Area Manager": ["Area Manager"],
+	"Project Head": ["Project Head"],
+	"Fiber Team": ["Fiber Team"],
+	"Splicing Team": ["Splicing Team"],
+	Accounts: ["Accounts User", "Accounts Manager"],
+};
+// True when the logged-in user is one of the people the stage's Send would notify. Area Manager: the
+// work order's own Area Manager login when it has one, else anyone with the role. Administrator holds
+// every role, so is never treated as an owner (keeps the button for testing).
+function is_stage_owner(doc, owner) {
+	if (frappe.session.user === "Administrator") return false;
+	if (owner === "Area Manager" && doc.area_manager_user) return doc.area_manager_user === frappe.session.user;
+	return (OWNER_ROLES[owner] || []).some((role) => frappe.user_roles.includes(role));
+}
+
+// Date: 2026-12-23
+// Who may send a work order on from Splicing (same list as the controller's SPLICING_CHECK_ROLES).
+const SPLICING_CHECK_ROLES = ["Area Manager", "Project Head", "FTTH Manager", "FTTH User", "System Manager"];
+
+// Date: 2026-12-23
+// At Splicing with both splicing photos in, the work order waits for the Area Manager to check them and send
+// it to the Project Head (the app's second photo no longer sends it on): a note says so on the form.
+function splicing_check_notice(frm) {
+	const d = frm.doc;
+	if (frm.is_new() || d.stage !== "Splicing by Splicing Team" || !(d.splicing_snap_a && d.splicing_snap_b)) return;
+	const checker = SPLICING_CHECK_ROLES.some((r) => frappe.user.has_role(r));
+	frm.set_intro(checker
+		? __("Splicing photos are in (Fiber & Splicing tab). Check them, then press \"Send to Project Head\".")
+		: __("Splicing photos are in. Waiting for the Area Manager to check them and send the work order to the Project Head."),
+	"blue");
+}
+
+// Date: 2026-12-23
+// Steps that finish with one value, given from the button itself:
+//   Final Details -> Accounts (user: "once checked by project head give button to send to accounts"): done once
+//     the Handover (HO) Date is in (it is also the RFS date; logic.compute_stage).
+//   Billing -> Closed (user: "same for accounts give button to close after billing"): done once the Payment
+//     Status is Fully Received or Cancelled/ Written Off (logic.PAYMENT_DONE).
+// A saved, sent work order at such a step without that value gets the button for whoever may fill the value
+// (its permission level: HO Date 1 = Project Head / FTTH Manager / User; Payment Status 5 = Accounts / System
+// Manager). The button asks for the value, saves it (a plain save keeps the stage, logic.needs_send) and sends,
+// as the usual Send does. With the value already in, send_label gives the same label and only confirms.
+const FINISH_STEPS = {
+	"Final Details by Project Head": {
+		label: () => __("Send to {0}", [__("Accounts")]),
+		target: "AT & HOTO by Accounts",
+		missing: (d) => !d.ho_date,
+		field: (d) => ({
+			fieldname: "ho_date", fieldtype: "Date", label: __("Handover (HO) Date"),
+			default: d.work_completed_date || frappe.datetime.get_today(),
+			description: __("Also the RFS date (they are the same day)."),
+		}),
+	},
+	"Billing by Accounts": {
+		label: () => __("Close Work Order"),
+		target: "Closed",
+		missing: (d) => !PAYMENT_DONE.includes(d.payment_status),
+		field: () => ({
+			fieldname: "payment_status", fieldtype: "Select", label: __("Payment Status"),
+			options: PAYMENT_DONE, default: PAYMENT_DONE[0],
+		}),
+	},
+};
+
+function finish_step(frm) {
+	const d = frm.doc;
+	const step = FINISH_STEPS[d.stage];
+	if (!step || !cint(d.stage_sent) || !step.missing(d) || get_next_stage(d) !== d.stage) return null;
+	const df = frm.fields_dict[step.field(d).fieldname]?.df;
+	return df && ((frm.perm || [])[df.permlevel || 0] || {}).write ? step : null;
+}
+
+function ask_value_and_send(frm, step) {
+	if (frm.is_dirty()) {
+		frappe.msgprint(__("Save your changes first, then send."));
+		return;
+	}
+	const esc = frappe.utils.escape_html;
+	const field = { ...step.field(frm.doc), reqd: 1 };
+	const d = new frappe.ui.Dialog({
+		title: __("{0}?", [step.label()]),
+		fields: [
+			{ fieldtype: "HTML", options: `<p>${__("Work order {0} will move to: {1}.", [esc(frm.doc.name).bold(), esc(__(step.target)).bold()])}</p>` },
+			field,
+		],
+		primary_action_label: step.label(),
+		async primary_action(v) {
+			d.hide();
+			await frm.set_value(field.fieldname, v[field.fieldname]);
+			await frm.save();  // a plain save keeps the stage (logic.needs_send); the send moves it on
+			await send_work_order(frm);
+		},
+		secondary_action_label: __("Cancel"),
+	});
+	d.show();
 }
 
 function set_send_button(frm) {
@@ -666,11 +1394,70 @@ function set_send_button(frm) {
 	}
 	if (frm.is_new() || frm.is_dirty() || !frm.doc.stage) return;
 	const label = send_label(frm.doc);
+	// 2026-12-23: at Final Details without the Handover (HO) Date, or at Billing without a finished Payment
+	// Status, the button still shows ("Send to Accounts" / "Close Work Order") and asks for that value first
+	const step = !label && finish_step(frm);
+	if (step) {
+		frm.__send_label = step.label();
+		frm.add_custom_button(frm.__send_label, () => ask_value_and_send(frm, step)).removeClass("btn-default").addClass("btn-primary");
+		return;
+	}
 	if (!label) return;
+	// 2026-12-23: from Splicing only the Area Manager (or Project Head / office) sends it on, after checking the
+	// splicing photos (user: "area manager should check photos and send to project head"); same check on the
+	// server (send_to_next_stage)
+	if (frm.doc.stage === "Splicing by Splicing Team" && !SPLICING_CHECK_ROLES.some((r) => frappe.user.has_role(r))) return;
 	frm.__send_label = label;
 	// 2026-12-15: drop Frappe's btn-default too; with both classes the hover turned the button light
 	// grey under white text, so the label vanished.
-	frm.add_custom_button(label, () => send_work_order(frm)).removeClass("btn-default").addClass("btn-primary");
+	frm.add_custom_button(label, () => confirm_send(frm, label)).removeClass("btn-default").addClass("btn-primary");
+}
+
+// Date: 2026-12-21
+// The "Send to ..." button asks before sending (user: "it should not ask for it but when clicked on send
+// to area manager then ask confirmation"). Replaces the 2026-12-17 popup that opened after every Save
+// (ask_send_after_save). Cancel leaves the work order unsent, with the button still there.
+// 2026-12-23: `after` (optional) runs once the dialog is answered either way (after_save: the new work order mail)
+function confirm_send(frm, label, after) {
+	if (frm.is_dirty()) {
+		frappe.msgprint(__("Save your changes first, then send."));
+		return;
+	}
+	const esc = frappe.utils.escape_html;
+	const d = new frappe.ui.Dialog({
+		title: __("{0}?", [esc(label)]),
+		fields: [{
+			fieldtype: "HTML",
+			options: `<p>${__("Work order {0} will move to: {1}.", [esc(frm.doc.name).bold(), esc(__(get_next_stage(frm.doc))).bold()])}</p>`,
+		}],
+		primary_action_label: label,
+		async primary_action() {
+			d.hide();
+			await send_work_order(frm);
+			if (after) after();
+		},
+		secondary_action_label: __("Cancel"),
+		secondary_action() {
+			d.hide();
+			if (after) after();
+		},
+	});
+	d.show();
+}
+
+// Date: 2026-12-23
+// After a Save, a work order that is ready to go to the Area Manager (its "Send to Area Manager" button would
+// show: e.g. a new one from the Project Head, or after the B End approval) is offered straight away (user:
+// "automatically send to area manager after asking confirmation alert"). Yes = sent at once, as the button
+// does; Cancel = stays unsent and the button remains. Other hand-overs still go by their button or by the
+// automatic sends on Save.
+function offer_send_to_area_manager(frm, after) {
+	const label = send_label(frm.doc);
+	if (label && label === __("Send to {0}", [__("Area Manager")])) {
+		confirm_send(frm, label, after);
+		return true;
+	}
+	return false;
 }
 
 // Date: 2026-12-10
@@ -681,13 +1468,34 @@ async function send_work_order(frm) {
 		frappe.msgprint(__("Save your changes first, then send."));
 		return;
 	}
+	// 2026-12-23: frappe.xcall(method, args, type, opts): "POST" before the options. With { freeze } as the
+	// third argument jQuery crashed on type.toUpperCase and the request never left the browser, so the
+	// work order was not sent (user: "why it is not going to area manager even after clicking send").
 	const stage = await frappe.xcall(
 		"emp_tracking.ftth.doctype.ftth_work_order.ftth_work_order.send_to_next_stage",
 		{ name: frm.doc.name },
+		"POST",
 		{ freeze: true }
 	);
 	await frm.reload_doc();
-	frappe.show_alert({ message: __("Sent. Stage: {0}", [__(stage)]), indicator: "green" });
+	// 2026-12-19: a clear confirmation of who it went to (user: "after clicking on sent to area
+	// manager it should give acknowledgement"), instead of a toast that went by unnoticed.
+	// The server returns {stage, sent, to}; "Nothing new to send" is already shown by the server.
+	const r = typeof stage === "object" && stage ? stage : { stage, sent: 1, to: [] };
+	if (!r.sent) return;
+	// 2026-12-23: testing (FTTH Settings): nobody was told; ask who to notify instead of "Sent"
+	if (test_notify_on(frm)) return ask_test_notify(frm, r.to);
+	const esc = frappe.utils.escape_html;
+	const to = (r.to || []).length ? r.to.map((n) => esc(n).bold()).join(", ") : null;
+	// 2026-12-19: returns the message dialog (was waited on by ask_send_after_save, removed 2026-12-21)
+	return frappe.msgprint({
+		// 2026-12-19: "Moved" when nobody else was told (the user moved it to their own step)
+		title: to ? __("Sent") : __("Moved"),
+		indicator: "green",
+		message: (to ? __("Work order {0} was sent to {1}.", [esc(frm.doc.name).bold(), to])
+			: __("Work order {0} was sent.", [esc(frm.doc.name).bold()]))
+			+ "<br>" + __("Now at: {0}", [esc(__(r.stage || "")).bold()]),
+	});
 }
 
 // Date: 2026-12-10
@@ -726,8 +1534,9 @@ async function draw_route_dialog(frm) {
 			const points = [a_end, ...checkpoints, b_end].map((p) => [p.lat, p.lng]);
 			// 2026-12-10: the KMZ Point of each snapped checkpoint (null for the ends and plain checkpoints)
 			const links = [null, ...checkpoints.map((p) => (p.kmz ? p.kmz.name : null)), null];
+			// 2026-12-23: "POST" before the options (xcall's third argument is the HTTP method; see send_work_order)
 			const r = await frappe.xcall("emp_tracking.ftth.doctype.ftth_work_order.ftth_work_order.save_drawn_route",
-				{ name: d0.name, points, links }, { freeze: true });
+				{ name: d0.name, points, links }, "POST", { freeze: true });
 			dialog.hide();
 			await frm.reload_doc();
 			frappe.show_alert({ message: __("KMZ Route saved: {0} m, {1} checkpoints on KMZ points",
@@ -1014,6 +1823,132 @@ async function mail_dialog(frm, after_first_save) {
 	d.show();
 }
 
+// Date: 2026-12-19
+// The Billing tab is for Accounts only (user: "dont show billing tab to anyone except accounts"; was
+// hidden from Project Head only): shown to Accounts User / Accounts Manager / System Manager, the same
+// roles as ftth_stages.BILLING_ROLES, which alone may read its fields on the server.
+const BILLING_ROLES = ["System Manager", "Accounts User", "Accounts Manager"];
+function hide_billing_tab(frm) {
+	const allowed = BILLING_ROLES.some((role) => frappe.user.has_role(role));
+	// 2026-12-23: through set_block_hidden, as tabs are not in fields_dict (this never ran before; the tab
+	// was hidden only because its fields are on levels the user may not read)
+	if (!allowed) set_block_hidden(frm, "tab_billing", true);
+}
+
+// Date: 2026-12-19
+// History tab (user: "make history tab for overhead work order too"): who did what and when, by day,
+// from ftth/wo_history.get_work_order_history: created, each Stage move, and every change such as
+// Vendor / Fiber Team / Splicer 1-4 / Assistant Splicer 1-4 assigned or reassigned (old -> new).
+// Same look as the NOC complaint's History tab; loaded on every refresh, as there.
+function render_wo_history(frm) {
+	const field = frm.fields_dict.history_html;
+	if (!field || frm.is_new()) return;
+	const esc = frappe.utils.escape_html;
+	field.$wrapper.html(`<div class="text-muted">${__("Loading history...")}</div>`);
+	// 2026-12-23: the KMZ files (current + old ones kept on re-upload; user: "keep old in history tab") on top
+	const kmz = frappe.xcall("emp_tracking.ftth.kmz_versions.kmz_files", { work_order: frm.doc.name }, "GET")
+		.then((rows) => kmz_files_html(rows || []), () => "");
+	frappe.call({ method: "emp_tracking.ftth.wo_history.get_work_order_history", args: { work_order: frm.doc.name } })
+		.then(async (r) => {
+			const events = r.message || [];
+			const kmz_html = await kmz;
+			if (!events.length) {
+				field.$wrapper.html(`${kmz_html}<div class="text-muted">${__("No history yet.")}</div>`);
+				return;
+			}
+			let day = null;
+			const html = events.map((ev) => {
+				const d = ev.on.slice(0, 10);
+				const head = d !== day ? `<h5 class="mt-3 mb-2">${esc(frappe.datetime.str_to_user(d))}</h5>` : "";
+				day = d;
+				const time = esc(frappe.datetime.str_to_user(ev.on).split(" ").slice(1).join(" "));
+				let what = __("Edited");
+				if (ev.kind === "created") what = `<b>${__("Work order created")}</b>`;
+				else if (ev.kind === "stage") what = `<b>${esc(__(ev.stage_from || "—"))} → ${esc(__(ev.stage_to || ""))}</b>`;
+				const changes = (ev.changes || []).map((c) =>
+					`<li><span class="text-muted">${esc(c[0])}:</span> ${esc(c[1] || "")}${c[1] ? " → " : ""}${esc(c[2] || "")}</li>`).join("");
+				return `${head}<div class="d-flex mb-2" style="gap:12px">
+					<div class="text-muted" style="min-width:70px">${time}</div>
+					<div><div>${what} <span class="text-muted">· ${esc(ev.user_name || ev.user || "")}</span></div>
+					${changes ? `<ul class="small mb-0 pl-3">${changes}</ul>` : ""}</div></div>`;
+			}).join("");
+			field.$wrapper.html(`${kmz_html}<div class="wo-history">${html}</div>`);
+		});
+}
+
+// Date: 2026-12-23
+// "KMZ files" list for the History tab: every KMZ File of the work order, newest first, the one in the KMZ
+// File field marked "Current", the others "Old" (kept by ftth/kmz_versions.py when the field is cleared).
+function kmz_files_html(rows) {
+	if (!rows.length) return "";
+	const esc = frappe.utils.escape_html;
+	const items = rows.map((r) => `<li class="mb-1">
+		<a href="${esc(encodeURI(r.file_url))}" target="_blank" rel="noopener">${esc(r.file_name || r.file_url)}</a>
+		<span class="indicator-pill ${r.current ? "green" : "gray"} ml-1">${r.current ? __("Current") : __("Old")}</span>
+		<span class="text-muted small"> · ${esc(frappe.datetime.str_to_user(r.creation))} · ${esc(r.owner_name || r.owner)}</span></li>`).join("");
+	return `<div class="mb-4"><h5 class="mb-2">${__("KMZ files")}</h5><ul class="pl-3 mb-0">${items}</ul></div>`;
+}
+
+// Date: 2026-12-23
+// Indian financial year (April-March) of a "YYYY-MM-DD" date, as on the billing sheet: 2023-03-01 -> "2022-23".
+// Same as logic.financial_year().
+function financial_year(date) {
+	if (!date) return null;
+	const [year, month] = String(date).split("-").map(Number);
+	const start = month >= 4 ? year : year - 1;
+	return `${start}-${String(start + 1).slice(-2)}`;
+}
+
+// Date: 2026-12-23
+// Payments Received (user: "we should get history of this too like how much paid how much remaining"): Final Amount
+// = Base + GST, Amount Received = total of the rows, Amount Pending = Final - Received (not below 0), and with rows
+// the Payment Status follows them (all in -> Fully Received, part -> Partially Received; "Cancelled/ Written Off"
+// is kept). Same as logic.final_amount / payment_totals, which the server applies on save.
+function update_payment_totals(frm) {
+	const d = frm.doc;
+	const has_amount = d.base_amount || d.gst_amount;
+	const final = has_amount ? flt(d.base_amount) + flt(d.gst_amount) : null;
+	const rows = d.payments || [];
+	const received = flt(rows.reduce((sum, r) => sum + flt(r.amount), 0), 2);
+	const values = { amount_received: received, amount_pending: final === null ? null : flt(Math.max(final - received, 0), 2) };
+	if (final !== null) values.final_amount = final;
+	if (rows.length && received > 0 && d.payment_status !== "Cancelled/ Written Off") {
+		values.payment_status = final && received >= final ? "Fully Received" : "Partially Received";
+	}
+	for (const [field, value] of Object.entries(values)) {
+		if (d[field] !== value) frm.set_value(field, value);
+	}
+}
+
+frappe.ui.form.on("FTTH Payment", {
+	amount(frm) {
+		update_payment_totals(frm);
+	},
+});
+
+// Date: 2026-12-23
+// An empty Billing Year shows its default as soon as the form opens (user, after it came only on save: "still did
+// not came"): the HOTO Date's financial year, else this year's once the work order is with Accounts. Put in the
+// document directly (not set_value), so opening a work order does not mark it "Not Saved"; the next save stores
+// it, and set_billing_year on the server works out the same value anyway.
+const BILLING_YEAR_STAGES = ["AT & HOTO by Accounts", "Billing by Accounts", "Closed"];
+function show_default_billing_year(frm) {
+	if (frm.is_new() || frm.doc.billing_year) return;
+	if (!frm.doc.hoto_date && !BILLING_YEAR_STAGES.includes(frm.doc.stage)) return;
+	frm.doc.billing_year = financial_year(frm.doc.hoto_date || frappe.datetime.get_today());
+	frm.refresh_field("billing_year");
+}
+
+// Date: 2026-12-19
+// "Mail approval (Planning)" section not shown to an Area Manager (user: "dont show mail approval
+// thing to area manager"); it is Project Head / Planning's part. Someone who also holds one of
+// MAIL_ROLES still sees it. Only hidden in the form: its fields stay readable (level 1).
+const MAIL_ROLES = ["System Manager", "Project Head", "FTTH Manager", "FTTH User"];
+function hide_mail_approval(frm) {
+	const area_manager = frappe.user.has_role("Area Manager") && !MAIL_ROLES.some((role) => frappe.user.has_role(role));
+	if (area_manager && frm.fields_dict.sb_mail) frm.set_df_property("sb_mail", "hidden", 1);
+}
+
 frappe.ui.form.on("FTTH Work Order", {
 	setup(frm) {
 		// 2026-12-10: an unsaved change hides the Send button until the work order is saved again
@@ -1021,12 +1956,21 @@ frappe.ui.form.on("FTTH Work Order", {
 		frm.set_query("gis", () => ({ filters: { is_active: 1 } }));
 		frm.set_query("ibd_team", () => ({ filters: { is_active: 1 } }));
 		frm.set_query("fiber_team", () => ({ filters: { is_active: 1 } }));
+		// 2026-12-23: Work Status / Issue is a master now (FTTH Work Status); disabled ones are not offered
+		frm.set_query("issue_type", () => ({ filters: { enabled: 1 } }));
 		const staff = (types) => () => ({ filters: { is_active: 1, staff_type: ["in", types] } });
 		frm.set_query("assistant_splicer", staff(["Assistant Splicer", "Splicer"]));
 		// 2026-12-04: teams 1-4; "Rider" is called Assistant Splicer now (Field Staff typed Rider still listed)
+		// 2026-12-19: only Employees by Designation (user: "it should take employee only whose designation is
+		// splicer"): Splicer 1-4 = Designation Splicer, Assistant Splicer 1-4 = Assistant to the Splicer.
+		// Their Field Staff records are kept by emp_tracking/field_staff_sync.py.
+		const by_designation = (designations) => () => ({
+			query: "emp_tracking.field_staff_sync.splicer_query",
+			filters: { designations },
+		});
 		SPLICING_TEAM_FIELDS.forEach(([s, a]) => {
-			frm.set_query(s, staff(["Splicer", "Assistant Splicer"]));
-			frm.set_query(a, staff(["Assistant Splicer", "Rider"]));
+			frm.set_query(s, by_designation(["Splicer"]));
+			frm.set_query(a, by_designation(["Assistant to the Splicer", "Assistant Splicer"]));
 		});
 		frm.set_query("end_point", () => ({ filters: frm.doc.gis ? { gis: ["in", [frm.doc.gis, ""]] } : {} }));
 		frm.set_query("b_end_point", () => ({ filters: frm.doc.gis ? { gis: ["in", [frm.doc.gis, ""]] } : {} }));
@@ -1038,8 +1982,33 @@ frappe.ui.form.on("FTTH Work Order", {
 		if (frm.fields_dict.b_end) frm.fields_dict.b_end.df.ignore_validation = 1;
 	},
 
+	// 2026-12-19: the Issue Reason choices follow Issue At
+	issue_at(frm) {
+		set_issue_reason_options(frm, true);
+	},
+
+	// 2026-12-22: a Clear Site gets only the progress choices in Work Status / Issue
+	site_status(frm) {
+		set_issue_type_options(frm, true);
+	},
+
 	refresh(frm) {
 		show_section_name(frm);  // 2026-12-14: Section Name shown before saving
+		set_issue_reason_options(frm, false);  // 2026-12-19
+		set_issue_type_options(frm, false);  // 2026-12-22
+		tint_sections(frm);  // 2026-12-23: light colour per section
+		live_fiber_used(frm);  // 2026-12-23: Fiber Used (A−B) and the Distance Used values while typing
+		// 2026-12-23: the Billing Year the saved HOTO Date gives (or this year's), so hoto_date() knows the default
+		frm.__billing_year_default = financial_year(frm.doc.hoto_date || frappe.datetime.get_today());
+		show_default_billing_year(frm);  // 2026-12-23: user "still did not came" (it was filled only on save)
+		// 2026-12-23: Survey Distance = Planning Distance while it is empty (work orders at Survey only)
+		if (!frm.is_new() && (frm.doc.stage || "Survey by Area Manager") === "Survey by Area Manager") {
+			default_survey_distance(frm);
+		}
+		show_stage_tabs(frm);  // 2026-12-21: before hide_billing_tab, which may hide Billing again
+		hide_billing_tab(frm);  // 2026-12-19
+		hide_mail_approval(frm);  // 2026-12-19
+		render_wo_history(frm);  // 2026-12-19: History tab
 		// 2026-12-04: work held until the A end permission is Yes
 		if (frm.doc.a_end_permission === "No") {
 			// 2026-12-10: "No" stops the work order (user: "if said No permission for A end then stop further process")
@@ -1049,6 +2018,8 @@ frappe.ui.form.on("FTTH Work Order", {
 			frm.set_intro(__("A End Permission is not answered: this work order goes no further until it is Yes."), "red");
 		}
 		proof_files_notice(frm);  // 2026-12-04
+		survey_distance_notice(frm);  // 2026-12-19
+		splicing_check_notice(frm);  // 2026-12-23: Area Manager checks the splicing photos, then sends
 		show_splicing_teams(frm);  // 2026-12-04
 		if (frm.doc.has_warnings && frm.doc.warnings) {
 			const items = frm.doc.warnings
@@ -1076,6 +2047,9 @@ frappe.ui.form.on("FTTH Work Order", {
 		set_send_button(frm);
 		// 2026-12-10: mail the work order to anyone, any time
 		if (!frm.is_new()) frm.add_custom_button(__("Mail Work Order"), () => mail_dialog(frm, false));
+		// 2026-12-22: Route Map as a .kmz (user: "give option to download kmz"); server builds it from the
+		// saved Route Map (ftth_work_order.download_kmz), read permission is enough
+		if (!frm.is_new() && frm.doc.route_map) frm.add_custom_button(__("Download KMZ"), () => ftth.download_kmz(frm));
 		// 2026-12-10: "Approve KMZ" only for the Project Head, with a KMZ, from Final Details on, once
 		// (same rules as ftth_work_order.approve_kmz). 2026-12-14: rule moved to approve_kmz_visible(),
 		// applied by lock_stopped_entry, which also locks every field after a "No" A End Permission.
@@ -1148,6 +2122,8 @@ frappe.ui.form.on("FTTH Work Order", {
 	},
 
 	b_end_lat_long(frm) {
+		// 2026-12-23: a readable New B End Lat, Long (B End Issue) wins, as in logic.derive
+		if (frm.doc.b_end_issue && ftth.parse_lat_long(frm.doc.new_b_end_lat_long)[0] !== null) return;
 		const [lat, lon] = ftth.parse_lat_long(frm.doc.b_end_lat_long);
 		frm.set_value({ b_end_latitude: lat, b_end_longitude: lon });
 	},
@@ -1176,6 +2152,11 @@ frappe.ui.form.on("FTTH Work Order", {
 
 	b_end_issue(frm) {
 		frm.toggle_reqd("new_b_end", frm.doc.b_end_issue);
+		set_b_end_coordinates(frm);  // 2026-12-23
+	},
+	// 2026-12-23: the new B end's coordinates move the Route Map's B end (logic.derive does the same on save)
+	new_b_end_lat_long(frm) {
+		set_b_end_coordinates(frm);
 	},
 
 	// 2026-12-04: Nearest ODF / JC typed -> its building is the B End Location (can be changed after)
@@ -1203,8 +2184,9 @@ frappe.ui.form.on("FTTH Work Order", {
 			__("Approve the KMZ? Today ({0}) becomes the KMZ Approved Date and the Work Completed Date of this work order.",
 				[frappe.datetime.str_to_user(frappe.datetime.get_today())]),
 			async () => {
+				// 2026-12-23: "POST" before the options (xcall's third argument is the HTTP method; see send_work_order)
 				await frappe.xcall("emp_tracking.ftth.doctype.ftth_work_order.ftth_work_order.approve_kmz",
-					{ name: frm.doc.name }, { freeze: true });
+					{ name: frm.doc.name }, "POST", { freeze: true });
 				await frm.reload_doc();
 				frappe.show_alert({ message: __("KMZ approved. Work Completed Date set."), indicator: "green" });
 			}
@@ -1214,11 +2196,24 @@ frappe.ui.form.on("FTTH Work Order", {
 	// 2026-12-10: remember a first save, so after_save can ask about the mail
 	before_save(frm) {
 		frm.__first_save = frm.is_new();
+		frm.__sent_before = [frm.doc.stage, cint(frm.doc.stage_sent)];  // 2026-12-23: testing switch
 	},
+	// 2026-12-21: no "Send to ...?" popup after Save any more; the "Send to ..." button asks instead
+	// (confirm_send). A first save still asks about the work order mail.
 	after_save(frm) {
-		if (!frm.__first_save) return;
+		// 2026-12-23: testing: a Save that sent the work order on by itself (Fiber Team chosen, Route Video,
+		// Splicer) also asks who to notify
+		const [stage, sent] = frm.__sent_before || [];
+		if (!frm.__first_save && test_notify_on(frm) && cint(frm.doc.stage_sent) &&
+			(stage !== frm.doc.stage || !sent)) {
+			ask_test_notify(frm, []);
+		}
+		const first = frm.__first_save;
 		frm.__first_save = false;
-		mail_dialog(frm, true);
+		// a first save still asks about the work order mail; 2026-12-23: after the send question, if any
+		const mail = () => first && mail_dialog(frm, true);
+		if (offer_send_to_area_manager(frm, mail)) return;  // 2026-12-23
+		mail();
 	},
 
 	// 2026-12-04: the Save button and the notice follow the permission answer
@@ -1230,6 +2225,72 @@ frappe.ui.form.on("FTTH Work Order", {
 		lock_stopped_entry(frm);
 	},
 
+	// 2026-12-19: Fiber Team opens once the Survey Distance is filled (lock_fiber_team)
+	survey_distance(frm) {
+		if (frm.doc.a_end_permission !== "No") lock_fiber_team(frm);
+		set_eff_distances(frm, frm.doc);  // 2026-12-23: Distance Used values (also when set by code)
+	},
+
+	// 2026-12-23: Survey Distance follows the Planning Distance (default_survey_distance)
+	planning_distance(frm) {
+		default_survey_distance(frm);
+		set_eff_distances(frm, frm.doc);  // 2026-12-23
+	},
+	// 2026-12-23: KMZ Done ticked as soon as a KMZ File is uploaded, unticked when it is removed (user: "after
+	// uploading the KMZ file, the KMZ done field should get ticked automatically"); the server does the same
+	// on save (set_kmz_done_from_file)
+	kmz_file(frm) {
+		frm.set_value("kmz_done", frm.doc.kmz_file ? 1 : 0);
+	},
+
+	// 2026-12-23: Billing Year = the HOTO Date's financial year as soon as the date is picked (user: "should come
+	// default"), when it is empty or still the default; a year typed by Accounts is kept. Same rule on save
+	// (set_billing_year in ftth_work_order.py).
+	// 2026-12-23: Final Amount (and so Amount Pending) while typing; it showed ₹0.00 until saved
+	base_amount(frm) {
+		update_payment_totals(frm);
+	},
+	gst_amount(frm) {
+		update_payment_totals(frm);
+	},
+	payments_remove(frm) {
+		update_payment_totals(frm);
+		// the last payment row deleted: the status the rows gave no longer holds (same on save, set_payment_totals)
+		if (!(frm.doc.payments || []).length && ["Partially Received", "Fully Received"].includes(frm.doc.payment_status)) {
+			frm.set_value("payment_status", "Awaiting Payment");
+		}
+	},
+
+	hoto_date(frm) {
+		const fy = financial_year(frm.doc.hoto_date);
+		if (fy && (!frm.doc.billing_year || frm.doc.billing_year === frm.__billing_year_default)) {
+			frm.set_value("billing_year", fy);
+			frm.__billing_year_default = fy;
+		}
+	},
+
+	// 2026-12-23: Final / Shared Distance Used on a change by paste or code (typing: live_fiber_used)
+	final_distance(frm) {
+		set_eff_distances(frm, frm.doc);
+	},
+	distance_shared(frm) {
+		set_eff_distances(frm, frm.doc);
+	},
+	// 2026-12-23: Distance Issue ticked -> Survey Distance 0, so the Area Manager enters the real one;
+	// unticked -> back to the Planning Distance
+	distance_issue(frm) {
+		if (frm.doc.distance_issue) frm.set_value("survey_distance", 0);
+		else default_survey_distance(frm);
+	},
+
+	// 2026-12-23: Fiber Used (A−B) also on a change by paste / Extract & Fill (live_fiber_used covers typing)
+	fiber_reading_a(frm) {
+		set_fiber_used(frm, frm.doc.fiber_reading_a, frm.doc.fiber_reading_b);
+	},
+	fiber_reading_b(frm) {
+		set_fiber_used(frm, frm.doc.fiber_reading_a, frm.doc.fiber_reading_b);
+	},
+
 	splicing_snap_a: (frm) => frm.trigger("auto_tick_snaps"),
 	splicing_snap_b: (frm) => frm.trigger("auto_tick_snaps"),
 	auto_tick_snaps(frm) {
@@ -1237,6 +2298,15 @@ frappe.ui.form.on("FTTH Work Order", {
 	},
 	// 2026-12-04: the Fiber Team's uploaded Route Video ticks Route Video Taken (logic.derive does it on save too)
 	route_video(frm) {
-		if (frm.doc.route_video) frm.set_value("route_video_done", 1);
+		if (!frm.doc.route_video) return;
+		const ticked = frm.set_value("route_video_done", 1);
+		// 2026-12-21: at Fiber Work the upload saves at once, and the server then sends the work order back
+		// to the Area Manager (auto_send_splicer; user: "once they will upload the video, send it back to
+		// area manager"). The server says where it went. Elsewhere the video waits for a normal Save.
+		// 2026-12-21 (later): also at Fiber Team Assignment (the Area Manager chose the team but did not send it)
+		const fiber_stages = ["Fiber Team Assignment by Area Manager", "Fiber Work by Fiber Team"];
+		if (!frm.is_new() && fiber_stages.includes(frm.doc.stage)) {
+			ticked.then(() => frm.save());
+		}
 	},
 });

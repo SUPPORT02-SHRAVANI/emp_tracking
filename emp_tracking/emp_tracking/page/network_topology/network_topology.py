@@ -20,6 +20,8 @@
 #
 # Change log
 #   2026-10-27  Created.
+#   2026-12-19  open_faults(): empty for a user who may not read Complaint Information (no permission
+#               error; the topology still shows).
 # ---------------------------------------------------------------------------------------------
 
 import frappe
@@ -59,6 +61,10 @@ def site_parents(sites, node):
 
 def open_faults(filters):
 	if not frappe.db.exists("DocType", "Complaint Information"):
+		return []
+	# 2026-12-19: no fault list (instead of "Insufficient Permission for Complaint Information") for a
+	# user who may not read complaints, e.g. Project Head / Fiber / Splicing Team (same as the KMZ Map)
+	if not frappe.has_permission("Complaint Information", "read"):
 		return []
 	return frappe.get_list("Complaint Information", filters=filters + [["workflow_state", "not in", CLOSED_STATES],
 		["docstatus", "<", 2]], fields=["name", "site", "node_id", "workflow_state", "complaint_date_and_time",

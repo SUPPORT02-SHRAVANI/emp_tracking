@@ -11,13 +11,14 @@
 //   2026-12-02  Form title "RKBG Settings" (EVision -> RKBG on screen).
 //   2026-11-28  Editable formulas table: the explanation shows each formula as written in it.
 //   2026-12-10  "FTTH" tab removed: those settings are "OH Settings" in the OverHead Project sidebar.
+//   2026-12-19  "Areas" tab reads the new Team Area master (Area 1-6 moved out of Area) and opens it.
 
 const EVS_PAGES = [
 	{ key: "colours", label: "List Colours", route: ["Form", "Complaint List Colours"],
 		about: "Colours of Status, Operator, Link Status, Link Type, Area and SLA in the complaint list." },
 	{ key: "pins", label: "Map Pin Types", route: ["Form", "KMZ Map Settings"],
 		about: "Pin types on the maps (ODF, Encloser / JC ...), the words that find them and their colours." },
-	{ key: "areas", label: "Areas", route: ["List", "Area"],
+	{ key: "areas", label: "Areas", route: ["List", "Team Area"],
 		about: "Team areas 1-6 with their Area Manager and boundary; each locality's Team Area." },
 	{ key: "teams", label: "Maintenance Teams", route: ["List", "Maintenance Team"],
 		about: "Team members (splicers, riders, team leader) and the team's area." },
@@ -166,9 +167,10 @@ async function render_pane($pane, page) {
 			html = table(["Pin type", "Words in the name", "Shown at start"], (doc.pin_types || []).map((r) =>
 				[dot(r.colour) + esc(r.label), esc(r.keywords || r.match_type || ""), r.show_by_default ? __("Yes") : __("No")]));
 		} else if (page.key === "areas") {
-			const rows = await frappe.db.get_list("Area", { filters: { is_team_area: 1 },
+			// 2026-12-19: team areas are the Team Area master; every Area is a locality
+			const rows = await frappe.db.get_list("Team Area", {
 				fields: ["name", "field_manager", "field_manager_no"], order_by: "name asc", limit: 50 });
-			const unset = await frappe.db.count("Area", { filters: { is_team_area: 0, team_area: ["is", "not set"] } });
+			const unset = await frappe.db.count("Area", { filters: { team_area: ["is", "not set"] } });
 			html = table(["Team area", "Area Manager", "Phone"], rows.map((r) => [esc(r.name), esc(r.field_manager || "–"), esc(r.field_manager_no || "–")]))
 				+ (unset ? `<p class="evs-muted" style="margin-top:8px">${__("{0} localities have no Team Area yet.", [unset])}</p>` : "");
 		} else if (page.key === "teams") {

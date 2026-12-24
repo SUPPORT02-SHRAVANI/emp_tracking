@@ -41,6 +41,11 @@ Change log
 	2026-12-11  Created.
 	2026-12-14  Office / Home / Field Hours on the day entry (user: "employee checkin mein office hours,
 	            home hours and field hours bhi dal do"): location_split(), refresh_location_hours().
+	2026-12-23  Office / Home / Field Hours count only from the day's check-in until its check-out
+	            (set_location_hours passes the day entry's IN time and Check Out to location_split);
+	            before check-out they count up to now. User: "count ... till checkout": time at home
+	            after check-out was being added to Home Hours. Home also needs an Approved home
+	            location now (noc_dashboard.add_location_hours).
 """
 
 import frappe
@@ -115,14 +120,16 @@ def refresh_day(employee, day):
 
 
 # Date: 2026-12-14
-def location_split(employee, day):
+def location_split(employee, day, start=None, end=None):
 	"""{"custom_office_hours": "2h 10m", ...} for one employee-day from the Location Pings, or all None
-	when the phone sent no location that day (an empty cell, not a misleading "0h 00m")."""
+	when the phone sent no location that day (an empty cell, not a misleading "0h 00m").
+	2026-12-23: start / end (datetimes, optional) limit the pings to the worked part of the day, i.e.
+	check-in to check-out; without them the whole day counts."""
 	from emp_tracking.emp_tracking.page.noc_dashboard.noc_dashboard import add_location_hours, new_day
 
 	day = getdate(day)
 	days = {day: new_day()}
-	add_location_hours(days, employee, day, day)
+	add_location_hours(days, employee, start or f"{day} 00:00:00", end or f"{day} 23:59:59")
 	seconds = days[day]
 	if not any(seconds[t] for t in ("field", "home", "office", "other")):
 		return dict.fromkeys(LOCATION_FIELDS)
@@ -134,7 +141,15 @@ def set_location_hours(name, employee, day):
 	"""Write location_split() on one day entry, only when a value changed (no versions, no hooks)."""
 	if not frappe.get_meta(DT).has_field("custom_office_hours"):
 		return  # fields not created yet (code deployed before migrate)
-	want = location_split(employee, day)
+	# 2026-12-23: count only check-in -> check-out. The day entry is the day's first IN (its time) and
+	# carries the last OUT in custom_check_out; not checked out yet = up to the end of the day (pings
+	# stop at "now"). A day with only an OUT punch counts up to that OUT.
+	row = frappe.db.get_value(DT, name, ["log_type", "time", "custom_check_out"], as_dict=True)
+	if not row:
+		return
+	start = row.time if row.log_type != "OUT" else None
+	end = row.custom_check_out or (row.time if row.log_type == "OUT" else None)
+	want = location_split(employee, day, start, end)
 	have = frappe.db.get_value(DT, name, list(LOCATION_FIELDS), as_dict=True) or {}
 	if any((have.get(f) or None) != want[f] for f in LOCATION_FIELDS):
 		frappe.db.set_value(DT, name, want, update_modified=False)

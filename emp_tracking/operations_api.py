@@ -10,6 +10,7 @@
 #   2026-12-16  The web page is removed (user: "I don't want overview on web, it is very confusing; make
 #               it simple for the Android view"); this file moved here from the page folder, unchanged,
 #               for the app. has_areas() added so the app shows the tab only to people with areas.
+#   2026-12-19  Team areas read from the new Team Area master (Area 1-6 moved out of Area); same fields.
 #
 # User's request: "a view for Amol and Shyam covering all their areas: complaints, SLA and crews
 # free or busy". The hierarchy (user, 2026-12-16): Splicer + Assistant Splicer = a crew -> crews in
@@ -53,7 +54,7 @@ def my_scope(manager=None):
 	"""-> (team areas as dicts, the people's label, can_pick). Throws when the user has no areas."""
 	user = frappe.session.user
 	roles = set(frappe.get_roles(user))
-	areas = frappe.get_all("Area", filters={"is_team_area": 1, "status": ["!=", "Inactive"]},
+	areas = frappe.get_all("Team Area", filters={"status": ["!=", "Inactive"]},
 		fields=["name", "area_manager", "field_manager", "field_manager_no", "operations_manager", "operations_manager_name"],
 		order_by="name asc")
 	emp = frappe.db.get_value("Employee", {"user_id": user, "status": "Active"}, ["name", "employee_name"], as_dict=True)
@@ -232,7 +233,7 @@ def get_overview(manager=None, from_date=None, to_date=None):
 def managers():
 	"""The Operations Managers set on team areas, with their areas, for the picker."""
 	out = {}
-	for a in frappe.get_all("Area", filters={"is_team_area": 1, "operations_manager": ["is", "set"]},
+	for a in frappe.get_all("Team Area", filters={"operations_manager": ["is", "set"]},
 			fields=["name", "operations_manager", "operations_manager_name"], order_by="name asc"):
 		m = out.setdefault(a.operations_manager, {"employee": a.operations_manager,
 			"name": a.operations_manager_name or a.operations_manager, "areas": []})

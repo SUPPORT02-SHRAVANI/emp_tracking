@@ -18,6 +18,11 @@
 #
 # Change log
 #   2026-11-28  Also returns "hover": what each point's hover box shows (EVision Settings > Maps > Map hover).
+#   2026-12-17  Refused to NOC executives (noc_access.block_noc_executive); page role NOC Head -> NOC Manager.
+#   2026-12-19  No complaints (instead of a permission error) for a user who may not read Complaint
+#               Information, e.g. Project Head opening it from the OverHead menu.
+#   2026-12-19  Team areas and their boundaries read from the new Team Area master (Area 1-6 moved out
+#               of Area).
 # ---------------------------------------------------------------------------------------------
 
 import json
@@ -32,7 +37,11 @@ OPEN_DONE = ("Closed", "Resolved", "Rejected", "Fiber Restored", "Awaiting Opera
 @frappe.whitelist()
 def get_team_map():
 	frappe.has_permission("Maintenance Team", "read", throw=True)
-	areas = {a.name: a for a in frappe.get_all("Area", filters={"is_team_area": 1},
+	# 2026-12-17: NOC executives read Maintenance Team (Master Data) but Team Map is a manager page
+	from emp_tracking.noc_access import block_noc_executive
+
+	block_noc_executive()
+	areas = {a.name: a for a in frappe.get_all("Team Area",
 		fields=["name", "field_manager", "field_manager_no", "boundary"], order_by="name asc")}
 	team_rows = frappe.get_all("Maintenance Team", filters={"team_type": "RKBG", "area": ["in", list(areas) or [""]]},
 		fields=["name", "area", "team_colour", "team_leader_name", "status"], order_by="name asc")
@@ -63,9 +72,14 @@ def get_team_map():
 	# open complaints: own position, else the LINKID's
 	link_pos = {l[4]: (l[0], l[1]) for l in links}
 	complaints, open_count = [], {}
-	for c in frappe.get_list("Complaint Information", filters={"workflow_state": ["not in", OPEN_DONE]},
+	# 2026-12-19: a Project Head (the page is on the OverHead menu) may not read NOC complaints: the map
+	# then shows teams, areas, nodes and links without complaints, instead of "Insufficient Permission
+	# for Complaint Information" (user's report). Complaint rights are not widened.
+	open_complaints = frappe.get_list("Complaint Information", filters={"workflow_state": ["not in", OPEN_DONE]},
 			fields=["name", "latitude", "longitude", "linkid", "maintenance_team", "mapped_vendor", "team_area",
-				"society_name", "workflow_state"], limit_page_length=0):
+				"society_name", "workflow_state"], limit_page_length=0) \
+		if frappe.has_permission("Complaint Information", "read") else []
+	for c in open_complaints:
 		pos = (flt(c.latitude), flt(c.longitude)) if flt(c.latitude) and flt(c.longitude) else link_pos.get(c.linkid)
 		team = c.maintenance_team or ""
 		if team:

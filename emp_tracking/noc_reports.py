@@ -61,6 +61,8 @@
 #               hours_hms() for the NOC SLA TAT Summary and NOC Performance reports (user: "also convert
 #               NOC Performance and SLA TAT reports to HH:MM:SS").
 #   2026-12-16  export_summary_xlsx: the NOC Summary page's "Download Excel" (Summary + Details sheets).
+#   2026-12-17  summary_board refuses NOC executives (noc_access.block_noc_executive): NOC Summary is
+#               a NOC Manager page now (user: "don't show this to NOC executive").
 # ---------------------------------------------------------------------------------------------
 
 from collections import Counter, defaultdict
@@ -781,6 +783,10 @@ def summary_board(filters=None, unit="Unique cuts", period="Day", by_team=1, bus
 	"SRs". period: Day / Week / Month / Whole range. by_team: one row per team (else all teams
 	together). busiest_only: only each team's busiest days of the month (Major Outage view)."""
 	frappe.has_permission("Complaint Information", "read", throw=True)
+	# 2026-12-17: NOC Summary is for NOC managers; executives can read complaints but not this board
+	from emp_tracking.noc_access import block_noc_executive
+
+	block_noc_executive()
 	if isinstance(filters, str):
 		filters = frappe.parse_json(filters)
 	f = normalise(filters)

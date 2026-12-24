@@ -79,11 +79,21 @@ class TestLogic(unittest.TestCase):
 		self.assertIn("KMZ route length", text)
 		self.assertIn("KMZ not marked", text)
 
+
 	def test_status_progression(self):
 		base = {"wo_number": WO, "ibd_team": "x"}
 		self.assertEqual(derive(base)["status"], "New")
 		self.assertEqual(derive({**base, "planning_distance": 100})["status"], "Survey")
-		self.assertEqual(derive({**base, "planning_distance": 100, "fiber_id": "1"})["status"], "Fiber Laid")
+		# 2026-12-21: Status uses the Stage's fiber-work check: a new work order also needs the Route Video
+		video = {"route_video": "/v.mp4"}
+		self.assertEqual(derive({**base, "planning_distance": 100, "fiber_id": "1"})["status"], "Survey")
+		self.assertEqual(derive({**base, "planning_distance": 100, "fiber_id": "1", **video})["status"], "Fiber Laid")
+		# FTTH-41270: both reading snaps + Route Video, no Fiber ID -> Fiber Laid (was Survey)
+		readings = {"reading_a_snap": "/a.png", "reading_b_snap": "/b.png", **video}
+		self.assertEqual(derive({**base, "planning_distance": 100, **readings})["status"], "Fiber Laid")
+		# older work order (before PROOF_FILES_FROM): Fiber ID alone still counts
+		old = {**base, "planning_distance": 100, "fiber_id": "1", "creation": dt.datetime(2026, 11, 1)}
+		self.assertEqual(derive(old)["status"], "Fiber Laid")
 		snaps = {**base, "fiber_id": "1", "splicing_snap_a": "/a.jpg", "splicing_snap_b": "/b.jpg"}
 		self.assertEqual(derive(snaps)["status"], "Splicing Done")
 
@@ -270,9 +280,12 @@ class TestMonthlySheetRules(unittest.TestCase):
 		self.assertEqual(derive({**d, "fiber_team": "T1"})["stage"], "Fiber Work by Fiber Team")
 		# cancel, close and RFS Done also wait for the button
 		self.assertTrue(needs_send("Survey by Area Manager", "Cancelled"))
-		self.assertTrue(needs_send("Final Details by Project Head", "AT & HOTO by Project Head"))
+		# 2026-12-19: the AT & HOTO stage is Accounts' now ("AT & HOTO by Accounts")
+		self.assertTrue(needs_send("Final Details by Project Head", "AT & HOTO by Accounts"))
 		self.assertTrue(needs_send("Billing by Accounts", "Closed"))
-		self.assertFalse(needs_send("AT & HOTO by Project Head", "AT & HOTO by Project Head"))
+		self.assertFalse(needs_send("AT & HOTO by Accounts", "AT & HOTO by Accounts"))
+		# AT & HOTO -> Billing stays with Accounts: moves on Save, no Send needed
+		self.assertFalse(needs_send("AT & HOTO by Accounts", "Billing by Accounts"))
 
 	# Date: 2026-12-04
 	def test_route_map_road_line(self):

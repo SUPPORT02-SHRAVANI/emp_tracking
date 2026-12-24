@@ -4,6 +4,7 @@
  "allow_rename": 0,
  "autoname": "field:team_name",
  "creation": "2026-10-24 12:00:00.000000",
+ "description": "OverHead (FTTH) vendors on work orders. Was \"IBD Team\" until 2026-12-19 (renamed, data kept).",
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
@@ -17,7 +18,7 @@
    "fieldname": "team_name",
    "fieldtype": "Data",
    "in_list_view": 1,
-   "label": "Team Name",
+   "label": "Vendor Name",
    "reqd": 1,
    "unique": 1
   },
@@ -49,10 +50,10 @@
    "link_fieldname": "vendor"
   }
  ],
- "modified": "2026-11-30 12:00:00.000000",
+ "modified": "2026-12-19 20:00:00.000000",
  "modified_by": "Administrator",
  "module": "FTTH",
- "name": "IBD Team",
+ "name": "OH Vendor",
  "naming_rule": "By fieldname",
  "owner": "Administrator",
  "permissions": [

@@ -33,8 +33,7 @@
  *               coloured figures washed out on white and disappeared on dark cards.
  *   2026-11-02  Stage pipeline strip styles (.ev-pipeline / .ev-pipe) removed with the strip.
  *   2026-11-02  Tracker and form restyled to the look the user chose: header + step card with a
- *               status bar and notices (sections 3, 3b); flat form sections instead of cards (5).
- * --------------------------------------------------------------------------------------------- */
+ *               status bar and notices (sections 3, 3b); flat form sections instead of cards (5). * --------------------------------------------------------------------------------------------- */
 
 /* ---- 1. Tokens ------------------------------------------------------------------------------ */
 :root {

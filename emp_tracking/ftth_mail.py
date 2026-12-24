@@ -24,6 +24,7 @@
 #               into mail to someone, in settings give option to add email address"): the automatic
 #               mail (after_insert hook, first Send) is gone; mail_suggestions() / send_work_order_mail()
 #               serve the form's mail dialog, which shows the settings' recipients and takes more.
+#   2026-12-19  Mail row "IBD Team / Vendor" reads "Vendor" (user's request).
 # ---------------------------------------------------------------------------------------------
 
 import re
@@ -132,7 +133,7 @@ def message(doc):
 		(_("B end"), doc.get("b_end")), (_("GIS"), doc.gis), (_("Area"), doc.area),
 		(_("Area Manager"), doc.area_manager), (_("Manager"), doc.manager), (_("Segment"), doc.segment),
 		(_("WO received"), frappe.format(doc.wo_received_date, {"fieldtype": "Date"}) if doc.wo_received_date else None),
-		(_("IBD Team / Vendor"), doc.ibd_team), (_("HP"), doc.hp),
+		(_("Vendor"), doc.ibd_team), (_("HP"), doc.hp),
 	]
 	table = "".join(
 		f'<tr><td style="padding:4px 12px 4px 0;color:#6b7280">{escape_html(label)}</td>'
