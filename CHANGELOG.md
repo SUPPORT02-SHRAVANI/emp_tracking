@@ -2,6 +2,27 @@ d# Changelog
 
 Created 2026-10-21. Earlier changes are recorded in git history and in the change logs inside each file.
 
+## 2026-12-24: Work orders limited to their own for Area Managers and splicers; splicing photos only at Splicing; Employee Type values fixed
+
+- **Summary:**
+  - **Work order lists and records** (`ftth_access.py`): besides Fiber Team logins (since 2026-12-02), an **Area Manager** now sees only work orders whose Area Manager (Login) is them or whose Area Manager is the Field Staff linked to their Employee, and a **Splicing Team** login only those where their Field Staff is a Splicer / Assistant Splicer. Project Head, FTTH Manager / User, Accounts, Management and System Manager still see all. The EVision Settings "Demo Area Manager" login sees all (as for complaints). A user with several field roles sees the union.
+  - **Splicing photos** (`FTTHWorkOrder.check_splicing_photo_stage`): a Splicing Team desk login may change Snap A / B or the Splicing Snaps tick only while the work order is at Splicing, as the mobile app already required. Area Manager, Project Head and office roles are not limited.
+  - **Employee Type**: the fixture now has the same options as `workforce_dashboard/setup.py` ("Field Employee" / "Office Employee", in the standard filter, after Photos Needed?); before, the fixture's "Office" / "Field" and the setup code overwrote each other on every migrate. New patch `employee_type_new_names` turns stored "Office" / "Field" into the new names.
+  - Removed a stray "d" at the start of `self.set_billing_values()` in `FTTHWorkOrder.validate` (saved at 10:31 today, not part of these changes), which made `ftth_work_order.py` a syntax error.
+- **Reason:** A test with real employee logins (user: "fix all three") found: every Area Manager / splicer login could list all 3,017 work orders; splicer Aakash saved a splicing photo while the work order was at Survey; 26 employees (24 "Office", 2 "Field") could not be saved ("Employee Type cannot be Office"), which also blocked linking their logins.
+- **Files or modules affected:** `emp_tracking/ftth_access.py`, `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.py`, `emp_tracking/fixtures/custom_field.json` (Employee-custom_employee_type), `emp_tracking/patches/employee_type_new_names.py` (new), `emp_tracking/patches.txt`.
+- **Testing (newsite.local):**
+  - `compileall` of the whole app OK; `bench --site newsite.local migrate` OK and ran the patch. After it: Employee Type options "Field Employee / Office Employee" (fixture and setup agree), employees 99 Field Employee, 25 Office Employee, 3 blank; RKBG-MID-00005 (was "Office") saves.
+  - Over HTTP with the real employee logins (login by employee code): Aakash (Splicing Team) lists 7 work orders = the 7 he is on; Akash (Area Manager) 263 = his; Trushali (Accounts) and Rushikesh (Project Head) all 3,018. Both got HTTP 403 opening FTTH-31589 (not theirs) and 200 on their own FTTH-41511. In-process: fiberteam@demo.local 19 (its team, unchanged), areamanager@demo.local 5, pune.areamanager@example.com (Demo Area Manager) 3,018, splicing@demo.local 0.
+  - Aakash saving Snap A at Survey: HTTP 417 "Splicing photos can be added only at the Splicing stage"; at Splicing: saved. Akash (Area Manager) at Survey: saved (allowed).
+  - Not tested: the browser screens, the mobile app (it uses its own checks and a shared login without Splicing Team, so it is not affected), the main site.
+- **Pending items:**
+  - splicing@demo.local is linked to no Employee, so it now sees no work orders; link it to a Field Staff's Employee if it is still needed for demos.
+  - Area Managers no longer see work orders of other areas; if an Area Manager covers for another, give the login a role that sees all or set them as the work order's Area Manager (Login).
+  - Main site: needs a deploy and `bench migrate` (runs the patch).
+  - The first line of this file reads "d# Changelog" (already so in git); not changed here.
+
+
 ## 2026-12-16: Operations Overview moved from the web to the mobile app
 
 - **Summary:**

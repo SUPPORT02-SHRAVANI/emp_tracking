@@ -117,3 +117,5 @@ emp_tracking.patches.rfo_type_master
 emp_tracking.patches.area_operations_managers
 # 2026-12-16: Area Manager reads what the app's manager tabs load (Team / Approvals / Report gave 403)
 emp_tracking.patches.area_manager_app_permissions
+# 2026-12-24: Employee Type "Office" / "Field" -> "Office Employee" / "Field Employee" (old values blocked saving)
+emp_tracking.patches.employee_type_new_names

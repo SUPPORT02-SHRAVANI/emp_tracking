@@ -60,6 +60,8 @@
 #               field after it (stopped_locked_fields) except STOPPED_OPEN_FIELDS; the form locks them.
 #   2026-12-14  add_checkpoint_kmz_point(): a route checkpoint inserted as a new ODF / Encloser KMZ Point
 #               (user: "checkpoint 2 odf ya encloser hoga toh vo insert ka bhi option de do").
+#   2026-12-24  check_splicing_photo_stage(): a Splicing Team desk login changes the splicing photos only at the
+#               Splicing stage, like the mobile app (user: "fix all three"; a splicer saved a photo at Survey).
 
 import json
 import math
@@ -74,6 +76,7 @@ from frappe.utils import cint, flt, getdate
 from emp_tracking.ftth.doctype.ftth_settings.ftth_settings import SPLICING_TEAM_FIELDS, splicing_team_count
 from emp_tracking.ftth.linking import Matcher
 from emp_tracking.ftth.logic import (
+	STAGE_SPLICING,
 	a_end_blocked,
 	b_end_building,
 	b_end_from_odf,
@@ -88,6 +91,9 @@ from emp_tracking.ftth.logic import (
 	route_map_geojson,
 )
 
+# 2026-12-23: who may send a work order on from Splicing (after checking the splicing photos), in
+# send_to_next_stage; same list in the form JS (SPLICING_CHECK_ROLES)
+SPLICING_CHECK_ROLES = {"Area Manager", "Project Head", "FTTH Manager", "FTTH User", "System Manager"}
 MAX_KMZ_MATCH_DISTANCE_M = 500
 # 2026-12-10: data of the stages after Survey; refused while A End Permission blocks the work order
 PROGRESS_FIELDS = ["fiber_team", "fiber_id", "route_video", "splicer", "splicer_2", "splicer_3", "splicer_4",
@@ -107,6 +113,7 @@ class FTTHWorkOrder(Document):
 	# ------------------------------------------------------------ validation
 	def validate(self):
 		self.check_stopped_entry()  # 2026-12-14: first, before the server fills anything itself
+		self.check_splicing_photo_stage()  # 2026-12-24
 		self.wo_number = " ".join((self.wo_number or "").split()) or None
 		self.unique_id = (self.unique_id or "").strip().upper() or None
 		if not self.wo_received_date:
@@ -139,6 +146,25 @@ class FTTHWorkOrder(Document):
 			name = b_end_from_odf(self.nearest_odf)
 			if name:
 				self.b_end = name
+
+	# Date: 2026-12-24
+	def check_splicing_photo_stage(self):
+		"""A Splicing Team desk login may change the splicing photos (Snap A / B, the Splicing Snaps tick) only
+		while the saved work order is at Splicing, as the mobile app already allows (field_app.work_order_photo).
+		A real splicer login saved a photo at Survey (2026-12-24 test). The Area Manager, who checks and may
+		upload the splicers' photos (2026-12-23), the Project Head and the office (SPLICING_CHECK_ROLES) are not
+		limited; neither are new work orders, imports / patches, or the app's shared API user (no Splicing Team)."""
+		if self.is_new() or self.is_bulk_save():
+			return
+		roles = set(frappe.get_roles())
+		if "Splicing Team" not in roles or roles & SPLICING_CHECK_ROLES:
+			return
+		changed = [f for f in ("splicing_snap_a", "splicing_snap_b", "splicing_snaps_done") if self.has_value_changed(f)]
+		before = self.get_doc_before_save()
+		saved_stage = before.stage if before else self.stage
+		if changed and saved_stage != STAGE_SPLICING:
+			frappe.throw(_("Splicing photos can be added only at the Splicing stage (now: {0}).").format(saved_stage),
+						 title=_("Not at Splicing yet"))
 
 	# Date: 2026-12-14
 	def check_stopped_entry(self):
