@@ -4,6 +4,91 @@ d# Changelog
 
 Created 2026-10-21. Earlier changes are recorded in git history and in the change logs inside each file.
 
+## 2026-12-26: Field edit rights for NOC complaints and OverHead work orders from the user's sheet
+
+- **Summary:**
+  - New module `field_edit_rules.py` sets, field by field, which roles may edit a Complaint Information and an FTTH Work Order. The rules come from the user's sheet `NOC_and_OH_Fields.xlsx`: E = edit, V or an empty cell = view only.
+  - **On the form:** fields the user's roles may only view are read only. The server sends them in `__onload.locked_fields`; the new `public/js/field_edit_rules.js` applies them on refresh.
+  - **On save** (`before_validate`): a change to such a field is refused with "You may not change …". This also covers the API.
+  - Not checked on save:
+    - new records, imports, patches and `ignore_permissions` saves;
+    - System Manager, Administrator and Mobile App API;
+    - fields nobody may edit (filled by Extract & Fill, the paste message or the server).
+  - **Sheet columns mapped to roles** (user's answers):
+    - NOC sheet: "NOC Head" → NOC Manager; "NOC" → NOC Head; "Manager: Operations & Field" → new role **Operations Manager**; Splicer / Assistant Splicer → Splicing Team + Maintenance Agent.
+    - OH sheet: "Dashrath Yewale" → Management; "Project Manager" → Project Head + FTTH Manager / User; Fiber Team (Vendor) → Fiber Team; Splicer → Splicing Team.
+  - **Flow steps kept** (user: "Keep flow steps"):
+    - Work order: the Area Manager keeps Survey Distance, A / B End Permission and Fiber Team. The Fiber Team keeps Fiber ID, readings and their photos. Splicing Team keeps the splicing photos. Accounts keep AT / HOTO / billing.
+    - Complaint: the Area Manager keeps Team, Vendor, Splicer, Rider and Assignment Remarks, for the workflow's "Assign Maintenance Team" step.
+  - **Work order permission levels** (`ftth_stages.LEVEL_WRITERS`):
+    - Area Manager, Fiber Team, Splicing Team and Operations Manager now write all work levels (1–4). The field rules do the locking; the old levels would have blocked fields the sheet gives them, such as B End for the Fiber Team.
+    - Management joins the Billing roles: it sees and edits the Billing tab. `BILLING_ROLES` was changed in `ftth_stages.py` and in the form script.
+  - **New role Operations Manager** (fixture):
+    - rights on complaints and work orders (read / write / report / export / print, no create);
+    - select / read on the records its editable fields link to (`after_migrate`);
+    - Allow Edit in the complaint workflow at Assigned to Area Manager, Assigned to Maintenance Team, Accepted, Rejected and In Progress.
+  - **Work order form:** `lock_fiber_team` and `lock_stopped_entry` no longer unlock a field the rules lock.
+  - **Fix (same day):** "Splicing Snaps A & B" is no longer checked on save (`SAVE_UNCHECKED`). It ticks itself once both splicing photos are in, so the Assistant Splicer's Snap B upload was refused in the Playwright run (FTTH-41528). It stays read only on the form for everyone but the Area Manager.
+  - **Fix (same day):** `apply_read_only_formulas()` (after_migrate) adds Property Setters so a complaint field's own "Read Only Depends On" follows the rules. Frappe re-evaluates that formula on every refresh, so it overrode the form lock: Team / Vendor / Splicer / Rider / Assignment Remarks were Area Manager only, and the NOC Playwright run found the Vendor read only for the NOC Head and editable for the Area Manager.
+    - Role-based formulas are replaced by the rule's roles; the workflow's Allow Edit still decides in which states.
+    - Other formulas (the state rule for Evision / Company Closed On, 2nd Splicer / Rider) are kept, and roles outside the rule are added.
+    - The work order has no such formulas.
+- **Reason:** User: "see E means edit and V means view soo make changes according of permission". Answers: empty cell = view only; keep flow steps; new Operations Manager role; Dashrath = Management.
+- **Files or modules affected:**
+  - `emp_tracking/field_edit_rules.py` (new)
+  - `emp_tracking/public/js/field_edit_rules.js` (new)
+  - `emp_tracking/hooks.py`: doc_events onload / before_validate, app_include_js, after_migrate, Role fixture filter, `EV_ASSET_VERSION` 20261226a
+  - `emp_tracking/ftth_stages.py` (`LEVEL_WRITERS`, `BILLING_ROLES`)
+  - `emp_tracking/fixtures/role.json`
+  - `emp_tracking/fixtures/workflow.json`
+  - `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.js`
+  - `emp_tracking/public/js/ftth_work_order.js`
+  - `emp_tracking/emp_tracking/doctype/complaint_information/complaint_information.js`
+- **Testing (newsite.local):**
+  - `py_compile`, JSON parse and `node --check` passed for every changed file.
+  - `sync_fixtures` passed, the role exists, and the workflow now has 19 state rows.
+  - Both after_migrate functions ran. Operations Manager / Management permission rows were checked.
+  - Locked field counts per login:
+    - RKBG-MID-00080 (Project Head + NOC Head): 44 on work orders / 16 on complaints
+    - RKBG-MID-00007 (Area Manager): 77 / 40
+    - fiberteam@demo.local: 90 / 47
+    - RKBG-MID-00049 (Splicing Team): 94 / 45
+    - RKBG-MID-00006 (Accounts User): 84 / 47
+  - Server saves as the real users, each rolled back:
+
+    | User | Change | Result |
+    |---|---|---|
+    | Area Manager, FTTH-41526 | WO Number, Remarks | refused |
+    | Area Manager, FTTH-41526 | Next Action | saved |
+    | Project Head | Remarks, GIS | saved |
+    | Project Head | Area Manager (Login) | refused |
+    | Administrator | Area Manager (Login) | saved |
+    | NOC Head, CMP-2610-02728 | RFO, Team | refused |
+
+  - Playwright, work order flow (`D:\Playright\wo_flow_test.py`):
+    - "yes" scenario passed to Closed on FTTH-41529 (after the Splicing Snaps fix), masters created at HOTO.
+    - "a_no" failed on a test-script number clash (the HHMMSS suffix matched real WO FTTH-31697), not the app.
+    - "b_no" and "cancel" were not run (stopped by the user).
+  - Playwright, NOC complaint flow (`D:\Playright\noc_flow_test.py`), demo logins with the test password, and new test login opsmanager@demo.local (newsite only, user-approved): best run 75 passed, 2 failed.
+    - Edit / view-only fields matched the sheet for NOC Head, Area Manager, Operations Manager and Maintenance Agent.
+    - The server refused every view-only change tried (RFO for the NOC Head; Complaint Details for the Area Manager, Operations Manager and splicer).
+    - In-house complaint CMP-2612-41533 reached In Progress. The run stopped at the A End Photo, which shows only with Fibre Pulling Required = Yes (test data, fixed in the script).
+    - Vendor complaint CMP-2612-41534 reached Resolved (Area Manager Accept / Fiber Restored). The browser closed before the NOC Manager step.
+  - Not tested:
+    - NOC Manager entering RFO and Close;
+    - the splicer's photo upload and Fiber Restored on an in-house complaint;
+    - the mobile app;
+    - a Management login;
+    - the main site.
+- **Pending items:**
+  - Finish the two untested NOC steps and the remaining work order scenarios.
+  - Give the Operations Manager role to the right users.
+  - Deploy + migrate on the main site.
+  - A vendor complaint is accepted by the Area Manager only when its LINKID's Maintenance Responsibility is "Vendor"; a vendor picked by hand without such a LINKID cannot be accepted by the Area Manager (unchanged).
+  - Test records on newsite: FTTH-41528 / 41529, CMP-2612-41532 / 41533 / 41534.
+  - The sheet's billing columns show "view" for other roles, but the Billing tab stays hidden from them (earlier instruction "dont show billing tab to anyone except accounts").
+  - The sheet makes GIS, Evisions Link ID and Area Manager (Login) view-only for the Project Head on the form. Extract & Fill still fills GIS, and the server still works out the Area Manager (Login).
+
 ## 2026-12-24: NOC Head may edit a complaint at "Assigned to Maintenance Team", "Accepted" and "In Progress"
 
 - **Summary:** The complaint workflow "OHP Maintenance Workflow" (Complaint Information) gets a second state row with Allow Edit = **NOC Head** for "Assigned to Maintenance Team", "Accepted" and "In Progress" (Frappe allows several edit roles per state). Maintenance Agent keeps its edit right; transitions are unchanged. Each new row has the same update field / value as the existing row of that state and Send Email off, so no extra mail is sent. "Rejected" stays Area Manager only.

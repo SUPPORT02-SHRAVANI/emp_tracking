@@ -45,6 +45,8 @@
 //               Fiber Team sees the contacts on the Details tab (GIS / Node section).
 //   2026-12-23  Fiber Team view opens Fiber & Splicing only when the stage rule shows it (user: "same for
 //               fiber team show only current stage tab").
+//   2026-12-26  refresh: fields the user's roles may only view are read only (field_edit_rules.js; user's
+//               sheet NOC_and_OH_Fields.xlsx).
 // ---------------------------------------------------------------------------------------------
 
 // Date: 2026-11-02
@@ -252,6 +254,8 @@ frappe.ui.form.on("FTTH Work Order", {
 		wo_stage_tracker(frm);
 		wo_area_manager_view(frm); // 2026-12-02
 		wo_fiber_team_view(frm); // 2026-12-02
+		// 2026-12-26: fields the user's roles may only view are read only (user's sheet)
+		if (window.field_edit_rules) field_edit_rules.apply(frm);
 		if (frm.is_new() || !wo_is_project_head()) return;
 		if (frm.doc.b_end_issue || frm.doc.distance_issue) { // 2026-12-02: either tick
 			frm.add_custom_button(__("Send Mail to Planning"), () => wo_send_mail_to_planning(frm), __("Project"));

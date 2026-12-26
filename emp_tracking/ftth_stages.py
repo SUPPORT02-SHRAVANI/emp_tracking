@@ -99,6 +99,9 @@
 #   2026-12-23  HOTO Date entered / "Create Network Link" button: the Network Link and then the other masters
 #               (FTTH Master Data, Link Register, Area, Node Site, Site, KMZ map), close_sync.push_to_masters.
 #   2026-12-23  FIELD_LEVELS: Payments Received table on the billing level (5), Amount Received / Pending on 6.
+#   2026-12-26  LEVEL_WRITERS: every work role (Project Head, FTTH, Area Manager, Fiber / Splicing Team,
+#               Operations Manager) writes all work levels 1-4; which field each role may edit is now
+#               field_edit_rules.py (user's sheet NOC_and_OH_Fields.xlsx). Management joins the Billing roles.
 # ---------------------------------------------------------------------------------------------
 
 import frappe
@@ -212,7 +215,8 @@ ALL_LEVELS = tuple(FIELD_LEVELS)
 # 2026-12-19: the Billing tab's levels (5 = billing, 6 = AT & HOTO and the rest of the tab). Only
 # BILLING_ROLES read or write them (user: "dont show billing tab to anyone except accounts").
 BILLING_LEVELS = (5, 6)
-BILLING_ROLES = ("System Manager", "Accounts User", "Accounts Manager")
+# 2026-12-26: + Management (sheet: Dashrath Yewale edits the billing fields)
+BILLING_ROLES = ("System Manager", "Accounts User", "Accounts Manager", "Management")
 WORK_LEVELS = tuple(lv for lv in ALL_LEVELS if lv not in BILLING_LEVELS)
 LEVEL_WRITERS = {
 	"System Manager": ALL_LEVELS,
@@ -222,12 +226,17 @@ LEVEL_WRITERS = {
 	"FTTH Manager": WORK_LEVELS,
 	"FTTH User": WORK_LEVELS,
 	# 2026-12-23: + level 4, the splicing photos (user: "for area manager give option to upload splicers photos")
-	"Area Manager": (2, 4),
-	"Fiber Team": (3,),
-	"Splicing Team": (4,),
+	# 2026-12-26: Area Manager / Fiber / Splicing Team / Operations Manager write all work levels; the
+	# per-field rules (field_edit_rules.py, user's sheet) lock the fields they may only view. Was (2, 4),
+	# (3,), (4,); the sheet gives e.g. the Fiber Team the B End (level 1) and the Area Manager the Route Video (3).
+	"Area Manager": WORK_LEVELS,
+	"Fiber Team": WORK_LEVELS,
+	"Splicing Team": WORK_LEVELS,
+	"Operations Manager": WORK_LEVELS,
 	# 2026-12-19: + level 6, so Accounts fill AT & HOTO now (only they see the Billing tab)
 	"Accounts User": BILLING_LEVELS,
 	"Accounts Manager": BILLING_LEVELS,
+	"Management": BILLING_LEVELS,  # 2026-12-26
 }
 # 2026-12-19: levels a role may not even read (every other level stays readable): the Billing levels
 # for every role but BILLING_ROLES (read_denied). Was {"Project Head": (5, 6)} only. A user who also

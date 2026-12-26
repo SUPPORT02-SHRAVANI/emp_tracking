@@ -201,6 +201,8 @@
 //   2026-12-23  Work Status / Issue picks from the new FTTH Work Status master (user: "make its master"), enabled only.
 //   2026-12-23  Testing box: "Employees" picker besides the e-mail addresses (user: "and some emp dont have email
 //               id"); the result lists what reached each employee (bell / app / WhatsApp, or nothing).
+//   2026-12-26  lock_fiber_team / lock_stopped_entry no longer unlock a field the user's roles may only view
+//               (rule_locked, field_edit_rules.js; user's sheet NOC_and_OH_Fields.xlsx).
 
 // Same name as logic.PLANNED_LINE (the planned A end -> B end line on the Route Map).
 const PLANNED_LINE = "Planned route (A end to B end)";
@@ -709,14 +711,23 @@ function approve_kmz_visible(frm) {
 function lock_fiber_team(frm) {
 	if (!frm.fields_dict.fiber_team) return;
 	const locked = !flt(frm.doc.survey_distance) && !frm.doc.fiber_team;
-	frm.set_df_property("fiber_team", "read_only", locked ? 1 : 0);
+	// 2026-12-26: never unlock a field the user's roles may only view (field_edit_rules.js)
+	frm.set_df_property("fiber_team", "read_only", locked || rule_locked(frm, "fiber_team") ? 1 : 0);
+}
+
+// Date: 2026-12-26
+// True when field_edit_rules locks the field for this user (sheet: view only for the user's roles)
+function rule_locked(frm, fieldname) {
+	return !!(window.field_edit_rules && field_edit_rules.locked(frm, fieldname));
 }
 
 // Date: 2026-12-14
 // Lock / unlock the fields after A End Permission, and hide the KMZ buttons while it is "No".
 function lock_stopped_entry(frm) {
 	const stopped = frm.doc.a_end_permission === "No";
-	stopped_fields(frm).forEach((df) => frm.set_df_property(df.fieldname, "read_only", stopped ? 1 : 0));
+	// 2026-12-26: a field the user's roles may only view stays read only (field_edit_rules.js)
+	stopped_fields(frm).forEach((df) => frm.set_df_property(df.fieldname, "read_only",
+		stopped || rule_locked(frm, df.fieldname) ? 1 : 0));
 	if (!stopped) lock_fiber_team(frm);  // 2026-12-19: after the unlock above, which would undo it
 	// 2026-12-19: on new work orders "Splicing Snaps A & B" only ticks itself from both splicing photos
 	// (logic.derive resets a hand tick anyway); older / imported ones keep the hand tick, which alone
@@ -1827,7 +1838,8 @@ async function mail_dialog(frm, after_first_save) {
 // The Billing tab is for Accounts only (user: "dont show billing tab to anyone except accounts"; was
 // hidden from Project Head only): shown to Accounts User / Accounts Manager / System Manager, the same
 // roles as ftth_stages.BILLING_ROLES, which alone may read its fields on the server.
-const BILLING_ROLES = ["System Manager", "Accounts User", "Accounts Manager"];
+// 2026-12-26: + Management (user's sheet: Dashrath Yewale edits the billing fields)
+const BILLING_ROLES = ["System Manager", "Accounts User", "Accounts Manager", "Management"];
 function hide_billing_tab(frm) {
 	const allowed = BILLING_ROLES.some((role) => frappe.user.has_role(role));
 	// 2026-12-23: through set_block_hidden, as tabs are not in fields_dict (this never ran before; the tab

@@ -94,6 +94,8 @@
 //   2026-12-19  Area 1-6 are the Team Area master now: the 2nd Team Area picker needs no "team area"
 //               filter, the "pick another Area" list no "locality" filter, and a LINKID's Area Manager
 //               login is read from its Team Area.
+//   2026-12-26  refresh: fields the user's roles may only view are read only (field_edit_rules.js; user's
+//               sheet NOC_and_OH_Fields.xlsx).
 // ---------------------------------------------------------------------------------------------
 
 // Date: 2026-12-16
@@ -254,6 +256,9 @@ frappe.ui.form.on("Complaint Information", {
 	refresh(frm) {
 		// 2026-11-02: card layout for the form (evision.css section 5)
 		if (window.evision) evision.form_style(frm);
+		// 2026-12-26: fields the user's roles may only view are read only (field_edit_rules.js, user's
+		// sheet); before setup_edit_lock, which then remembers them as read only
+		if (window.field_edit_rules) field_edit_rules.apply(frm);
 		complaint_stage_tracker(frm);
 		set_paste_hint(frm);
 		set_type_options(frm);

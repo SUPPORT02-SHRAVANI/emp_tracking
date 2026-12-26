@@ -1,0 +1,314 @@
+# Copyright (c) 2026, Softworld and contributors
+# For license information, please see license.txt
+#
+# Who may edit which field of a NOC complaint (Complaint Information) and of an OverHead work order
+# (FTTH Work Order). Created 2026-12-26 from the user's sheet NOC_and_OH_Fields.xlsx ("E means edit
+# and V means view"); an empty cell also means view only (user's answer).
+#
+# Sheet column -> role (user's answers, 2026-12-26):
+#   NOC sheet:  "NOC Head" -> NOC Manager; "NOC" -> NOC Head (the executives);
+#               "Manager: Operations & Field" -> Operations Manager (new role); Area Manager;
+#               "Splicer" / "Assistant Splicer" -> Splicing Team (+ Maintenance Agent, the field app role)
+#   OH sheet:   "Dashrath Yewale" -> Management; "Project Manager" -> Project Head, FTTH Manager, FTTH User;
+#               "Manager: Operations & Field" -> Operations Manager; Area Manager;
+#               "Fiber Team (Vendor)" -> Fiber Team; "Splicer" -> Splicing Team
+#
+# Flow steps kept (user: "Keep flow steps"): a role keeps the fields it must fill to move a record on,
+# even where the sheet says view: on a work order the Area Manager's survey distance, A / B End
+# permission and Fiber Team; the Fiber Team's fiber ID, readings and their photos; the splicing photos;
+# Accounts' AT / HOTO / billing. On a complaint the Area Manager still picks the team, Splicer and Rider
+# at "Assigned to Area Manager" (the workflow's "Assign Maintenance Team" step).
+#
+# How it works:
+#   onload (doc_events): the form gets the fields this user may not edit (locked_fields); the form makes
+#     them read only (public/js/field_edit_rules.js).
+#   before_validate (doc_events): a save that changes a field none of the user's roles may edit is
+#     refused, so the API / mobile app cannot get round the form. Not checked: new records, imports,
+#     patches, saves with ignore_permissions (server code), System Manager / Administrator / the mobile
+#     app's API user, and fields no one may edit (the "view only for every role" group), which the
+#     server and Extract & Fill still fill in.
+# Fields not in the rules (added later, calculated, read only) are not touched.
+#
+# Change history
+#   2026-12-26  Created.
+#   2026-12-26  SAVE_UNCHECKED: "Splicing Snaps A & B" not checked on save (it ticks itself from the two
+#               splicing photos; the Assistant Splicer's Snap B upload was refused).
+#   2026-12-26  apply_read_only_formulas(): the complaint form's own "Read Only Depends On" formulas (Area
+#               Manager only) follow the rules now; they overrode the form lock. Area Manager keeps the
+#               Vendor (flow step, with Team / Splicer / Rider). Found by the NOC Playwright run.
+
+import frappe
+from frappe import _
+from frappe.utils import cstr, flt, get_datetime, getdate
+
+# Roles never limited here
+EXEMPT_ROLES = {"System Manager", "Administrator", "Mobile App API"}
+
+COMPLAINT = "Complaint Information"
+WORK_ORDER = "FTTH Work Order"
+
+NUMERIC_TYPES = {"Int", "Float", "Currency", "Percent", "Check", "Rating"}
+
+# Locked on the form but not checked on save: the form or the server sets them by itself. "Splicing Snaps
+# A & B" ticks itself once both splicing photos are in (new work orders), so a splicer's save of the 2nd
+# photo changed it and was refused (Playwright run, 2026-12-26).
+SAVE_UNCHECKED = {"splicing_snaps_done"}
+
+
+def _rules(*groups):
+	"""(roles, fieldnames) groups -> {fieldname: frozenset(roles)}."""
+	out = {}
+	for roles, fields in groups:
+		for f in fields:
+			out[f] = frozenset(out.get(f, ())) | frozenset(roles)
+	return out
+
+
+# Complaint Information: the "NOC Complaint" sheet. Calculated / read-only fields (registered by / on,
+# codes, MTTR, SLA, aging, Assignment Status, ...) are left out: no one types in them.
+COMPLAINT_RULES = _rules(
+	# NOC Head + NOC Manager
+	(("NOC Head", "NOC Manager"), (
+		"complaint_date_and_time", "received_via", "complaint_details", "request_type", "unique_cut",
+		"link_status", "paste_message", "incident_number", "priority", "customers_affected", "complaint_type",
+		"section", "site", "operator_site_name", "fault_reported", "operator_district", "area_manager_staff",
+		"mapped_vendor", "fibre_pulling_required", "rfo_type", "evision_closed_on", "company_closed_on",
+		"delay_reason",
+	)),
+	# nobody (view only for every role; filled by the paste message / the server)
+	((), (
+		"operatorcustomer", "link_as_reported", "node_id", "operator_latitude", "operator_longitude",
+		"operator_due_date", "linkid", "area", "area_manager", "closure_remarks", "field_photo", "delay_remarks",
+	)),
+	# NOC Head + NOC Manager + Operations Manager
+	(("NOC Head", "NOC Manager", "Operations Manager"), (
+		"splicer", "rider", "assignment_remarks", "rejection_reason",
+	)),
+	# Area Manager + NOC Head + NOC Manager + Operations Manager
+	(("Area Manager", "NOC Head", "NOC Manager", "Operations Manager"), (
+		"second_splicer", "second_rider",
+	)),
+	# Splicer / Assistant Splicer columns
+	(("Splicing Team", "Maintenance Agent"), (
+		"a_end_photo", "b_end_photo",
+	)),
+	# Area Manager + NOC Head + NOC Manager
+	(("Area Manager", "NOC Head", "NOC Manager"), (
+		"second_team_area",
+	)),
+	# NOC Head only ("NOC" column)
+	(("NOC Head",), (
+		"message_attachment",
+	)),
+	# NOC Manager only ("NOC Head" column)
+	(("NOC Manager",), (
+		"rfo",
+	)),
+	# Operations Manager only
+	(("Operations Manager",), (
+		"maintenance_team",
+	)),
+	# Flow step kept: the Area Manager assigns the team or vendor, Splicer and Rider ("Assign Maintenance Team")
+	(("Area Manager",), (
+		"maintenance_team", "mapped_vendor", "splicer", "rider", "assignment_remarks",
+	)),
+)
+
+# FTTH Work Order: the "OH Project" sheet plus the flow steps kept (see the header).
+WORK_ORDER_RULES = _rules(
+	# Project Manager + Operations Manager
+	(("FTTH Manager", "FTTH User", "Operations Manager", "Project Head"), (
+		"wo_received_date", "end_location", "wo_message", "wo_number", "unique_id", "communication_mode",
+		"ibd_team", "hp", "connect_from", "city", "company_engineer", "company_engineer_no", "customer_contact_no",
+		"area_manager", "area_manager_no", "end_lat_long", "end_point", "b_end_point", "mail_to_planning_date",
+		"approval_date", "approval_snap", "approval_kmz", "approved_length", "required_length", "deviation_reason",
+		"pincode", "nearest_odf", "feeder_type", "planning_distance", "distance_issue", "fiber_type",
+		"final_distance", "distance_shared", "kmz_file", "kmz_done", "kmz_route", "work_completed_date", "ho_date",
+		"remarks",
+	)),
+	# Management (Billing tab); Accounts kept (flow step)
+	(("Accounts Manager", "Accounts User", "Management"), (
+		"at_status", "at_paper_status", "hoto_no", "hoto_date", "hoto_distance", "hoto_signature_status",
+		"billing_year", "billing_status", "po_no", "po_date", "invoice_no", "invoice_date", "invoice_sent", "arn",
+		"airtel_approver", "base_amount", "gst_amount", "payment_due_date", "payment_status", "billing_remark",
+	)),
+	# Project Manager + Operations Manager + Area Manager (survey distance, A / B End permission and
+	# Fiber Team for the Area Manager are flow steps)
+	(("Area Manager", "FTTH Manager", "FTTH User", "Operations Manager", "Project Head"), (
+		"a_end_permission", "b_end_permission", "survey_distance", "fiber_team", "site_status", "issue_type",
+		"issue_at", "issue_reason", "rework_required_date", "issue_detail", "next_action",
+	)),
+	# Area Manager only
+	(("Area Manager",), (
+		"splicer", "rider_1", "splicer_3", "rider_3", "assistant_splicer", "splicer_2", "rider_2", "splicer_4",
+		"rider_4", "splicing_snaps_done",
+	)),
+	# nobody (view only for every role; filled by Extract & Fill / the GIS Node / the server)
+	((), (
+		"evisions_link_id", "ftth_link", "gis", "billing_section_name", "manager_user", "customer_person_name",
+		"rsu",
+	)),
+	# Project Manager + Operations Manager + Fiber Team + Splicer (new B end; its Lat, Long goes with it)
+	(("FTTH Manager", "FTTH User", "Fiber Team", "Operations Manager", "Project Head", "Splicing Team"), (
+		"b_end_issue", "new_b_end", "b_end_photo", "new_b_end_lat_long",
+	)),
+	# everyone but Management
+	(("Area Manager", "FTTH Manager", "FTTH User", "Fiber Team", "Operations Manager", "Project Head",
+	  "Splicing Team"), (
+		"a_end_photo", "b_end", "b_end_lat_long",
+	)),
+	# Fiber ID and readings: Project Manager + Operations Manager, and the Fiber Team (flow step)
+	(("FTTH Manager", "FTTH User", "Fiber Team", "Operations Manager", "Project Head"), (
+		"fiber_id", "fiber_reading_a", "fiber_reading_b",
+	)),
+	# Fiber Team's proof photos (flow step)
+	(("Fiber Team",), (
+		"fiber_id_snap", "reading_a_snap", "reading_b_snap",
+	)),
+	# splicing photos: Area Manager (sheet) + Splicing Team (flow step)
+	(("Area Manager", "Splicing Team"), (
+		"splicing_snap_a", "splicing_snap_b",
+	)),
+	(("Area Manager", "Fiber Team", "Splicing Team"), (
+		"route_video",
+	)),
+	# Operations Manager only
+	(("Operations Manager",), (
+		"area_manager_user",
+	)),
+)
+
+RULES = {COMPLAINT: COMPLAINT_RULES, WORK_ORDER: WORK_ORDER_RULES}
+
+
+# Level-0 rights for the roles the sheet added (after_migrate). Field locks above do the rest.
+ROLE_PERMS = {
+	COMPLAINT: {"Operations Manager": ("read", "write", "report", "export", "print")},
+	WORK_ORDER: {
+		"Operations Manager": ("read", "write", "report", "export", "print"),
+		"Management": ("read", "write", "report", "export", "print"),
+	},
+}
+
+
+# Date: 2026-12-26
+def after_migrate():
+	"""hooks.py after_migrate: give Operations Manager / Management their rights on complaints and work
+	orders, and select / read on the records the fields they may edit link to (drop-downs work).
+	Never fails the deploy; errors go to the Error Log."""
+	from emp_tracking.ftth_stages import _grant, apply_field_levels
+
+	try:
+		for doctype, perms in ROLE_PERMS.items():
+			if not frappe.db.exists("DocType", doctype):
+				continue
+			meta = frappe.get_meta(doctype)
+			for role, ptypes in perms.items():
+				_grant(doctype, role, ptypes)
+				for f, allowed in RULES[doctype].items():
+					df = meta.get_field(f)
+					if role in allowed and df and df.fieldtype == "Link" and df.options:
+						_grant(df.options, role, ("select", "read"))
+		# again, now that the new roles have level-0 rights (ftth_stages' own run came first): their
+		# rows on levels 1-6 (read all but Billing, write per LEVEL_WRITERS)
+		apply_field_levels()
+		apply_read_only_formulas()
+		frappe.clear_cache(doctype=COMPLAINT)
+	except Exception:
+		frappe.log_error(title="emp_tracking: field edit rules after migrate failed")
+
+
+# Date: 2026-12-26
+def apply_read_only_formulas():
+	"""Property Setters: a field's "Read Only Depends On" follows the rules.
+
+	Frappe re-evaluates that formula on every refresh and sets the field's read_only from it, so it
+	overrides the lock field_edit_rules.js puts on. The complaint's Team / Vendor / Splicer / Rider /
+	Assignment Remarks formulas allowed only the Area Manager (after NOC Verification), against the sheet
+	(NOC Playwright run, 2026-12-26: Vendor read only for the NOC Head, editable for the Area Manager).
+	  - a formula about roles (frappe.user_roles): replaced by the rule's roles; when in the workflow
+	    states a role may edit stays the workflow's Allow Edit
+	  - a formula about something else (e.g. the state for Evision / Company Closed On): kept, and the
+	    field is also read only for roles outside the rule
+	Built from the doctype's own formula (DocField) each time, so running it again changes nothing."""
+	from frappe.custom.doctype.property_setter.property_setter import make_property_setter
+
+	for doctype, rules in RULES.items():
+		if not frappe.db.exists("DocType", doctype):
+			continue
+		own = dict(frappe.get_all("DocField", filters={"parent": doctype, "read_only_depends_on": ["is", "set"]},
+			fields=["fieldname", "read_only_depends_on"], as_list=True))
+		for fieldname, original in own.items():
+			if fieldname not in rules:
+				continue
+			roles = sorted(rules[fieldname] | {"System Manager"})
+			not_allowed = f"!frappe.user_roles.some(r => {frappe.as_json(roles, indent=None)}.includes(r))"
+			if "user_roles" in original:
+				formula = f"eval:{not_allowed}"
+			else:
+				kept = original[5:] if original.startswith("eval:") else original
+				formula = f"eval:{not_allowed} || ({kept})"
+			make_property_setter(doctype, fieldname, "read_only_depends_on", formula, "Code",
+				validate_fields_for_doctype=False)
+		frappe.clear_cache(doctype=doctype)
+
+
+def _exempt(user, roles):
+	return user == "Administrator" or bool(roles & EXEMPT_ROLES)
+
+
+def locked_fields(doctype, user=None):
+	"""Fields of `doctype` the user may not edit (none of their roles is in the field's rule)."""
+	user = user or frappe.session.user
+	roles = set(frappe.get_roles(user))
+	if _exempt(user, roles):
+		return []
+	return sorted(f for f, allowed in RULES.get(doctype, {}).items() if not allowed & roles)
+
+
+# Date: 2026-12-26
+def onload(doc, method=None):
+	"""doc_events onload: the form makes these fields read only (field_edit_rules.js)."""
+	doc.set_onload("locked_fields", locked_fields(doc.doctype))
+
+
+def _same(df, old, new):
+	"""True when the stored value and the sent value are the same (None / "" / 0 and date formats aside)."""
+	if df and df.fieldtype in NUMERIC_TYPES:
+		return flt(old) == flt(new)
+	if old in (None, "") or new in (None, ""):
+		return old in (None, "") and new in (None, "")
+	if df and df.fieldtype == "Date":
+		return getdate(old) == getdate(new)
+	if df and df.fieldtype == "Datetime":
+		return get_datetime(old) == get_datetime(new)
+	return cstr(old).strip() == cstr(new).strip()
+
+
+# Date: 2026-12-26
+def before_validate(doc, method=None):
+	"""doc_events before_validate: refuse a change to a field none of the user's roles may edit.
+	Runs before the controller's validate, so the values the server works out on save are not counted."""
+	if doc.is_new() or doc.flags.ignore_permissions or doc.flags.from_ftth_import:
+		return
+	if frappe.flags.in_import or frappe.flags.in_patch or frappe.flags.in_install or frappe.flags.in_migrate:
+		return
+	user = frappe.session.user
+	roles = set(frappe.get_roles(user))
+	if _exempt(user, roles):
+		return
+	rules = RULES.get(doc.doctype, {})
+	meta = frappe.get_meta(doc.doctype)
+	# only fields someone may edit; "nobody" fields are filled by Extract & Fill and the server
+	check = [f for f, allowed in rules.items()
+		if allowed and not allowed & roles and f not in SAVE_UNCHECKED and meta.get_field(f)]
+	if not check:
+		return
+	stored = frappe.db.get_value(doc.doctype, doc.name, check, as_dict=True) or {}
+	changed = [f for f in check if not _same(meta.get_field(f), stored.get(f), doc.get(f))]
+	if not changed:
+		return
+	labels = ", ".join(_(meta.get_label(f)) for f in changed)
+	frappe.throw(
+		_("You may not change {0}. Your role can only view these fields.").format(frappe.bold(labels)),
+		frappe.PermissionError, title=_("Not allowed"))

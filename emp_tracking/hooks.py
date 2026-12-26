@@ -52,7 +52,8 @@ app_logo_url = "/assets/emp_tracking/images/rkbg_group_logo.png"
 # "20261219a" evision.js: Billing Dashboard link not in a Project Head's sidebar (SIDEBAR_DENIED)
 # "20261219b" oh_tools.js: Sites Dashboard drill-down boxes (render_drill)
 # "20261219c" evision.js: team area block reads Area 1-6 from the Team Area master
-EV_ASSET_VERSION = "20261219c"
+# "20261226a" + field_edit_rules.js (fields the user's roles may only view are read only)
+EV_ASSET_VERSION = "20261226a"
 # 2026-12-02: + the RKBG desk themes (rkbg_themes.css / .js, server side emp_tracking/rkbg_theme.py)
 app_include_css = [
 	f"/assets/emp_tracking/css/evision.css?v={EV_ASSET_VERSION}",
@@ -69,6 +70,8 @@ app_include_js = [
 	# 2026-12-14: on every form, a record made with "+ Create a new ..." gets a floating reminder
 	# (with an arrow to it) until its details are filled (doctype Master Data Reminder)
 	f"/assets/emp_tracking/js/master_reminder.js?v={EV_ASSET_VERSION}",
+	# 2026-12-26: complaint / work order fields the user's roles may only view are read only
+	f"/assets/emp_tracking/js/field_edit_rules.js?v={EV_ASSET_VERSION}",
 ]
 
 # include js, css files in header of web template
@@ -320,6 +323,8 @@ after_migrate = [
 	"emp_tracking.emp_tracking.page.admin_dashboard.admin_dashboard.after_migrate",
 	# 2026-12-23: FTTH Work Status master (Work Status / Issue): the old drop-down's values, where missing
 	"emp_tracking.ftth.doctype.ftth_work_status.ftth_work_status.ensure_defaults",
+	# 2026-12-26: Operations Manager / Management rights for the field edit rules (field_edit_rules.py)
+	"emp_tracking.field_edit_rules.after_migrate",
 ]
 
 # 2026-10-26: Fiber Store stock entries: check drum readings, fill the metres the dashboard sums
@@ -329,9 +334,18 @@ doc_events = {
 	# 2026-10-31: the same hook makes the Network Link when the HOTO Date is entered
 	# 2026-12-04: a new work order is mailed to the people chosen in FTTH Settings (ftth_mail.py)
 	# 2026-12-10: no automatic mail any more; the form asks after the first save (after_insert removed)
-	"FTTH Work Order": {"on_update": "emp_tracking.ftth_stages.on_update"},
+	# 2026-12-26: onload / before_validate: who may edit which field (field_edit_rules.py, user's sheet)
+	"FTTH Work Order": {
+		"on_update": "emp_tracking.ftth_stages.on_update",
+		"onload": "emp_tracking.field_edit_rules.onload",
+		"before_validate": "emp_tracking.field_edit_rules.before_validate",
+	},
 	# 2026-11-30: complaint assigned to the field team -> phone notification to the Rider / Splicer
-	"Complaint Information": {"on_update": "emp_tracking.complaint_push.on_update"},
+	"Complaint Information": {
+		"on_update": "emp_tracking.complaint_push.on_update",
+		"onload": "emp_tracking.field_edit_rules.onload",
+		"before_validate": "emp_tracking.field_edit_rules.before_validate",
+	},
 	# 2026-12-10: OH Field app push notifications (app_push.py): leave decided -> employee; new leave /
 	# home location / regularization request -> their manager(s)
 	"Leave Application": {
@@ -516,7 +530,7 @@ HR_FORM_DOCTYPES = [
 fixtures = [
     # 2026-12-17: + NOC Manager (NOC reports, pages, settings and editable master data; noc_access.py)
     {"dt": "Role", "filters": [["name", "in", ["NOC Head", "Area Manager", "Maintenance Agent", "Project Head", "Fiber Team",
-        "Splicing Team", "NOC Manager"]]]},
+        "Splicing Team", "NOC Manager", "Operations Manager"]]]},  # 2026-12-26: + Operations Manager (field_edit_rules.py)
     {"dt": "Workflow State", "filters": [["name", "in", [
         "New", "NOC Verification", "Assigned to Area Manager", "Assigned to Maintenance Team", "Accepted",
         "Rejected", "In Progress", "Restoration", "Fiber Restored", "Awaiting Operator Confirmation",
