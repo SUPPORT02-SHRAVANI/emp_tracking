@@ -13,6 +13,7 @@
 //               still got the e-mail pop-up.
 //   2026-12-26  Pop-up ticks the roles of the employee's Designation (user: "in roles select as per their
 //               designation").
+//   2026-12-26  Login name filled with first.last.iptech from the employee's name (was the code).
 
 // Date: 2026-12-26
 // ERPNext's Employee refresh adds a "Create User" button that asks for an e-mail. Its refresh handlers are
@@ -83,10 +84,11 @@ async function emp_tracking_login_dialog(frm) {
 		title: __("Create User for {0}", [frm.doc.employee_name]),
 		fields: [
 			{
-				fieldtype: "Data", fieldname: "login", label: __("Login (employee code)"), reqd: 1,
+				// 2026-12-26: filled with first.last.iptech (employee_login.name_login); the code also works
+				fieldtype: "Data", fieldname: "login", label: __("Login name"), reqd: 1,
 				default: info.login,
-				description: __("The person signs in with this. Saved with the placeholder e-mail {0}; no mail is sent.",
-					[`${(info.login || "").toLowerCase()}@${info.domain}`]),
+				description: __("The person signs in with this (or type the employee code {0}). Saved with the placeholder e-mail {1}; no mail is sent.",
+					[info.code, `${(info.login || "").toLowerCase()}@${info.domain}`]),
 			},
 			{ fieldtype: "Password", fieldname: "password", label: __("Password"), reqd: 1 },
 			{ fieldtype: "Password", fieldname: "confirm", label: __("Password again"), reqd: 1 },

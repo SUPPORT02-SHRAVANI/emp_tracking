@@ -4,6 +4,34 @@ d# Changelog
 
 Created 2026-10-21. Earlier changes are recorded in git history and in the change logs inside each file.
 
+## 2026-12-26: Employee logins as first.last.iptech
+
+- **Summary:**
+  - New logins are now made from the Employee Name as `first.last.iptech`, both on the Employee form's Create User and in the Employee list's bulk create. The bulk action is renamed "Create Users".
+  - How the name is turned into a login:
+    - notes in brackets are dropped, e.g. "Arjun Govind Rathod (Middle name different in PAN & Aadhar)" gives `arjun.rathod.iptech`;
+    - a middle name is left out;
+    - a one-word name gives `shreya.iptech`;
+    - only lower-case letters and digits are kept.
+  - A taken login gets a number: `jyoti.dalvi2.iptech`.
+  - In bulk, the ending ("iptech") can be changed, and Employee Code / Employee ID are still offered. On the form, the login can still be typed over, for example with the code.
+  - When Frappe's limit on new users per hour stops a run (60 by default, site config `throttle_user_limit`), those employees are listed as skipped with that reason instead of "Throttled".
+- **Reason:** User: "lets try to create username na for all employee like name.lastname.iptech".
+- **Files or modules affected:** `emp_tracking/employee_login.py` (`name_login`), `emp_tracking/public/js/employee.js`, `emp_tracking/public/js/employee_list.js`
+- **Testing (newsite.local):**
+  - `py_compile` and `node --check` passed.
+  - `name_login` gave the expected logins for the bracketed, one-word and apostrophe names.
+  - Bulk over all 116 active employees without a login, as Administrator, rolled back:
+    - 61 logins were made, e.g. `shital.kadam.iptech`, plus `jyoti.dalvi2.iptech` for the second Jyoti Dalvi.
+    - The other 55 were stopped by Frappe's 60-users-an-hour limit.
+    - Each User row had the username as login and the placeholder e-mail.
+  - The friendlier "limit" reason was compile-checked only, not run.
+  - Not tested: the pop-ups in a browser, and the main site.
+- **Pending items:**
+  - Not committed.
+  - No logins were actually created on newsite (the test was rolled back).
+  - Creating logins for everyone means two runs an hour apart, or raising `throttle_user_limit` in site config.
+
 ## 2026-12-26: Patch noc_manager_role restored (was an empty file)
 
 - **Summary:**

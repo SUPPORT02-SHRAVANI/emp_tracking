@@ -6,9 +6,10 @@
 #
 # How it works
 #   The Employee form's "Create Login" button (public/js/employee.js) calls create_employee_login().
-#   - Login name: the employee's code, as typed in the pop-up (filled with Employee Code, e.g. IPT-0080,
-#     else the Employee ID, e.g. RKBG-MID-00080). It becomes the User's Username, and System Settings
-#     "Allow Login using User Name" is turned on, so the person signs in with the code.
+#   - Login name: as typed in the pop-up. Since 2026-12-26 it is filled with first.last.iptech from the
+#     Employee Name (name_login); before, with the Employee Code (e.g. IPT-0080) or Employee ID. It
+#     becomes the User's Username, and System Settings "Allow Login using User Name" is turned on, so
+#     the person signs in with it.
 #   - A Frappe User always has an e-mail as its ID, so the login gets a placeholder address
 #     <code>@<site name> (e.g. ipt-0080@rkbg-iptech.mymagicerp.com). No welcome mail is sent; the
 #     placeholder is never used to reach the person.
@@ -25,6 +26,8 @@
 #   2026-12-26  Roles by Designation (DESIGNATION_ROLES): ticked in the form's pop-up; in bulk each employee
 #               gets their own designation's roles plus the ticked ones (user: "in roles select as per
 #               their designation").
+#   2026-12-26  Login from the name, first.last.iptech (name_login; user: "create username for all
+#               employee like name.lastname.iptech"): default in both pop-ups; the code stays as a choice.
 
 import re
 
@@ -71,6 +74,39 @@ def designation_roles(designation):
 # Frappe's own rule for usernames: letters, digits, "-", "_" and "."
 LOGIN_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
+# 2026-12-26: login from the name, first.last.<suffix> (user: "create username for all employee like
+# name.lastname.iptech"); the suffix can be changed in the pop-ups
+LOGIN_SUFFIX = "iptech"
+
+
+def _slug(text):
+	"""Lower-case letters and digits only ("D'Souza" -> "dsouza")."""
+	return re.sub(r"[^a-z0-9]", "", (text or "").lower())
+
+
+def _login_taken(login):
+	return bool(frappe.db.exists("User", f"{login.lower()}@{frappe.local.site}")
+		or frappe.db.exists("User", {"username": login}))
+
+
+# Date: 2026-12-26
+def name_login(employee_name, suffix=LOGIN_SUFFIX):
+	"""first.last.suffix from the Employee Name, or None when the name has no letters.
+	Notes in brackets are dropped ("Arjun Govind Rathod (Middle name different in PAN ...)" ->
+	arjun.rathod.iptech); a middle name is left out; a one-word name gives first.suffix. When the
+	login is taken, a number is added to the name part: rahul.patil2.iptech, rahul.patil3.iptech ..."""
+	name = re.sub(r"\([^)]*\)?", " ", employee_name or "")  # also an unclosed "(..." note
+	words = [w for w in (_slug(x) for x in name.split()) if w]
+	if not words:
+		return None
+	base = ".".join([words[0], words[-1]] if len(words) > 1 else words)
+	tail = f".{_slug(suffix)}" if _slug(suffix) else ""
+	for n in range(1, 100):
+		login = f"{base}{n if n > 1 else ''}{tail}"
+		if not _login_taken(login):
+			return login
+	return None
+
 
 # Only a System Manager may hand out these (HR must not be able to make more HR managers)
 SYSTEM_MANAGER_ONLY = ("HR User", "HR Manager", "Management", "Accounts Manager")
@@ -98,7 +134,9 @@ def login_defaults(employee):
 	if not emp:
 		frappe.throw(_("Employee {0} not found").format(employee))
 	return {
-		"login": emp.custom_employee_code or emp.name,
+		# 2026-12-26: first.last.iptech by default; the code is still offered in the pop-up
+		"login": name_login(emp.employee_name) or emp.custom_employee_code or emp.name,
+		"code": emp.custom_employee_code or emp.name,
 		"user_id": emp.user_id,
 		"roles": _offered_roles(),
 		"designation": emp.designation,
@@ -174,9 +212,10 @@ BULK_LIMIT = 200
 
 # Date: 2026-12-26
 @frappe.whitelist(methods=["POST"])
-def create_employee_logins(employees, password, roles=None, use="code", by_designation=1):
+def create_employee_logins(employees, password, roles=None, use="name", by_designation=1, suffix=LOGIN_SUFFIX):
 	"""Bulk (Employee list, selected rows): one login each, all with the same first password and roles.
-	Login = Employee Code (use="code", falling back to the Employee ID) or Employee ID (use="id").
+	Login = first.last.<suffix> from the name (use="name", 2026-12-26; a number is added when taken),
+	Employee Code (use="code", falling back to the Employee ID) or Employee ID (use="id").
 	2026-12-26: by_designation: each employee also gets the roles of their own Designation (DESIGNATION_ROLES).
 	An employee that already has a login, or whose login name is taken / not allowed, is skipped with
 	the reason; the others are still made (each in its own savepoint). Returns created + skipped."""
@@ -192,10 +231,16 @@ def create_employee_logins(employees, password, roles=None, use="code", by_desig
 	created, skipped = [], []
 	for name in employees:
 		emp = frappe.get_doc("Employee", name)
-		login = (emp.name if use == "id" else (emp.get("custom_employee_code") or emp.name)).strip()
 		if emp.user_id:
 			skipped.append({"employee": name, "name": emp.employee_name, "reason": _("already has a login")})
 			continue
+		if use == "name":
+			login = name_login(emp.employee_name, suffix)
+			if not login:
+				skipped.append({"employee": name, "name": emp.employee_name, "reason": _("no name to make a login from")})
+				continue
+		else:
+			login = (emp.name if use == "id" else (emp.get("custom_employee_code") or emp.name)).strip()
 		own = list(dict.fromkeys([*roles, *(designation_roles(emp.designation) if frappe.utils.cint(by_designation) else [])]))
 		frappe.db.savepoint("emp_login")
 		try:
@@ -206,6 +251,11 @@ def create_employee_logins(employees, password, roles=None, use="code", by_desig
 			# undo only this employee's half-made login; the message box text is not wanted here
 			frappe.db.rollback(save_point="emp_login")
 			frappe.clear_messages()
-			skipped.append({"employee": name, "name": emp.employee_name,
-				"reason": frappe.utils.strip_html(str(e)) or type(e).__name__})
+			reason = frappe.utils.strip_html(str(e)) or type(e).__name__
+			# 2026-12-26: Frappe's own limit on new users per hour (User.throttle_user_creation, site config
+			# throttle_user_limit, default 60); said plainly instead of "Throttled". Not bypassed.
+			if reason == "Throttled":
+				reason = _("not made: the site allows {0} new users an hour; run again later for the rest").format(
+					frappe.local.conf.get("throttle_user_limit", 60))
+			skipped.append({"employee": name, "name": emp.employee_name, "reason": reason})
 	return {"created": created, "skipped": skipped}

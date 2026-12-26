@@ -1,15 +1,17 @@
-// employee_list.js — Employee list: create logins by employee code for the selected employees
+// employee_list.js — Employee list: create logins (no e-mail) for the selected employees
 // Created: 2026-12-26 (user: "yes add bulk create for selected employees")
 // Added through doctype_list_js in hooks.py; Frappe runs it after ERPNext's own employee_list.js, so it
 // extends frappe.listview_settings["Employee"] (keeps its indicator and its onload).
-// Actions > "Create Users (employee code)": one first password and the roles for everyone selected; the
-// server (emp_tracking.employee_login.create_employee_logins) makes one login each, Username = Employee
-// Code (or Employee ID), placeholder e-mail, no mail sent. Employees that already have a login are
+// Actions > "Create Users": one first password and the roles for everyone selected; the server
+// (emp_tracking.employee_login.create_employee_logins) makes one login each, Username = first.last.iptech
+// (or the Employee Code / ID), placeholder e-mail, no mail sent. Employees that already have a login are
 // skipped; the result lists who got which login and who was skipped and why.
 // Change log:
 //   2026-12-26  Created.
 //   2026-12-26  "Give each employee the roles of their designation" (on by default); ticked roles are
 //               extra for everyone; the result shows each login's roles.
+//   2026-12-26  Login name first.last.iptech by default ("Ending" can be changed); code / ID still offered.
+//               Menu item renamed "Create Users".
 
 (function () {
 	const API = "emp_tracking.employee_login.";
@@ -19,7 +21,7 @@
 	s.onload = function (listview) {
 		if (earlier_onload) earlier_onload.apply(this, arguments);
 		if (!frappe.user.has_role(["System Manager", "HR Manager", "HR User"])) return;
-		listview.page.add_actions_menu_item(__("Create Users (employee code)"), () => bulk_dialog(listview), false);
+		listview.page.add_actions_menu_item(__("Create Users"), () => bulk_dialog(listview), false);
 	};
 
 	// Date: 2026-12-26
@@ -42,11 +44,18 @@
 			title: __("Create Users for {0} employees", [selected.length]),
 			fields: [
 				{
-					fieldtype: "Select", fieldname: "use", label: __("Login name"), default: "code",
+					// 2026-12-26: first.last.iptech by default (user: "username ... like name.lastname.iptech")
+					fieldtype: "Select", fieldname: "use", label: __("Login name"), default: "name",
 					options: [
+						{ value: "name", label: __("first.last + ending (e.g. rahul.patil.iptech)") },
 						{ value: "code", label: __("Employee Code (e.g. IPT-0080), else Employee ID") },
 						{ value: "id", label: __("Employee ID (e.g. RKBG-MID-00080)") },
 					],
+				},
+				{
+					fieldtype: "Data", fieldname: "suffix", label: __("Ending"), default: "iptech",
+					depends_on: "eval:doc.use=='name'",
+					description: __("Brackets in a name are left out; the same name twice gets a number (rahul.patil2.iptech)."),
 				},
 				{
 					fieldtype: "Password", fieldname: "password", label: __("First password (same for all)"), reqd: 1,
@@ -84,6 +93,7 @@
 						args: {
 							employees: selected.map((r) => r.name), password: values.password, roles, use: values.use,
 							by_designation: values.by_designation ? 1 : 0,
+						suffix: values.suffix || "",
 						},
 						freeze: true,
 						freeze_message: __("Creating logins..."),
