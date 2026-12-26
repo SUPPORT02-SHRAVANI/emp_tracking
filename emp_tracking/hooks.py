@@ -379,6 +379,8 @@ doc_events = {
 	"Employee": {
 		"before_insert": "emp_tracking.overrides.employee.before_insert",
 		"before_save": "emp_tracking.app_attendance.employee_before_save",
+		# 2026-12-26: "Username" typed over renames the linked User's login (employee_login.py)
+		"validate": "emp_tracking.employee_login.employee_validate",
 		# 2026-12-19: Splicer / Assistant to the Splicer employees kept as Field Staff (field_staff_sync.py)
 		"on_update": "emp_tracking.field_staff_sync.on_employee_update",
 	},

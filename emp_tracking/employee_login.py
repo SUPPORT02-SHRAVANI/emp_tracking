@@ -30,6 +30,8 @@
 #               employee like name.lastname.iptech"): default in both pop-ups; the code stays as a choice.
 #   2026-12-26  Employee "Username" field (custom_username) set when the login is made, and filled for
 #               all employees on migrate (after_migrate); user: "here show username also".
+#   2026-12-26  Username editable on the Employee form (System Manager / HR): employee_validate renames
+#               the linked User's login (user: "make it editable on employee form").
 
 import re
 
@@ -116,7 +118,7 @@ SYSTEM_MANAGER_ONLY = ("HR User", "HR Manager", "Management", "Accounts Manager"
 
 def _check_creator():
 	if not set(frappe.get_roles()) & set(CREATOR_ROLES):
-		frappe.throw(_("Only System Manager or HR may create logins."), frappe.PermissionError)
+		frappe.throw(_("Only System Manager or HR may create or change logins."), frappe.PermissionError)
 
 
 def _offered_roles():
@@ -212,6 +214,44 @@ def _make_login(emp, login, password, roles):
 
 def _has_username_field():
 	return frappe.db.has_column("Employee", "custom_username")
+
+
+# Date: 2026-12-26
+def employee_validate(doc, method=None):
+	"""doc_events Employee validate: the "Username" field (custom_username) is the linked User's login
+	name. Typed over on the form (user: "make it editable on employee form"), it renames the login:
+	only System Manager / HR, only letters, digits, '.', '-', '_', and not a name another User has
+	(Frappe itself would silently blank a taken username). With another User ID linked, the field
+	follows that User; with no User ID it is cleared."""
+	if not doc.meta.has_field("custom_username"):
+		return
+	if not doc.user_id:
+		doc.custom_username = None
+		return
+	current = frappe.db.get_value("User", doc.user_id, "username")
+	before = doc.get_doc_before_save()
+	typed = (doc.custom_username or "").strip()
+	# field left as it was (or emptied): show the linked User's login name, also after a new User ID
+	if not typed or typed == ((before.custom_username or "") if before else ""):
+		doc.custom_username = current
+		return
+	if typed == current:
+		return
+
+	_check_creator()
+	if not LOGIN_RE.match(typed):
+		frappe.throw(_("Username {0} may only have letters, digits, '-', '_' and '.'").format(frappe.bold(typed)))
+	if frappe.db.exists("User", {"username": typed, "name": ("!=", doc.user_id)}):
+		frappe.throw(_("Username {0} is already used by another login.").format(frappe.bold(typed)))
+
+	# through the User document, so Frappe's own checks and history apply
+	user = frappe.get_doc("User", doc.user_id)
+	user.username = typed
+	user.flags.ignore_permissions = True  # HR passed _check_creator; System Manager rights on User not needed
+	user.save()
+	doc.custom_username = user.username
+	frappe.msgprint(_("Login name changed from {0} to {1}. The password stays the same.").format(
+		frappe.bold(current or "-"), frappe.bold(user.username)), alert=True)
 
 
 # Date: 2026-12-26

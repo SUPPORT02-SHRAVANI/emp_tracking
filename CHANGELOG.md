@@ -4,6 +4,30 @@ d# Changelog
 
 Created 2026-10-21. Earlier changes are recorded in git history and in the change logs inside each file.
 
+## 2026-12-26: Username editable on the Employee form
+
+- **Summary:**
+  - System Manager, HR Manager and HR User can type over "Username" on the Employee form. Saving renames the linked User's login; the password stays the same.
+  - For everyone else the field stays read-only (`read_only_depends_on`), and the server refuses a change too.
+  - Checks before renaming:
+    - only letters, digits, `.`, `-` and `_`;
+    - not a username another User already has. Frappe itself would silently blank a taken username, so it is checked first.
+  - A field left as it was, or emptied, shows the linked User's username, also after another User ID is linked. With no User ID the field is cleared.
+  - The field is no longer fetched automatically (`fetch_from` removed); the code keeps it in step.
+- **Reason:** User: "make it editable on employee form" (Amar Belapurkar's login on the main site is still `IPT-0030`).
+- **Files or modules affected:** `emp_tracking/employee_login.py` (`employee_validate`), `emp_tracking/hooks.py` (Employee `validate`), `emp_tracking/fixtures/custom_field.json`
+- **Testing (newsite.local):**
+  - `py_compile` and the JSON parse passed. Migrate applied the field change: read_only 0, no fetch_from, role formula set.
+  - On RKBG-MID-00030, each case rolled back:
+    - renaming to `amar.b.iptech` changed the User's username;
+    - `shital.kadam.iptech` was refused as already used;
+    - `amar b!` was refused;
+    - a save with the field untouched, and one with it emptied, kept `amar.belapurkar.iptech`;
+    - a rename attempted as splicer@demo.local was refused (PermissionError).
+  - Afterwards the User was still `amar.belapurkar.iptech`.
+  - Not tested: signing in with a renamed username, the form in a browser, and the main site.
+- **Pending items:** Not committed. The main site needs a deploy + migrate.
+
 ## 2026-12-26: "Username" shown on the Employee form
 
 - **Summary:**
