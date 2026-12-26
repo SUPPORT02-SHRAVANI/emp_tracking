@@ -160,6 +160,8 @@ Change log:
 	            it is one "Work Orders" link again (user: "dont make separate make one wo only like before").
 	2026-12-23  OverHead Project > FTTH: "Work Statuses" (new FTTH Work Status master, the work order's
 	            Work Status / Issue choices; user: "make its master").
+	2026-12-26  NOC Operations tile also for Area Manager and Operations Manager (NOC_TILE_ROLES): they
+	            act in the complaint workflow but saw no NOC tile on the main site (user's screenshot).
 """
 
 import json
@@ -186,7 +188,10 @@ SIDEBAR = "Emp Tracking"
 OH_TILE_ROLES = ["Project Head", "Area Manager", "Fiber Team", "Splicing Team", "Accounts User", "Accounts Manager",
 	"FTTH Manager", "FTTH User", "Management", "System Manager"]
 # 2026-12-17: + NOC Manager (emp_tracking/noc_access.py)
-NOC_TILE_ROLES = ["NOC Head", "NOC Manager", "Maintenance Agent", "Management", "System Manager"]
+# 2026-12-26: + Area Manager, Operations Manager: complaints are assigned to the Area Manager in the
+# workflow, and both have Complaint Information rights, but had no tile to reach the complaints
+NOC_TILE_ROLES = ["NOC Head", "NOC Manager", "Area Manager", "Operations Manager", "Maintenance Agent",
+	"Management", "System Manager"]
 # Earlier names of the menu; their tiles and sidebars are deleted by make_navigation()
 # 2026-10-29: "EVision" added; "OverHead Project" removed (it is a module tile again).
 # 2026-11-17: "EVision" taken out again: it is a tile once more (EVISION_TILE).

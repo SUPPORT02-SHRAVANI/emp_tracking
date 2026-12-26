@@ -4,6 +4,30 @@ d# Changelog
 
 Created 2026-10-21. Earlier changes are recorded in git history and in the change logs inside each file.
 
+## 2026-12-26: Area Managers: NOC tile, assigned complaints and notifications
+
+- **Summary:**
+  - **NOC Operations tile:** now shown to Area Manager and Operations Manager too (`NOC_TILE_ROLES`). On the main site an Area Manager saw only OverHead Project and Frappe HR.
+  - **Assigned complaints and notifications:** a complaint's Area Manager login comes from its Team Area.
+    - Before: only the Team Area's "Area Manager (Login)" field, or a User whose full name exactly matched the Field Staff name. The logins made by Create User are linked through Field Staff > Employee > User ID, and the full names differ ("Amar Belapurkar" vs "Amar Rajendra Belapurkar"). So complaints got no Area Manager: the manager could not see them and got no bell or push.
+    - Now `area_managers()` follows the Employee link (`staff_login`) before the full-name match. This covers new assignments, the "Assigned to Area Manager" bell / push and the complaint form.
+    - `team_areas_of()` counts a Team Area as the user's own by the same link. This covers the 2nd-area alerts and the Master Data lists.
+  - **Patch `complaint_area_manager_login`:** open complaints (not Resolved / Closed) with no Area Manager login get their team area's manager. A manager picked by hand is never replaced, and no notification is sent for these.
+- **Reason:** User (main site): an Area Manager could not see NOC, assigned complaints or notifications.
+- **Files or modules affected:** `emp_tracking/emp_tracking/page/workforce_dashboard/setup.py` (`NOC_TILE_ROLES`), `emp_tracking/emp_tracking/doctype/area/area.py`, `emp_tracking/area_manager_access.py`, `emp_tracking/patches/complaint_area_manager_login.py` (new), `emp_tracking/patches.txt`
+- **Testing (newsite.local):**
+  - `py_compile` passed and migrate ran without errors.
+  - Tile: the NOC Operations tile now has Area Manager and Operations Manager. From the boot data, areamanager@demo.local, amar.belapurkar.iptech and opsmanager@demo.local get "NOC Operations".
+  - `area_managers`: Area 2 gives `rahul.dilliwala.iptech`, Area 6 gives `amar.belapurkar.iptech`, Area 1 still gives its own login `areamanager@demo.local`. Area 3 (Sanket Khandare) gives none: his Field Staff has no Employee.
+  - `team_areas_of(amar)` is `["Area 6"]`.
+  - The patch filled 6 of 9 open complaints without a manager.
+  - As Amar, the complaint list shows his Area 6 complaint CMP-2611-34943.
+  - Not tested: a real bell / push (none sent), the pages in a browser, and the main site.
+- **Pending items:**
+  - Not committed.
+  - Sanket Khandare (Area 3) has no Employee on his Field Staff, so Area 3 complaints still get no login. Link his Field Staff to his Employee, or set the Team Area's Area Manager (Login).
+  - Check the same on the main site's Team Areas after deploy.
+
 ## 2026-12-26: Username editable on the Employee form
 
 - **Summary:**

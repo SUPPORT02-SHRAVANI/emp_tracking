@@ -143,4 +143,6 @@ emp_tracking.patches.allow_mp4_upload
 emp_tracking.ftth.patches.recalc_status
 # 2026-12-24: Employee Type "Office" / "Field" -> "Office Employee" / "Field Employee" (old values blocked saving)
 emp_tracking.patches.employee_type_new_names
+# 2026-12-26: open complaints without an Area Manager (Login) get it via Field Staff > Employee > User ID
+emp_tracking.patches.complaint_area_manager_login
 

@@ -43,6 +43,9 @@
 #               area manager"): the login in EVision Settings > Demo Area Manager sees every complaint
 #               that has an Area Manager (Login), whoever it is, as well as its own. Other Area Managers
 #               are unchanged. Master Data lists are not widened. is_demo_manager.
+#   2026-12-26  team_areas_of(): also the Team Areas whose Area Manager (Field Staff) is linked to the user
+#               through Field Staff > Employee > User ID, when the area has no Area Manager (Login) (the
+#               logins made by Create User are linked that way; same rule as area.area_managers).
 #   2026-12-23  Master Data limits also cover the generic read APIs (security review: a limited user got
 #               all 610 GIS Nodes through /api/resource or frappe.client.get_list while the desk list
 #               showed none). Lists: LIST_METHODS + frappe.client.get_list / get_count + REST list
@@ -94,7 +97,13 @@ def team_areas_of(user):
 	2026-12-19: team areas are the Team Area master (was Area ticked "RKBG Team Area")."""
 	own = frappe.get_all("Team Area", filters={"area_manager": user}, pluck="name")
 	localities = frappe.get_all("Area", filters={"area_manager": user, "team_area": ["is", "set"]}, pluck="team_area")
-	return sorted(set(own) | set(localities))
+	# 2026-12-26: no login on the Team Area, but its Field Staff manager's Employee is this user
+	linked = frappe.db.sql_list("""
+		select t.name from `tabTeam Area` t
+		join `tabField Staff` fs on fs.name = t.field_manager
+		join `tabEmployee` e on e.name = fs.employee
+		where ifnull(t.area_manager, '') = '' and e.user_id = %s""", user)
+	return sorted(set(own) | set(localities) | set(linked))
 
 
 # Date: 2026-12-16

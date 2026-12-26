@@ -43,6 +43,11 @@
 #               and on save. A pincode typed as the code (6 digits, e.g. from an old caller) goes to
 #               Pincode. Patch area_code_pincode moves the stored pincodes. is_made_up_code removed
 #               (every code is the series now); MADE_UP_CODE_PREFIX stays for patch area_code_series.
+#   2026-12-26  area_managers(): with no "Area Manager (Login)" on the area, the manager's login is the
+#               Field Staff's Employee's User ID (staff_login) before the old full-name match. On the
+#               main site Area Managers saw no assigned complaints and got no notifications: their
+#               logins are linked through Employee and the full names differ ("Amar Belapurkar" vs
+#               "Amar Rajendra Belapurkar").
 # ---------------------------------------------------------------------------------------------
 
 import difflib
@@ -192,9 +197,20 @@ def area_managers(area):
 		or frappe.db.get_value("Area", area, fields, as_dict=True) or {})
 	staff, user = row.get("field_manager"), row.get("area_manager")
 	if staff and not user:
+		# 2026-12-26: the Field Staff's Employee's login first (how Create User links them)
+		user = staff_login(staff)
+	if staff and not user:
 		name = frappe.db.get_value("Field Staff", staff, "staff_name") or staff
 		user = frappe.db.get_value("User", {"full_name": name, "enabled": 1}, "name")
 	return staff, user
+
+
+# Date: 2026-12-26
+def staff_login(staff):
+	"""Enabled User ID of a Field Staff's Employee, or None."""
+	employee = frappe.db.get_value("Field Staff", staff, "employee") if staff else None
+	user = frappe.db.get_value("Employee", employee, "user_id") if employee else None
+	return user if user and frappe.db.get_value("User", user, "enabled") else None
 
 
 def team_area_of(area):
