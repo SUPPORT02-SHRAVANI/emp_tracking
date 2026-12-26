@@ -4,6 +4,21 @@ d# Changelog
 
 Created 2026-10-21. Earlier changes are recorded in git history and in the change logs inside each file.
 
+## 2026-12-26: "Username" shown on the Employee form
+
+- **Summary:**
+  - New read-only field "Username" (`custom_username`) on Employee, under Employee Full Name. It shows only when the employee has a User ID.
+  - It is fetched from the linked User (`user_id.username`) on save, and set directly when a login is made with Create User / Create Users.
+  - Each migrate copies the linked User's username to every employee where it differs. Most logins were linked without a save, so the fetch alone would have left them empty.
+- **Reason:** User (Employee form screenshot): "here show username also".
+- **Files or modules affected:** `emp_tracking/fixtures/custom_field.json`, `emp_tracking/employee_login.py` (`after_migrate`, `_make_login`), `emp_tracking/hooks.py` (`after_migrate`)
+- **Testing (newsite.local):**
+  - `py_compile` and the JSON parse passed. `bench migrate` added the field after `employee_name`, read-only, fetched from `user_id.username`.
+  - The username is filled for 125 of the 126 employees with a login, e.g. Shital Kadam: `shital.kadam.iptech`, RKBG-MID-00080: `RKBG-MID-00080`.
+  - The one left empty is HR-EMP-00006 Sunil Kale, linked to `pune.team@example.com`, a user with no username.
+  - Not tested: the form in a browser, and the main site.
+- **Pending items:** Not committed. The main site gets it with the next deploy + migrate.
+
 ## 2026-12-26: Employee logins as first.last.iptech
 
 - **Summary:**

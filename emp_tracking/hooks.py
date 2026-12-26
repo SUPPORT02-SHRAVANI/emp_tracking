@@ -331,6 +331,8 @@ after_migrate = [
 	"emp_tracking.field_edit_rules.after_migrate",
 	# 2026-12-26: "Pending" flag on complaints / work orders filled for every row (list_pending.py)
 	"emp_tracking.list_pending.after_migrate",
+	# 2026-12-26: Employee "Username" filled from the linked User (employee_login.py)
+	"emp_tracking.employee_login.after_migrate",
 ]
 
 # 2026-10-26: Fiber Store stock entries: check drum readings, fill the metres the dashboard sums

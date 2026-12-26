@@ -28,6 +28,8 @@
 #               their designation").
 #   2026-12-26  Login from the name, first.last.iptech (name_login; user: "create username for all
 #               employee like name.lastname.iptech"): default in both pop-ups; the code stays as a choice.
+#   2026-12-26  Employee "Username" field (custom_username) set when the login is made, and filled for
+#               all employees on migrate (after_migrate); user: "here show username also".
 
 import re
 
@@ -197,13 +199,33 @@ def _make_login(emp, login, password, roles):
 	user.insert()
 
 	# link without re-validating the whole Employee (old records may hold values the form now refuses)
-	frappe.db.set_value("Employee", emp.name, "user_id", user.name)
+	# 2026-12-26: + the Username field shown on the Employee form (custom_username, fetched from the User)
+	frappe.db.set_value("Employee", emp.name,
+		{"user_id": user.name, **({"custom_username": user.username} if _has_username_field() else {})})
 	# "Employee" role only now: ERPNext removes it from a user that no Employee points to yet
 	user.reload()
 	user.flags.ignore_permissions = True
 	user.add_roles("Employee")
 	emp.add_comment("Info", _("Login {0} created by {1}").format(login, frappe.session.user))
 	return {"user": user.name, "login": login}
+
+
+def _has_username_field():
+	return frappe.db.has_column("Employee", "custom_username")
+
+
+# Date: 2026-12-26
+def after_migrate():
+	"""Employee "Username" (custom_username, fixture custom_field.json): fetched from the User on save, but
+	most logins were linked without a save (frappe.db.set_value above, ERPNext's own Create User), so
+	every migrate copies the linked User's username where it differs (one query)."""
+	if not _has_username_field():
+		return
+	frappe.db.sql("""
+		update `tabEmployee` e left join `tabUser` u on u.name = e.user_id
+		set e.custom_username = u.username
+		where not (ifnull(e.custom_username, '') <=> ifnull(u.username, ''))""")
+	frappe.db.commit()
 
 
 # Most employees one bulk run may handle (each login is a full User insert)
