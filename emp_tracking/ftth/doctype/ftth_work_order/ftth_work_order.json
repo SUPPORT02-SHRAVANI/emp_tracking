@@ -24,6 +24,7 @@
   "wo_id",
   "status",
   "stage",
+  "is_pending",
   "stage_sent",
   "wo_date",
   "segment",
@@ -328,6 +329,17 @@
    "label": "Stage",
    "options": "\nSurvey by Area Manager\nB End Approval by Project Head\nFiber Team Assignment by Area Manager\nFiber Work by Fiber Team\nSplicer Assignment by Area Manager\nSplicing by Splicing Team\nFinal Details by Project Head\nAT & HOTO by Accounts\nBilling by Accounts\nClosed\nCancelled",
    "read_only": 1
+  },
+  {
+   "default": "1",
+   "description": "Not yet Closed / Cancelled. Set on every save; pending work orders come first in the list.",
+   "fieldname": "is_pending",
+   "fieldtype": "Check",
+   "hidden": 1,
+   "label": "Pending",
+   "no_copy": 1,
+   "read_only": 1,
+   "search_index": 1
   },
   {
    "default": "1",
@@ -1486,7 +1498,7 @@
    "link_fieldname": "work_order"
   }
  ],
- "modified": "2026-12-23 18:00:00.000000",
+ "modified": "2026-12-26 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "FTTH",
  "name": "FTTH Work Order",

@@ -33,7 +33,9 @@
  *               coloured figures washed out on white and disappeared on dark cards.
  *   2026-11-02  Stage pipeline strip styles (.ev-pipeline / .ev-pipe) removed with the strip.
  *   2026-11-02  Tracker and form restyled to the look the user chose: header + step card with a
- *               status bar and notices (sections 3, 3b); flat form sections instead of cards (5). * --------------------------------------------------------------------------------------------- */
+ *               status bar and notices (sections 3, 3b); flat form sections instead of cards (5).
+ *   2026-12-26  Section 7: list rows tinted by status (.ev-tint, evision.tint_list_rows) on the FTTH Work
+ *               Order and Complaint Information lists. * --------------------------------------------------------------------------------------------- */
 
 /* ---- 1. Tokens ------------------------------------------------------------------------------ */
 :root {
@@ -591,4 +593,16 @@ body[data-route="Workspaces/FTTH Tracker"] .widget.dashboard-widget-box .widget-
 body[data-route="Workspaces/FTTH Tracker"] .widget.shortcut-widget-box,
 body[data-route="Workspaces/FTTH Tracker"] .widget.links-widget-box {
 	border-radius: var(--ev-radius);
+}
+
+/* ---- 7. List rows tinted by status (2026-12-26) ---------------------------------------------- */
+/* evision.tint_list_rows() sets --ev-tint-bg / --ev-tint-edge on each row (Frappe colour variables).
+   The stripe on the left keeps the status readable when the row is hovered or selected. */
+.list-row.ev-tint {
+	background-color: var(--ev-tint-bg);
+	box-shadow: inset 4px 0 0 var(--ev-tint-edge);
+}
+.list-row.ev-tint:hover {
+	background-color: var(--ev-tint-bg);
+	filter: brightness(0.97);
 }

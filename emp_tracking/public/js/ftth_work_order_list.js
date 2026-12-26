@@ -22,6 +22,8 @@
 //               gets an email when a work order is created). Keeps FTTH Tracker's own onload.
 //   2026-12-10  Menu item renamed "OH Settings" (the settings' name on screen).
 //   2026-12-19  Stage "AT & HOTO by Accounts" (was "by Project Head"), cyan like the other Accounts stage.
+//   2026-12-26  Rows tinted in the stage's colour (Closed green, Cancelled red; evision.tint_list_rows).
+//   2026-12-26  Pending work orders (not Closed / Cancelled) first, then the chosen sort (evision.pending_first).
 // ---------------------------------------------------------------------------------------------
 
 (function () {
@@ -84,8 +86,21 @@
 	const earlier_onload = s.onload;
 	s.onload = function (listview) {
 		if (earlier_onload) earlier_onload.apply(this, arguments);
+		// 2026-12-26: work orders not yet Closed / Cancelled first (list_pending.py)
+		if (window.evision && evision.pending_first) evision.pending_first(listview);
 		if (frappe.model.can_write("FTTH Settings")) {
 			listview.page.add_menu_item(__("OH Settings"), () => frappe.set_route("Form", "FTTH Settings"));  // 2026-12-10: renamed
+		}
+	};
+
+	// Date: 2026-12-26
+	// Each row tinted in its stage's colour (user: coloured rows by status): Closed green, Cancelled red,
+	// the open stages in the colour of who acts (same as the Stage pill). The earlier refresh still runs.
+	const earlier_refresh = s.refresh;
+	s.refresh = function (listview) {
+		if (earlier_refresh) earlier_refresh.apply(this, arguments);
+		if (window.evision && evision.tint_list_rows) {
+			evision.tint_list_rows(listview, (doc) => (STAGE[doc.stage] || {}).color);
 		}
 	};
 

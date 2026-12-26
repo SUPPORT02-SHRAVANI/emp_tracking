@@ -60,6 +60,8 @@
 //   2026-12-19  render_team_areas / add_team_areas read the new Team Area master (Area 1-6 moved out of
 //               Area); every Area is a locality now. The "Open Areas tree" button opens the Areas list
 //               of that team area (Area is no longer a tree).
+//   2026-12-26  tint_list_rows(): list rows tinted by status (FTTH Work Order and Complaint Information lists).
+//   2026-12-26  pending_first(): pending complaints / work orders sorted to the top of their lists.
 // ---------------------------------------------------------------------------------------------
 
 frappe.provide("evision");
@@ -192,6 +194,54 @@ evision.hero_html = function (hero) {
 evision.form_style = function (frm) {
 	if (frm && frm.wrapper && frm.wrapper.classList) frm.wrapper.classList.add("ev-form");
 	else if (frm && frm.wrapper && frm.wrapper.addClass) frm.wrapper.addClass("ev-form");
+};
+
+// Date: 2026-12-26
+// List rows tinted by status (user: "for closed project and noc complaint show ... with coloured row",
+// chosen: colour by status). colour_of(doc) gives a colour name (green, blue, orange, yellow, red,
+// purple, cyan, pink, gray; violet = purple, teal = cyan) or nothing for a plain row. The row gets a
+// light background and a stripe on the left in that colour, from Frappe's own colour variables, so the
+// dark theme follows (styles: evision.css section 7). Call from listview_settings.refresh, which runs
+// after every list render.
+evision.tint_list_rows = function (listview, colour_of) {
+	try {
+		const by_name = {};
+		(listview.data || []).forEach((d) => (by_name[d.name] = d));
+		listview.$result.find(".list-row-container .list-row").each(function () {
+			const name = $(this).find(".list-row-checkbox").attr("data-name");
+			const doc = by_name[name];
+			let colour = doc ? colour_of(doc) : null;
+			// names Frappe has no surface colour for (Complaint List Colours offers "Light Blue")
+			colour = { violet: "purple", teal: "cyan", grey: "gray", "light-blue": "blue" }[colour] || colour;
+			this.classList.toggle("ev-tint", !!colour);
+			if (colour) {
+				this.style.setProperty("--ev-tint-bg", `var(--surface-${colour}-1)`);
+				this.style.setProperty("--ev-tint-edge", `var(--${colour}-500)`);
+			} else {
+				this.style.removeProperty("--ev-tint-bg");
+				this.style.removeProperty("--ev-tint-edge");
+			}
+		});
+	} catch (e) {
+		console.error("List row colours failed", e);  // the list itself still shows
+	}
+};
+
+// Date: 2026-12-26
+// Pending records first (user: "whichever complain or wo is pending keep it up in list"). Puts the
+// hidden "is_pending" Check (list_pending.py, set on every save) in front of the sort chosen in the
+// list, so open records come first and the chosen sort orders each group. Call from
+// listview_settings.onload, which runs before the first fetch.
+evision.pending_first = function (listview) {
+	if (listview.__ev_pending_first || !frappe.meta.has_field(listview.doctype, "is_pending")) return;
+	listview.__ev_pending_first = true;
+	const get_args = listview.get_args;
+	listview.get_args = function () {
+		const args = get_args.apply(this, arguments);
+		const col = "`tab" + this.doctype + "`.`is_pending` desc";
+		if (args.order_by && !args.order_by.includes("`is_pending`")) args.order_by = `${col}, ${args.order_by}`;
+		return args;
+	};
 };
 
 // Date: 2026-11-26

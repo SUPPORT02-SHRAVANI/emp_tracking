@@ -53,7 +53,9 @@ app_logo_url = "/assets/emp_tracking/images/rkbg_group_logo.png"
 # "20261219b" oh_tools.js: Sites Dashboard drill-down boxes (render_drill)
 # "20261219c" evision.js: team area block reads Area 1-6 from the Team Area master
 # "20261226a" + field_edit_rules.js (fields the user's roles may only view are read only)
-EV_ASSET_VERSION = "20261226a"
+# "20261226b" evision.js / .css: list rows tinted by status (tint_list_rows, section 7)
+# "20261226c" evision.js: pending complaints / work orders first in their lists (pending_first)
+EV_ASSET_VERSION = "20261226c"
 # 2026-12-02: + the RKBG desk themes (rkbg_themes.css / .js, server side emp_tracking/rkbg_theme.py)
 app_include_css = [
 	f"/assets/emp_tracking/css/evision.css?v={EV_ASSET_VERSION}",
@@ -103,10 +105,12 @@ doctype_js = {
 # Tracker's own list settings; runs after them).
 # 2026-11-25: Shift Assignment list: "Weekly Roster" button (keeps HRMS's own list onload).
 # 2026-12-10: Employee Checkin list: Actions > "Mark Present" (keeps HRMS's own list onload).
+# 2026-12-26: Employee list: Actions > "Create Users (employee code)" for the selected employees
 doctype_list_js = {
 	"FTTH Work Order": "public/js/ftth_work_order_list.js",
 	"Shift Assignment": "public/js/shift_assignment_list.js",
 	"Employee Checkin": "public/js/employee_checkin_list.js",
+	"Employee": "public/js/employee_list.js",
 }
 # 2026-12-11: soft company filter: these HR / payroll lists open filtered to the company chosen on
 # the "Frappe HR" desk tile (hr_company_filter.js -> hr_company_picker.js). Doctypes missing on an
@@ -325,6 +329,8 @@ after_migrate = [
 	"emp_tracking.ftth.doctype.ftth_work_status.ftth_work_status.ensure_defaults",
 	# 2026-12-26: Operations Manager / Management rights for the field edit rules (field_edit_rules.py)
 	"emp_tracking.field_edit_rules.after_migrate",
+	# 2026-12-26: "Pending" flag on complaints / work orders filled for every row (list_pending.py)
+	"emp_tracking.list_pending.after_migrate",
 ]
 
 # 2026-10-26: Fiber Store stock entries: check drum readings, fill the metres the dashboard sums
@@ -339,12 +345,16 @@ doc_events = {
 		"on_update": "emp_tracking.ftth_stages.on_update",
 		"onload": "emp_tracking.field_edit_rules.onload",
 		"before_validate": "emp_tracking.field_edit_rules.before_validate",
+		# 2026-12-26: pending work orders first in the list (list_pending.py)
+		"before_save": "emp_tracking.list_pending.before_save",
 	},
 	# 2026-11-30: complaint assigned to the field team -> phone notification to the Rider / Splicer
 	"Complaint Information": {
 		"on_update": "emp_tracking.complaint_push.on_update",
 		"onload": "emp_tracking.field_edit_rules.onload",
 		"before_validate": "emp_tracking.field_edit_rules.before_validate",
+		# 2026-12-26: pending complaints first in the list (list_pending.py)
+		"before_save": "emp_tracking.list_pending.before_save",
 	},
 	# 2026-12-10: OH Field app push notifications (app_push.py): leave decided -> employee; new leave /
 	# home location / regularization request -> their manager(s)

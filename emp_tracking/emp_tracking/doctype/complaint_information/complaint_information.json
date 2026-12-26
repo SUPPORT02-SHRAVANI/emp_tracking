@@ -82,6 +82,7 @@
   "assignment_status",
   "rejection_reason",
   "workflow_state",
+  "is_pending",
   "sec_fiber_pulling",
   "fibre_pulling_required",
   "fiber_pulling",
@@ -418,6 +419,17 @@
    "no_copy": 1,
    "options": "Workflow State",
    "read_only": 1
+  },
+  {
+   "default": "1",
+   "description": "Not yet Resolved / Closed. Set on every save; pending complaints come first in the list.",
+   "fieldname": "is_pending",
+   "fieldtype": "Check",
+   "hidden": 1,
+   "label": "Pending",
+   "no_copy": 1,
+   "read_only": 1,
+   "search_index": 1
   },
   {
    "collapsible": 1,
@@ -848,7 +860,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-19 17:00:00.000000",
+ "modified": "2026-12-26 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Emp Tracking",
  "name": "Complaint Information",

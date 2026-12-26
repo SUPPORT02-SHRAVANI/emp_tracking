@@ -25,6 +25,9 @@
 //               coloured by the team area; Area is the locality now, not Area 1-6.
 //   2026-12-16  SLA times (MTTR, aging, waiting, delay) as HH:MM:SS (user: "SLA format should be
 //               HH:MM:SS"), same as the form (complaint_information.js ci_hms).
+//   2026-12-26  Rows tinted by status (refresh, evision.tint_list_rows): the Status colour from the
+//               Colours page, else CLC_ROW_DEFAULT (Closed / Resolved green, New blue, Rejected red, ...).
+//   2026-12-26  Pending complaints (not Resolved / Closed) first, then the chosen sort (evision.pending_first).
 // ---------------------------------------------------------------------------------------------
 
 // 2026-12-16: seconds -> "HH:MM:SS"; hours go past 24. Copy of ci_hms in complaint_information.js
@@ -111,10 +114,37 @@ function clc_colour(column, value) {
 	return ((emp_tracking.complaint_colours || {})[column] || {})[value];
 }
 
+// 2026-12-26: row colour per workflow state when the Colours page gives the Status none: who acts next
+// (NOC blue / cyan, Area Manager orange, field team yellow / purple), Rejected red, done green.
+const CLC_ROW_DEFAULT = {
+	"New": "blue",
+	"NOC Verification": "cyan",
+	"Assigned to Area Manager": "orange",
+	"Assigned to Maintenance Team": "yellow",
+	"Accepted": "purple",
+	"In Progress": "purple",
+	"Rejected": "red",
+	"Fiber Restored": "cyan",
+	"Awaiting Operator Confirmation": "pink",
+	"Resolved": "green",
+	"Closed": "green",
+};
+
 frappe.listview_settings["Complaint Information"] = {
 	add_fields: ["team_area", "area", "maintenance_team", "mapped_vendor", "workflow_state"],
 
+	// Date: 2026-12-26
+	// Each row tinted by its status (user: coloured rows by status): the Status colour chosen on the
+	// Colours page, else CLC_ROW_DEFAULT. Runs after every render (also after the colours load).
+	refresh(listview) {
+		if (!(window.evision && evision.tint_list_rows)) return;
+		evision.tint_list_rows(listview, (doc) =>
+			clc_colour("Status", doc.workflow_state) || CLC_ROW_DEFAULT[doc.workflow_state]);
+	},
+
 	onload(listview) {
+		// 2026-12-26: complaints not yet Resolved / Closed first (list_pending.py)
+		if (window.evision && evision.pending_first) evision.pending_first(listview);
 		try {
 			frappe.xcall("emp_tracking.emp_tracking.doctype.complaint_list_colours.complaint_list_colours.get_colours")
 				.then((c) => {

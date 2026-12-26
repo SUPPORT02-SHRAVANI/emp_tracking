@@ -4,6 +4,120 @@ d# Changelog
 
 Created 2026-10-21. Earlier changes are recorded in git history and in the change logs inside each file.
 
+## 2026-12-26: Pending complaints and work orders first in their lists
+
+- **Summary:**
+  - The Complaint Information and FTTH Work Order lists show pending records first; the sort chosen in the list still orders each group.
+  - Pending means:
+    - for a complaint, not Resolved or Closed;
+    - for a work order, stage not Closed or Cancelled, and status not Cancelled.
+  - How it works:
+    - A hidden, indexed "Pending" Check (`is_pending`) on both doctypes is set on every save (`before_save` hook, after the work order's stage is worked out in `validate`).
+    - Each `after_migrate` sets it on every row, in one query per table. This fills it the first time and repairs rows changed without a save.
+    - The NOC import also sets it when it closes imported rows directly.
+    - The list scripts put `is_pending desc` in front of the chosen sort (`evision.pending_first`).
+- **Reason:** User: "whichever complain or wo is pending keep it up in list".
+- **Files or modules affected:**
+  - `emp_tracking/list_pending.py` (new)
+  - `emp_tracking/hooks.py` (`before_save` for both doctypes, `after_migrate`, `EV_ASSET_VERSION` 20261226c)
+  - `complaint_information.json`, `ftth_work_order.json` (field `is_pending`)
+  - `emp_tracking/public/js/evision.js` (`pending_first`)
+  - `complaint_information_list.js`, `public/js/ftth_work_order_list.js`
+  - `emp_tracking/noc_complaint_import.py`
+- **Testing (newsite.local):**
+  - `node --check`, JSON parse and `py_compile` passed. `bench migrate` ran without errors and the column has its index.
+  - After migrate:
+    - Complaints: 15 pending, 28,656 done.
+    - Work orders: 2,986 pending, 30 done. Most are old work orders still at Survey or AT & HOTO.
+  - With the flag forced to 0, a normal save set it back to 1 on FTTH-41526 and CMP-2612-41533 (rolled back).
+  - The list's server call (`frappe.desk.reportview.get`) with the new order_by:
+    - as nocmanager@demo.local, 20 complaints, open states first and Closed last;
+    - as Administrator, work orders pending first.
+  - Not tested: the list pages in a browser (the test password is not stored on this PC), and the main site.
+- **Pending items:**
+  - Not committed.
+  - The main site needs a deploy and a migrate; the migrate adds and fills the field.
+
+## 2026-12-26: "Create User" on the Employee form: login by employee code, no e-mail
+
+- **Summary:** A System Manager or HR (HR Manager / HR User) can create a login from an Employee.
+  - **Button:** "Create User" shows on a saved employee that has no User ID yet. It replaces ERPNext's own "Create User" button, which always asks for an e-mail (user: "it is compulsory asking email which i dont want to use, i want to use username"). ERPNext's "Create User Permission" option is not offered: it would limit a manager to their own Employee record.
+  - **Pop-up:**
+    - the login name, filled with the Employee Code (e.g. IPT-0080), else the Employee ID;
+    - the password, typed twice;
+    - the roles to give, ticked from the app's working roles.
+  - **The new User:**
+    - its Username is the code, so the person signs in with it;
+    - it gets the placeholder e-mail `<code>@<site name>`, because Frappe needs one, and no welcome mail is sent;
+    - it gets the ticked roles plus Employee, and is linked as the Employee's User ID.
+  - **Settings:** System Settings "Allow Login using User Name" is turned on if it was off.
+  - **Who may give which roles:** HR, Management and Accounts Manager roles can be given by a System Manager only.
+  - **Bulk** (Employee list, selected rows): Actions > "Create Users (employee code)".
+    - One first password (same for all) and the roles for everyone selected; the login name is the Employee Code (else the ID) or the Employee ID.
+    - Employees that already have a login, or whose login name is taken or not allowed, are skipped; the others are still made (one savepoint each).
+    - A result table lists who got which login, with which roles, and who was skipped and why. At most 200 at a time.
+  - **Roles by designation** (`DESIGNATION_ROLES` in `employee_login.py`):
+    - The form pop-up ticks the roles of the employee's Designation; they can still be changed.
+    - In bulk, "Give each employee the roles of their designation" (on by default) gives each person their own designation's roles. Roles ticked in the bulk pop-up are added for everyone.
+    - The mapping:
+      - Splicer, Assistant to the Splicer, Rider: Maintenance Agent + Splicing Team.
+      - Operations & Maintenance Area Manager: Area Manager.
+      - (Senior) Operations & Maintenance Manager: Operations Manager.
+      - Network Operations Center Executive / NOC Executive: NOC Head.
+      - Network Operations Center Head: NOC Manager + NOC Head.
+      - Project Manager: Project Head.
+      - (Senior) Accounts Manager: Accounts Manager + Accounts User.
+      - Account Executive: Accounts User.
+    - Other designations (e.g. Driver) get no roles ticked, only Employee.
+- **Reason:** User: "i want to create user using emp code and not email id". Chosen: a button on the Employee form, with the password typed in the pop-up. Then: "yes add bulk create for selected employees", and "in roles select as per their designation".
+- **Files or modules affected:**
+  - `emp_tracking/employee_login.py` (new; `create_employee_logins`, shared `_make_login`)
+  - `emp_tracking/public/js/employee.js`
+  - `emp_tracking/public/js/employee_list.js` (new)
+  - `emp_tracking/hooks.py` (`doctype_list_js` Employee)
+- **Testing (newsite.local):**
+  - `py_compile` and `node --check` passed.
+  - As Administrator, with each run rolled back, a login QA-LOGIN-01 for HR-EMP-00002:
+    - username was QA-LOGIN-01;
+    - roles were NOC Head + Employee;
+    - no welcome mail was sent;
+    - the password checked out;
+    - it was linked to the employee.
+  - Refused as expected:
+    - a duplicate login;
+    - a login name with a space and "!";
+    - a Splicing Team user (PermissionError).
+  - The Employee role first went missing: ERPNext removes it from a user no Employee points to. It is now added after linking, and the retest passed.
+  - Bulk, rolled back:
+    - HR-EMP-00001 and HR-EMP-00002 were created (login = ID, Maintenance Agent + Employee); RKBG-MID-00080 was skipped as "already has a login".
+    - An employee whose Employee Code was an existing login was skipped with "A login HR-EMP-00001 already exists." The other employee in the same run was still created, and the skipped one was left without a User.
+  - Roles by designation, bulk run as Administrator with FTTH User ticked, rolled back:
+    - Driver RKBG-MID-00009 got FTTH User + Employee.
+    - Area Manager RKBG-MID-00002 got FTTH User + Area Manager + Employee.
+    - Splicer HR-EMP-00048 got Maintenance Agent + Splicing Team + FTTH User + Employee.
+  - Not tested: the buttons, pop-ups and result table in a browser (no test login with HR / System Manager), signing in with a login made this way, and the main site.
+- **Pending items:** Not committed. The main site needs a deploy.
+
+## 2026-12-26: Work order and complaint list rows coloured by status
+
+- **Summary:** Each row of the FTTH Work Order list and the Complaint Information list has a light background and a stripe on the left in its status colour.
+  - **Work orders:** the Stage pill's colour. Closed is green and Cancelled red; open stages take the colour of who acts (Area Manager orange, Project Head blue, Fiber Team yellow, Splicing purple, Accounts cyan).
+  - **Complaints:** the Status colour from the Complaint List Colours page (Closed is grey there by default). A state with no colour gets a built-in default.
+  - **Shared helper:** `evision.tint_list_rows()` uses Frappe's colour variables, so the dark theme follows. "Light Blue" maps to blue.
+- **Reason:** User: "for closed project and noc complaint show ... with coloured row". Chosen: colour by status.
+- **Files or modules affected:**
+  - `emp_tracking/public/js/evision.js`
+  - `emp_tracking/public/css/evision.css` (section 7)
+  - `emp_tracking/public/js/ftth_work_order_list.js`
+  - `emp_tracking/emp_tracking/doctype/complaint_information/complaint_information_list.js`
+  - `emp_tracking/hooks.py` (`EV_ASSET_VERSION` 20261226b)
+- **Testing (newsite.local):**
+  - `node --check` passed.
+  - In headless Chrome, all 20 rows were tinted on both lists: as nocmanager@demo.local on complaints and as RKBG-MID-00080 on work orders. Screenshots were checked.
+  - The "Accepted" (Light Blue) complaint row was plain at first; it was fixed and rechecked.
+  - Not tested: the dark theme, and the main site.
+- **Pending items:** Not committed. Closed complaints are grey because that is the Colours page's Status colour; change it there to make them green.
+
 ## 2026-12-26: Field edit rights for NOC complaints and OverHead work orders from the user's sheet
 
 - **Summary:**

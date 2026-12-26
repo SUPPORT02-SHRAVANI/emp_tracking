@@ -31,6 +31,7 @@
 #               goes to the remarks as "Delay reason: ...".
 #   2026-12-16  RFO Type choices come from the RFO Type master (the field is a Link now).
 #   2026-12-19  New Areas get their Series No as Area Code (no "NOC-<NAME>" code any more).
+#   2026-12-26  Imported (closed) complaints get is_pending = 0 (pending-first list, list_pending.py).
 # ---------------------------------------------------------------------------------------------
 
 import re
@@ -354,7 +355,9 @@ def run(path, limit=None):
 			doc.workflow_state = None  # inserted in the workflow's first state, closed below
 			doc.flags.ignore_validate = True
 			doc.insert(ignore_permissions=True, ignore_mandatory=True)
-			frappe.db.set_value(COMPLAINT, doc.name, "workflow_state", DONE_STATES[-1], update_modified=False)
+			# 2026-12-26: closed, so not "Pending" (list_pending.py; set_value skips the before_save hook)
+			frappe.db.set_value(COMPLAINT, doc.name, {"workflow_state": DONE_STATES[-1], "is_pending": 0},
+				update_modified=False)
 			inserted += 1
 		except Exception as e:
 			frappe.db.rollback(save_point="noc_row")
