@@ -4,6 +4,25 @@ d# Changelog
 
 Created 2026-10-21. Earlier changes are recorded in git history and in the change logs inside each file.
 
+## 2026-12-26: Patch noc_manager_role restored (was an empty file)
+
+- **Summary:**
+  - `patches/noc_manager_role.py` is listed in `patches.txt`, but it was a 0-byte file. It had been truncated on 2026-12-19 and was committed empty in a8fc3f5.
+  - Its code is back, unchanged from the version that ran on newsite on 2026-12-17. It creates the NOC Manager role and gives it rights:
+    - full rights on the NOC Master Data, with NOC Head made read-only there;
+    - rights on the NOC settings, which only managers may now read;
+    - full rights on Complaint Information;
+    - the complaint edit approver gets the role.
+- **Reason:** User asked to deploy main to the main site and migrate. A site that has not run this patch yet would stop the migrate on it, because an empty module has no `execute()`. The main site would also miss the NOC Manager rights.
+- **Files or modules affected:** `emp_tracking/patches/noc_manager_role.py`
+- **Testing (newsite.local):**
+  - `py_compile` passed.
+  - `execute()` ran without error (rolled back; on newsite the patch had already run).
+  - A search for other 0-byte `.py` files found only `page/manager_dashboard/manager_dashboard.py`, which has been empty since it was created on 2026-09-18 and is not called.
+- **Pending items:**
+  - Not committed.
+  - Not run on the main site; it runs there with the next migrate if it has not run before.
+
 ## 2026-12-26: Pending complaints and work orders first in their lists
 
 - **Summary:**
