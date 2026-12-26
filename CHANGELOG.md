@@ -4,6 +4,28 @@ d# Changelog
 
 Created 2026-10-21. Earlier changes are recorded in git history and in the change logs inside each file.
 
+## 2026-12-26: Complaint goes to the Area Manager picked, without choosing a login
+
+- **Summary:**
+  - On a complaint, NOC only picks the **Area Manager** (Field Staff). "Area Manager (Login)" is filled from that person:
+    - on the form as soon as the person is picked;
+    - again on every save, through `login_of_manager`. That uses the login of a Team Area the person manages, else their Employee's User ID, else the one User with the same full name.
+  - When the person changes, the login changes with them. A person with no login leaves it empty, rather than keeping the previous manager's.
+  - The field's old fetch from the locality (`area.area_manager`) is removed.
+  - **"Send to Area Manager"** notifies the person picked on the complaint (bell on their login + app push). Before, it notified the team area's usual manager, and nobody when the complaint had no team area. The 2nd Team Area's manager is still told.
+- **Reason:** User: "no need to select login when selected area manager and clicked send to area manager it should go to area manager" (Amar saw no notification on the main site).
+- **Files or modules affected:** `complaint_information.py` (`set_login_from_manager`), `complaint_information.js` (`area_manager_staff`), `complaint_information.json` (`area_manager`: no fetch_from, new description), `emp_tracking/doctype/area/area.py` (`login_of_manager`, `manager_login`), `emp_tracking/complaint_push.py` (`notify_area_managers`, `send_area_manager_alert`)
+- **Testing (newsite.local):**
+  - `py_compile`, `node --check` and migrate passed.
+  - `login_of_manager`: Amar Belapurkar gives `amar.belapurkar.iptech`, Akash Pardeshi gives `areamanager@demo.local` (his Team Area's login), Sanket Khandare gives none.
+  - On CMP-2611-34942 (team area Area 1, manager Akash), rolled back:
+    - picking Amar and saving set the login to `amar.belapurkar.iptech`;
+    - at "Assigned to Area Manager" the bell went to Amar only. The comment said "Area Manager notified: Amar Belapurkar (Area 1)". There was no push: Amar has no app token on newsite.
+    - The complaint is in Amar's list.
+  - The push and the bell were stubbed in the test; nothing real was sent.
+  - Not tested: the form in a browser, the real workflow button, and the main site.
+- **Pending items:** Not committed. The main site needs a deploy + migrate.
+
 ## 2026-12-26: Area Managers: NOC tile, assigned complaints and notifications
 
 - **Summary:**

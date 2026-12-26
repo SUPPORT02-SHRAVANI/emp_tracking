@@ -96,6 +96,7 @@
 //               login is read from its Team Area.
 //   2026-12-26  refresh: fields the user's roles may only view are read only (field_edit_rules.js; user's
 //               sheet NOC_and_OH_Fields.xlsx).
+//   2026-12-26  Area Manager picked: Area Manager (Login) filled from that person at once (area_manager_staff).
 // ---------------------------------------------------------------------------------------------
 
 // Date: 2026-12-16
@@ -248,6 +249,17 @@ frappe.ui.form.on("Complaint Information", {
 	// Area (locality) chosen by hand on a complaint with no node: its team area and manager follow.
 	area(frm) {
 		if (!frm.doc.node_id && frm.doc.area) fill_team_area_manager(frm, null);
+	},
+
+	// Date: 2026-12-26
+	// Area Manager picked: their login shows at once (the server sets it again on save, from the same
+	// rule, area.login_of_manager). User: "no need to select login when selected area manager".
+	async area_manager_staff(frm) {
+		const staff = frm.doc.area_manager_staff;
+		const login = staff
+			? await frappe.xcall("emp_tracking.emp_tracking.doctype.area.area.manager_login", { staff })
+			: null;
+		if ((login || "") !== (frm.doc.area_manager || "")) frm.set_value("area_manager", login || "");
 	},
 
 	// Date: 2026-09-30

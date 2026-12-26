@@ -96,6 +96,8 @@
 #   2026-12-19  Team Area and 2nd Team Area link to the new Team Area master (Area 1-6 moved out of
 #               Area). A LINKID's Area is now always its team area, so the complaint's locality is
 #               taken from it only when it names an Area (locality).
+#   2026-12-26  Area Manager (Login) follows the Area Manager picked (set_login_from_manager): NOC picks
+#               only the person; the login (who sees the complaint and gets the bell) comes from them.
 # ---------------------------------------------------------------------------------------------
 
 import json
@@ -379,8 +381,25 @@ class ComplaintInformation(Document):
 				if not self.mapped_vendor and link.mapped_vendor and self.has_value_changed("linkid"):
 					self.mapped_vendor = link.mapped_vendor
 		self.set_team_area_manager()
-		if self.area and not self.area_manager:
+		self.set_login_from_manager()  # 2026-12-26
+		if self.area and not self.area_manager and not self.area_manager_staff:
 			self.area_manager = frappe.db.get_value("Area", self.area, "area_manager")
+
+	# Date: 2026-12-26
+	def set_login_from_manager(self):
+		"""Area Manager (Login) follows the Area Manager picked on the complaint (user: "no need to select
+		login when selected area manager and clicked send to area manager it should go to area manager").
+		The login decides who sees the complaint and who gets the bell, so it is set from the person
+		(area.login_of_manager) whenever the person changes, or when it is empty. A person with no login
+		leaves it empty rather than keeping the previous manager's."""
+		from emp_tracking.emp_tracking.doctype.area.area import login_of_manager
+
+		if not self.area_manager_staff:
+			return
+		before = self.get_doc_before_save()
+		staff_changed = not before or before.area_manager_staff != self.area_manager_staff
+		if staff_changed or not self.area_manager:
+			self.area_manager = login_of_manager(self.area_manager_staff)
 
 	# Date: 2026-11-27
 	def set_team_area_manager(self):

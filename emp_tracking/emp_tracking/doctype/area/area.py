@@ -48,6 +48,8 @@
 #               main site Area Managers saw no assigned complaints and got no notifications: their
 #               logins are linked through Employee and the full names differ ("Amar Belapurkar" vs
 #               "Amar Rajendra Belapurkar").
+#   2026-12-26  login_of_manager(): the login of the Area Manager picked on a complaint (Complaint
+#               Information sets Area Manager (Login) from it; complaint_push notifies that person).
 # ---------------------------------------------------------------------------------------------
 
 import difflib
@@ -211,6 +213,32 @@ def staff_login(staff):
 	employee = frappe.db.get_value("Field Staff", staff, "employee") if staff else None
 	user = frappe.db.get_value("Employee", employee, "user_id") if employee else None
 	return user if user and frappe.db.get_value("User", user, "enabled") else None
+
+
+# Date: 2026-12-26
+def login_of_manager(staff):
+	"""Login of an Area Manager picked on a complaint (Field Staff), or None: the "Area Manager (Login)"
+	of a Team Area this person manages, else their Employee's User ID, else the one enabled User with
+	the same full name (user: "no need to select login when selected area manager")."""
+	if not staff:
+		return None
+	user = frappe.db.get_value(TEAM_AREA, {"field_manager": staff, "area_manager": ["is", "set"]}, "area_manager")
+	if user:
+		return user
+	user = staff_login(staff)
+	if user:
+		return user
+	name = frappe.db.get_value("Field Staff", staff, "staff_name") or staff
+	users = frappe.get_all("User", filters={"full_name": name, "enabled": 1}, pluck="name")
+	return users[0] if len(users) == 1 else None
+
+
+# Date: 2026-12-26
+@frappe.whitelist()
+def manager_login(staff):
+	"""For the Complaint form: the login of the Area Manager just picked (shown before saving)."""
+	frappe.has_permission("Complaint Information", "read", throw=True)
+	return login_of_manager(staff)
 
 
 def team_area_of(area):

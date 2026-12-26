@@ -30,6 +30,10 @@
 #               (notify_area_managers / send_area_manager_alert). on_update calls both notifications.
 #   2026-12-15  The field team's push plays the app's complaint alert tone: Android channel
 #               "complaints" + sound "complaint_alert.wav" (user's request: notification with sound).
+#   2026-12-26  "Send to Area Manager" notifies the Area Manager picked on the complaint (its Area Manager
+#               and login), not the team area's usual manager, and also when the complaint has no team
+#               area (user: "when selected area manager and clicked send to area manager it should go
+#               to area manager"; Amar got no bell). The 2nd Team Area's manager is told as before.
 # ---------------------------------------------------------------------------------------------
 
 import frappe
@@ -82,35 +86,51 @@ def notify_area_managers(doc):
 		return
 	before = doc.get_doc_before_save()
 	reached_step = not before or before.workflow_state != doc.workflow_state
+	# 2026-12-26: on reaching the step, the Area Manager picked on the complaint (primary); the 2nd
+	# Team Area's manager as before
+	primary = reached_step
 	areas = []
 	if reached_step:
-		areas = [a for a in (doc.team_area, doc.second_team_area) if a]
+		areas = [doc.second_team_area] if doc.second_team_area else []
 	elif doc.second_team_area and before.second_team_area != doc.second_team_area:
 		areas = [doc.second_team_area]
-	if not areas:
+	if not primary and not areas:
 		return
 	frappe.enqueue(
 		"emp_tracking.complaint_push.send_area_manager_alert",
 		queue="short",
 		enqueue_after_commit=True,
 		complaint=doc.name,
-		areas=list(dict.fromkeys(areas)),
+		areas=areas,
+		primary=primary,
 	)
 
 
 # Date: 2026-12-12
-def send_area_manager_alert(complaint, areas):
-	"""Background job: push + bell to the Area Managers of `areas`; the outcome goes in a comment."""
+def send_area_manager_alert(complaint, areas=None, primary=False):
+	"""Background job: push + bell to the Area Managers; the outcome goes in a comment.
+	2026-12-26: primary = the Area Manager picked on the complaint (area_manager_staff / area_manager),
+	falling back to its team area's manager; `areas` = other team areas (the 2nd Team Area). Jobs
+	queued before this change (areas = [team area, 2nd team area], no primary) still run."""
 	from emp_tracking.app_push import user_tokens
-	from emp_tracking.emp_tracking.doctype.area.area import area_managers
+	from emp_tracking.emp_tracking.doctype.area.area import area_managers, login_of_manager
 
 	doc = frappe.get_doc("Complaint Information", complaint)
 	if doc.workflow_state != AREA_MANAGER_STATE:
 		return  # a team was assigned before the job ran: nothing to ask for any more
 	both = bool(doc.second_team_area)
+	targets = []  # (label, Field Staff, login)
+	if primary:
+		staff = doc.area_manager_staff
+		user = doc.area_manager or login_of_manager(staff)
+		if not staff and not user and doc.team_area:
+			staff, user = area_managers(doc.team_area)
+		# the label goes into the push text and the comment: the team area, else the locality
+		targets.append((doc.team_area or doc.area or doc.name, staff, user))
+	for area in areas or []:
+		targets.append((area, *area_managers(area)))
 	messages, told, no_way, users = [], [], [], set()
-	for area in areas:
-		staff, user = area_managers(area)
+	for area, staff, user in targets:
 		if not staff and not user:
 			no_way.append(_("{0} (no Area Manager set)").format(area))
 			continue
