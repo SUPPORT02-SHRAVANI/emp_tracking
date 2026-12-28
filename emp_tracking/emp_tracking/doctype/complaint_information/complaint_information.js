@@ -100,6 +100,8 @@
 //   2026-12-28  Area Manager picked: their team is selected too (area.team_of_manager). People fields: a
 //               person picked in one is not offered in the other three; team members show by name;
 //               changing the team takes off people who are not in it.
+//   2026-12-28  History tab: who worked on the complaint and the earlier complaints on the same LINKID /
+//               Society / node (complaint_edit_request.get_complaint_background); a headline counts them.
 // ---------------------------------------------------------------------------------------------
 
 // Date: 2026-12-16
@@ -227,7 +229,7 @@ frappe.ui.form.on("Complaint Information", {
 		frm.set_query("site", () => (frm.doc.node_id ? { filters: { node: frm.doc.node_id } } : {}));
 		// 2026-11-27: with a team chosen, Rider / Splicer list only that team's riders / splicers
 		// 2026-12-28: a person already in one of the other three people fields is left out (user:
-		// "Akash already selected, don't show his name again in 2nd Splicer")
+		// "Akash already selected, don't show his name again in 2nd Splicer")for testi
 		const team_query = (role, field) => () => {
 			const taken = CI_PEOPLE_FIELDS.filter((f) => f !== field).map((f) => frm.doc[f]).filter(Boolean);
 			const team_ids = (frm.__team_people || {})[role];
@@ -1285,10 +1287,17 @@ function render_history(frm) {
 	if (!field || frm.is_new()) return;
 	const esc = frappe.utils.escape_html;
 	field.$wrapper.html(`<div class="text-muted">${__("Loading history...")}</div>`);
-	frappe.call({ method: EDIT_REQUEST_API + "get_complaint_history", args: { complaint: frm.doc.name } }).then((r) => {
+	// 2026-12-28: with who worked on it and the earlier complaints on the same link (get_complaint_background)
+	const name = frm.doc.name;
+	Promise.all([
+		frappe.call({ method: EDIT_REQUEST_API + "get_complaint_history", args: { complaint: name } }),
+		frappe.call({ method: EDIT_REQUEST_API + "get_complaint_background", args: { complaint: name } }).catch(() => ({})),
+	]).then(([r, b]) => {
+		if (frm.doc.name !== name) return;   // another complaint opened meanwhile
+		const top = background_html(frm, (b && b.message) || {});
 		const events = r.message || [];
 		if (!events.length) {
-			field.$wrapper.html(`<div class="text-muted">${__("No history yet.")}</div>`);
+			field.$wrapper.html(`${top}<div class="text-muted">${__("No history yet.")}</div>`);
 			return;
 		}
 		let day = null;
@@ -1309,8 +1318,40 @@ function render_history(frm) {
 				<div><div>${what} <span class="text-muted">· ${esc(ev.user_name || ev.user || "")}</span></div>
 				${changes ? `<ul class="small mb-0 pl-3">${changes}</ul>` : ""}</div></div>`;
 		}).join("");
-		field.$wrapper.html(`<div class="complaint-history">${html}</div>`);
+		field.$wrapper.html(`${top}<h4 class="mt-4 mb-1">${__("Timeline")}</h4><div class="complaint-history">${html}</div>`);
 	});
+}
+
+// Date: 2026-12-28
+// History tab, top part (user: "history means who worked on it, and if that complaint came before, its
+// information"): who worked on this complaint, then the earlier complaints on the same LINKID / Society /
+// node with their team, people, RFO and closing. A headline on the form says how many there were.
+function background_html(frm, data) {
+	const esc = frappe.utils.escape_html;
+	const when = (s) => (s ? esc(frappe.datetime.str_to_user(s)) : "");
+	const pairs = (rows) => (rows || []).map((p) => `<span class="mr-3"><span class="text-muted">${esc(p[0])}:</span> ${esc(p[1])}</span>`).join("");
+	let html = "";
+	if ((data.worked || []).length) {
+		html += `<h4 class="mb-2">${__("Who worked on it")}</h4><div class="mb-3">${pairs(data.worked)}</div>`;
+	}
+	const earlier = data.earlier || [];
+	if (data.match) {
+		const title = __("Earlier complaints on {0} {1}", [esc(data.match[0]), esc(data.match[1])]);
+		html += `<h4 class="mt-3 mb-2">${title} (${earlier.length}${earlier.length === 20 ? "+" : ""})</h4>`;
+		html += earlier.length
+			? earlier.map((c) => `<div class="border rounded p-2 mb-2">
+				<div><a href="${frappe.utils.get_form_link("Complaint Information", c.name)}"><b>${esc(c.name)}</b></a>
+					<span class="text-muted">· ${when(c.on)}</span> · ${esc(__(c.stage || ""))}
+					${c.incident ? `<span class="text-muted">· ${esc(c.incident)}</span>` : ""}</div>
+				<div class="small">${pairs([[__("Team"), c.team], [__("Area Manager"), c.manager], ...c.people,
+					[__("RFO"), [c.rfo, c.rfo_type].filter(Boolean).join(" / ")], [__("Closed On"), c.closed_on ? frappe.datetime.str_to_user(c.closed_on) : ""]].filter((p) => p[1]))}</div>
+				${c.remarks ? `<div class="small text-muted">${esc(c.remarks)}</div>` : ""}</div>`).join("")
+			: `<div class="text-muted mb-2">${__("None: this is the first complaint here.")}</div>`;
+	}
+	if (earlier.length && frm.dashboard) {
+		frm.dashboard.set_headline(__("{0} earlier complaint(s) on this {1}: see the History tab.", [earlier.length, esc(data.match[0])]), "orange");
+	}
+	return html;
 }
 
 // ---- 2026-12-16: "Next" button on every tab -------------------------------------------------------

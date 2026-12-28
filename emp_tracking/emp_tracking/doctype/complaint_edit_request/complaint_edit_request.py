@@ -23,6 +23,8 @@
 #     allowed too, because Close needs the RFO.
 #   - get_complaint_history(): the complaint's history (created, every stage change and edit with
 #     who and when, edit requests), from Frappe's Version log; shown in the form's History tab.
+#   - 2026-12-28 get_complaint_background(): who worked on the complaint, and the earlier complaints on
+#     the same LINKID / Society / node with their team, people and RFO (History tab, user's request).
 # ---------------------------------------------------------------------------------------------
 
 import json
@@ -340,3 +342,60 @@ def get_complaint_history(complaint):
 
 	events.sort(key=lambda e: e["on"])
 	return events
+
+
+# Date: 2026-12-28
+# The people fields of a complaint, in the order shown (label, field).
+WORK_PEOPLE = (("Splicer", "splicer"), ("Assistant Splicer", "rider"), ("2nd Splicer", "second_splicer"),
+	("2nd Assistant Splicer", "second_rider"))
+
+
+@frappe.whitelist()
+def get_complaint_background(complaint):
+	"""For the History tab (user: "history means who worked on it, and if that complaint came before, its
+	information"):
+	  worked:  who worked on this complaint: registered by, Area Manager, team, splicers;
+	  earlier: complaints registered before this one on the same LINKID (else the same Society /
+	           Building, else the same node), newest first, at most 20, each with its team, people, RFO
+	           and dates; match = which of the three was used.
+	Read permission on this complaint is enough to see the earlier ones on its link (an Area Manager
+	otherwise sees only complaints assigned to them)."""
+	doc = frappe.get_doc("Complaint Information", complaint)
+	doc.check_permission("read")
+
+	worked = [[_("Registered by"), doc.registered_by or frappe.utils.get_fullname(doc.owner)],
+		[_("Area Manager"), doc.area_manager_staff], [_("Team"), doc.maintenance_team]]
+	if doc.get("mapped_vendor"):
+		worked.append([_("Vendor"), doc.mapped_vendor])
+	people = {f: doc.get(f) for _label, f in WORK_PEOPLE if doc.get(f)}
+	earlier, match = [], None
+	for field, label in (("linkid", _("LINKID")), ("site", _("Society / Building")), ("node_id", _("Node"))):
+		if doc.get(field):
+			match = [label, doc.get(field)]
+			earlier = frappe.get_all("Complaint Information",
+				filters={field: doc.get(field), "name": ["!=", doc.name], "creation": ["<", doc.creation]},
+				fields=["name", "registered_on", "creation", "workflow_state", "incident_number",
+					"maintenance_team", "mapped_vendor", "area_manager_staff", "rfo", "rfo_type",
+					"closure_remarks", "evision_closed_on", *[f for _l, f in WORK_PEOPLE]],
+				order_by="creation desc", limit=20)
+			break
+	for row in earlier:
+		people.update({f"{row.name}:{f}": row.get(f) for _l, f in WORK_PEOPLE if row.get(f)})
+	names = dict(frappe.get_all("Employee", filters={"name": ["in", list(set(people.values()))]},
+		fields=["name", "employee_name"], as_list=True)) if people else {}
+
+	def people_of(d):
+		return [[_(label), names.get(d.get(f)) or d.get(f)] for label, f in WORK_PEOPLE if d.get(f)]
+
+	worked += people_of(doc)
+	return {
+		"worked": [w for w in worked if w[1]],
+		"match": match,
+		"earlier": [{
+			"name": r.name, "on": get_datetime_str(r.registered_on or r.creation), "stage": r.workflow_state,
+			"incident": r.incident_number, "team": r.mapped_vendor or r.maintenance_team,
+			"manager": r.area_manager_staff, "people": people_of(r), "rfo": r.rfo, "rfo_type": r.rfo_type,
+			"remarks": r.closure_remarks,
+			"closed_on": get_datetime_str(r.evision_closed_on) if r.evision_closed_on else None,
+		} for r in earlier],
+	}

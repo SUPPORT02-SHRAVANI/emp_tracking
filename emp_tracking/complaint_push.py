@@ -37,6 +37,11 @@
 #   2026-12-28  The assigned field team (Splicer, Assistant Splicer, 2nd ones) also gets a desk bell on
 #               their own login, not only the phone push (user: "anyone who has assigned a task should
 #               be notified").
+#   2026-12-28  Every other stage change (Accepted, Rejected, In Progress, Fiber Restored, Awaiting Operator
+#               Confirmation, Resolved, Closed, NOC Verification): bell + phone push to the people on the
+#               complaint, the NOC user who logged it, its Area Manager and its field team, but not the person
+#               who made the change (notify_stage_change / send_stage_alert). User: "notification after every
+#               stage to that particular concerned people".
 # ---------------------------------------------------------------------------------------------
 
 import frappe
@@ -69,9 +74,107 @@ TOKEN_FIELD = "custom_expo_push_token"
 
 # Date: 2026-11-30 (2026-12-12: also the Area Managers, notify_area_managers)
 def on_update(doc, method=None):
-	"""Complaint saved: tell the Area Manager(s) and the newly assigned field team."""
+	"""Complaint saved: tell the Area Manager(s) and the newly assigned field team.
+	2026-12-28: every other stage change is told to the people on the complaint (notify_stage_change)."""
 	notify_area_managers(doc)
 	notify_field_team(doc)
+	notify_stage_change(doc)
+
+
+# Date: 2026-12-28
+# The two steps above have their own, more detailed alerts (needs a team / assigned to you).
+OWN_ALERT_STATES = ("Assigned to Area Manager", NOTIFY_STATE)
+
+
+def notify_stage_change(doc):
+	"""The complaint moved to another stage (Accepted, Rejected, In Progress, Fiber Restored, Awaiting
+	Operator Confirmation, Resolved, Closed, NOC Verification): queue a bell + phone push to the people
+	on it. User: "notification after every stage to that particular concerned people"."""
+	before = doc.get_doc_before_save()
+	if not before or before.workflow_state == doc.workflow_state or not doc.workflow_state:
+		return
+	if doc.workflow_state in OWN_ALERT_STATES:
+		return
+	frappe.enqueue(
+		"emp_tracking.complaint_push.send_stage_alert",
+		queue="short",
+		enqueue_after_commit=True,
+		complaint=doc.name,
+		state=doc.workflow_state,
+		previous=before.workflow_state,
+		actor=frappe.session.user,
+	)
+
+
+# Date: 2026-12-28
+def stage_people(doc):
+	"""{login: label} of the people concerned with a complaint: the NOC user who logged it, its Area
+	Manager (login) and its field team (Splicer, Assistant Splicer and the 2nd ones, by their Employee's
+	User ID). Only enabled logins; Administrator / Guest left out."""
+	people = {}
+	if doc.owner:
+		people[doc.owner] = _("NOC")
+	if doc.area_manager:
+		people[doc.area_manager] = _("Area Manager")
+	team = {doc.get(f): role for f, role in PEOPLE_FIELDS.items() if doc.get(f)}
+	if team:
+		for employee, user in frappe.get_all("Employee", filters={"name": ["in", list(team)]},
+				fields=["name", "user_id"], as_list=True):
+			if user:
+				people[user] = _(team[employee])
+	enabled = set(frappe.get_all("User", filters={"name": ["in", list(people)], "enabled": 1}, pluck="name"))
+	return {u: label for u, label in people.items() if u in enabled and u not in ("Administrator", "Guest")}
+
+
+# Date: 2026-12-28
+def send_stage_alert(complaint, state, previous=None, actor=None):
+	"""Background job: bell on each concerned person's login and a push to their phone app (login's token,
+	or their Employee's for the field team); the person who made the change is not told. A comment records
+	who was told. Skipped when the complaint has moved on again before the job ran."""
+	from emp_tracking.app_push import user_tokens
+
+	doc = frappe.get_doc("Complaint Information", complaint)
+	if doc.workflow_state != state:
+		return
+	people = stage_people(doc)
+	people.pop(actor, None)
+	if not people:
+		return
+
+	from frappe.desk.doctype.notification_log.notification_log import enqueue_create_notification
+
+	subject = _("Complaint {0}: {1}").format(doc.name, _(state))
+	enqueue_create_notification(list(people), {
+		"type": "Alert", "document_type": doc.doctype, "document_name": doc.name,
+		"subject": subject, "from_user": actor if actor and actor != "Guest" else "Administrator",
+	})
+
+	# phone push: a login's own token, else (field team) their Employee's token
+	tokens = user_tokens(list(people))
+	missing = [u for u in people if u not in tokens]
+	if missing:
+		rows = frappe.get_all("Employee", filters={"user_id": ["in", missing]}, fields=["name", "user_id"])
+		by_employee = employee_tokens([r.name for r in rows])
+		for r in rows:
+			if by_employee.get(r.name):
+				tokens[r.user_id] = by_employee[r.name]
+	place = (doc.society_name if doc.complaint_type == "FTTH" else doc.section) or doc.location or doc.area
+	messages = [{
+		"to": token,
+		"title": subject,
+		"body": "\n".join(str(x) for x in [_("{0} → {1}").format(_(previous), _(state)) if previous else None,
+			place, doc.incident_number] if x),
+		"sound": "default",
+		"priority": "high",
+		"channelId": "default",
+		"data": {"type": "complaint", "complaint": doc.name},
+	} for token in dict.fromkeys(tokens.values())]
+	failed = send_expo(messages) if messages else []
+
+	note = _("{0}: notified {1}").format(_(state), ", ".join(f"{u} ({label})" for u, label in people.items()))
+	if failed:
+		note += "; " + _("{0} notification(s) failed, see Error Log").format(len(failed))
+	doc.add_comment("Info", note)
 
 
 # Date: 2026-12-12

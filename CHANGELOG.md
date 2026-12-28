@@ -4,6 +4,35 @@ d# Changelog
 
 Created 2026-10-21. Earlier changes are recorded in git history and in the change logs inside each file.
 
+## 2026-12-28: Complaint: notification at every stage; History tab shows who worked and earlier complaints
+
+- **Summary:**
+  - Every stage change of a complaint now notifies the people concerned with it:
+    - the NOC user who logged it, its Area Manager (login) and its field team (Splicer, Assistant Splicer, 2nd ones);
+    - each gets a desk bell, plus a phone push when they have the app;
+    - the person who made the change is not told;
+    - a comment records who was told.
+  - Stages covered: NOC Verification, Accepted, Rejected, In Progress, Fiber Restored, Awaiting Operator Confirmation, Resolved, Closed. "Assigned to Area Manager" and "Assigned to Maintenance Team" keep their own, more detailed alerts.
+  - History tab:
+    - **Who worked on it**: registered by, Area Manager, team or vendor, and splicers by name.
+    - **Earlier complaints**: complaints registered before this one on the same LINKID (else the same Society / Building, else the same node), with stage, INC, team, Area Manager, people, RFO, closing time and remarks; at most 20, each opens its complaint.
+    - When there are earlier complaints, an orange headline on the form gives their count.
+- **Reason:** User: "notification after every stage to that particular concerned people"; "in complaint show complaint history … who worked on it, and if that complaint came before, its information".
+- **Files or modules affected:** `emp_tracking/complaint_push.py` (`notify_stage_change`, `stage_people`, `send_stage_alert`), `emp_tracking/doctype/complaint_edit_request/complaint_edit_request.py` (`get_complaint_background`), `emp_tracking/doctype/complaint_information/complaint_information.js` (`render_history`, `background_html`)
+- **Testing (newsite.local):**
+  - `py_compile` and `node --check` passed.
+  - Stage alert, with push and bell stubbed, on CMP-2612-41533:
+    - the bell went to the NOC user, Splicer and Assistant Splicer, not to the Area Manager who made the change;
+    - a stage change is queued, while an unchanged stage and the two own-alert stages are not;
+    - a job whose stage has moved on sends nothing;
+    - the comment was written. Rolled back afterwards.
+  - Background:
+    - CMP-2609-00005 found its 1 earlier complaint on LINKID BLK-PUN-00001;
+    - CMP-2612-41533 listed who worked on it (names shown);
+    - an Area Manager is refused for a complaint that is not theirs.
+  - Not tested: a real phone push, and the History tab and headline in a browser.
+- **Pending items:** Not yet deployed to the main site.
+
 ## 2026-12-28: Complaint form: team follows the Area Manager; one person per people field; names shown
 
 - **Summary:**
