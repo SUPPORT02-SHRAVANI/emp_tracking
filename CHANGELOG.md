@@ -4,6 +4,33 @@ d# Changelog
 
 Created 2026-10-21. Earlier changes are recorded in git history and in the change logs inside each file.
 
+## 2026-12-28: Everyone assigned a task gets a bell
+
+- **Summary:**
+  - **Complaints:** the field team put on a complaint (Splicer, Assistant Splicer, 2nd Splicer, 2nd Assistant Splicer) now also gets a desk bell, "Complaint … assigned to you", on their own login (their Employee's User ID). Before, they only got the phone push, so anyone without the app was not told. The complaint's comment lists who got the bell.
+  - **Work orders:** at "Splicing by Splicing Team" the bell goes to the splicers / riders put on the work order (Field Staff > Employee > User ID, `login_of`). Before, it went to every Splicing Team user. Everyone with the role is told only when none of the people has a login.
+  - The other stages already go to the person or team assigned:
+    - Area Manager: the node's manager login;
+    - Fiber Team: the team's login;
+    - Project Head and Accounts: their roles;
+    - complaint "Assigned to Area Manager": the manager picked (2026-12-26).
+  - The splicing field list is shared by the bell and the WhatsApp (`SPLICING_PEOPLE`).
+- **Reason:** User: "not only area manager but anyone who has assigned a task should be notified". Also, on the main site CMP-2612-40587 told nobody: its comment read "Area Manager not reachable (no phone app or login): Amar Belapurkar (Area 6)".
+- **Files or modules affected:** `emp_tracking/complaint_push.py` (`send_assignment_push`), `emp_tracking/ftth_stages.py` (`stage_users`, `SPLICING_PEOPLE`)
+- **Testing (newsite.local):**
+  - `py_compile` passed.
+  - Complaint, rolled back, with the push and bell stubbed: assigning RKBG-MID-00129 (Splicer) and HR-EMP-00031 (Assistant Splicer) gave a bell to `alok.pandagale.iptech` and `pratap.kachave.iptech`. The comment read "bell sent to … ; no phone app registered for …".
+  - Work order FTTH-41528 at Splicing: the bell goes to its two splicers' logins only. With Alok Dilip Pandagale as splicer, it goes to `alok.pandagale.iptech` only.
+  - Not tested: real bells and pushes, and the main site.
+- **Main site data (2026-12-28, Administrator API key, user-approved "link all six area managers"):**
+  - Field Staff "Amar Belapurkar" was linked to Employee HR-EMP-00024, and "Sanket Khandare" to RKBG-MID-00015 ("Sanket Sunil Kandhare", O&M Area Manager). Akash, Rahul, Sachin and Vilas were already linked.
+  - CMP-2612-40587 was re-saved, and its Area Manager (Login) became Amar's login.
+  - The missed bell "Complaint CMP-2612-40587 needs a team" was created for him.
+- **Pending items:**
+  - Not committed.
+  - On the main site the Area Managers of Areas 1-5 (Akash, Rahul, Sanket, Sachin, Vilas) have **no login**: they cannot see complaints or get bells until logins are made (Employee list > Create Users).
+  - The field staff on the main site also need logins to get bells.
+
 ## 2026-12-26: Complaint goes to the Area Manager picked, without choosing a login
 
 - **Summary:**

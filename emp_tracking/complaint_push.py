@@ -34,6 +34,9 @@
 #               and login), not the team area's usual manager, and also when the complaint has no team
 #               area (user: "when selected area manager and clicked send to area manager it should go
 #               to area manager"; Amar got no bell). The 2nd Team Area's manager is told as before.
+#   2026-12-28  The assigned field team (Splicer, Assistant Splicer, 2nd ones) also gets a desk bell on
+#               their own login, not only the phone push (user: "anyone who has assigned a task should
+#               be notified").
 # ---------------------------------------------------------------------------------------------
 
 import frappe
@@ -241,9 +244,23 @@ def send_assignment_push(complaint, recipients):
 
 	failed = send_expo(messages) if messages else []
 
+	# 2026-12-28: also a desk bell on each person's own login (their Employee's User ID), so someone
+	# without the app is told too (user: "anyone who has assigned a task should be notified")
+	logins = {e: u for e, u in frappe.get_all("Employee", filters={"name": ["in", list(recipients)]},
+		fields=["name", "user_id"], as_list=True) if u}
+	if logins:
+		from frappe.desk.doctype.notification_log.notification_log import enqueue_create_notification
+
+		enqueue_create_notification(list(dict.fromkeys(logins.values())), {
+			"type": "Alert", "document_type": doc.doctype, "document_name": doc.name,
+			"subject": _("Complaint {0} assigned to you").format(doc.name), "from_user": "Administrator",
+		})
+
 	parts = []
 	if sent_to:
 		parts.append(_("Phone notification sent to {0}").format(", ".join(sent_to)))
+	if logins:
+		parts.append(_("bell sent to {0}").format(", ".join(f"{e} ({recipients[e]})" for e in logins)))
 	if no_app:
 		parts.append(_("no phone app registered for {0}").format(", ".join(no_app)))
 	if failed:

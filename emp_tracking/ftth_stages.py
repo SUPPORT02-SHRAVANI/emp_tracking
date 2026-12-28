@@ -102,6 +102,9 @@
 #   2026-12-26  LEVEL_WRITERS: every work role (Project Head, FTTH, Area Manager, Fiber / Splicing Team,
 #               Operations Manager) writes all work levels 1-4; which field each role may edit is now
 #               field_edit_rules.py (user's sheet NOC_and_OH_Fields.xlsx). Management joins the Billing roles.
+#   2026-12-28  stage_users at Splicing: the logins of the splicers / riders put on the work order (Field
+#               Staff > Employee > User ID, login_of); every Splicing Team user only when none of them has
+#               a login (user: "anyone who has assigned a task should be notified").
 # ---------------------------------------------------------------------------------------------
 
 import frappe
@@ -478,6 +481,12 @@ def notify_splicing_photos(doc):
 
 
 # Date: 2026-10-29
+# The work order's splicing people (Field Staff links), teams 1-4 (2026-12-04); shared by stage_users
+# (bell) and stage_mobiles (WhatsApp)
+SPLICING_PEOPLE = ("splicer", "assistant_splicer", "splicer_2", "rider_1", "rider_2", "splicer_3",
+	"rider_3", "splicer_4", "rider_4")
+
+
 def stage_users(doc):
 	"""Login users who have to act at the work order's current stage."""
 	if doc.stage in AREA_MANAGER_STAGES:
@@ -493,7 +502,13 @@ def stage_users(doc):
 		team_logins = set(frappe.get_all("Fiber Team", filters={"team_login": ["is", "set"]}, pluck="team_login"))
 		return [u for u in users_with_role("Fiber Team") if u not in team_logins]
 	if doc.stage == SPLICING:
-		return users_with_role("Splicing Team")
+		# 2026-12-28: the people put on the work order, by their own logins; everyone with the role
+		# only when none of them has one
+		from emp_tracking.ftth.doctype.ftth_work_order.ftth_work_order import login_of
+
+		logins = [login_of(doc.get(f)) for f in SPLICING_PEOPLE if doc.get(f)]
+		logins = list(dict.fromkeys(u for u in logins if u))
+		return logins or users_with_role("Splicing Team")
 	if doc.stage in ACCOUNTS_STAGES:  # 2026-12-19: AT & HOTO too (was Project Head)
 		# 2026-12-23: once per person (a user with both roles was listed and notified twice)
 		return list(dict.fromkeys(users_with_role("Accounts User") + users_with_role("Accounts Manager")))
@@ -513,8 +528,7 @@ def stage_mobiles(doc):
 			numbers.append(contact)
 	if doc.stage == SPLICING:
 		# 2026-12-04: + teams 3 and 4
-		for field in ("splicer", "assistant_splicer", "splicer_2", "rider_1", "rider_2", "splicer_3",
-					  "rider_3", "splicer_4", "rider_4"):
+		for field in SPLICING_PEOPLE:
 			if doc.get(field):
 				numbers.append(frappe.db.get_value("Field Staff", doc.get(field), "contact_no"))
 	if doc.stage in AREA_MANAGER_STAGES and doc.get("area_manager_no") and not doc.get("area_manager_user"):
