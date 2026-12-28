@@ -97,12 +97,19 @@
 //   2026-12-26  refresh: fields the user's roles may only view are read only (field_edit_rules.js; user's
 //               sheet NOC_and_OH_Fields.xlsx).
 //   2026-12-26  Area Manager picked: Area Manager (Login) filled from that person at once (area_manager_staff).
+//   2026-12-28  Area Manager picked: their team is selected too (area.team_of_manager). People fields: a
+//               person picked in one is not offered in the other three; team members show by name;
+//               changing the team takes off people who are not in it.
 // ---------------------------------------------------------------------------------------------
 
 // Date: 2026-12-16
 // The complaint's Duration fields (seconds), shown as HH:MM:SS instead of Frappe's "1d 4h 5m".
 // Hours go past 24 ("27:05:00"), so a long outage is not hidden in days. Also used by the list view
 // (complaint_information_list.js has its own copy, the two files load separately).
+// Date: 2026-12-28
+// The four people fields of a team assignment; one person is offered in only one of them.
+const CI_PEOPLE_FIELDS = ["splicer", "rider", "second_splicer", "second_rider"];
+
 const CI_HMS_FIELDS = ["delay_in_assigning", "evision_mttr", "waiting_for_confirmation", "company_mttr", "aging"];
 function ci_hms(seconds) {
 	const s = Math.round(Number(seconds) || 0);
@@ -219,9 +226,16 @@ frappe.ui.form.on("Complaint Information", {
 		// One node has many sites: with a Node ID, only that node's sites can be picked.
 		frm.set_query("site", () => (frm.doc.node_id ? { filters: { node: frm.doc.node_id } } : {}));
 		// 2026-11-27: with a team chosen, Rider / Splicer list only that team's riders / splicers
-		const team_query = (role) => () => {
-			const ids = (frm.__team_people || {})[role];
-			return ids && ids.length ? { filters: { name: ["in", ids] } } : {};
+		// 2026-12-28: a person already in one of the other three people fields is left out (user:
+		// "Akash already selected, don't show his name again in 2nd Splicer")
+		const team_query = (role, field) => () => {
+			const taken = CI_PEOPLE_FIELDS.filter((f) => f !== field).map((f) => frm.doc[f]).filter(Boolean);
+			const team_ids = (frm.__team_people || {})[role];
+			if (team_ids && team_ids.length) {
+				const ids = team_ids.filter((id) => !taken.includes(id));
+				return { filters: { name: ["in", ids.length ? ids : [""]] } };
+			}
+			return taken.length ? { filters: { name: ["not in", taken] } } : {};
 		};
 		// 2026-12-12: 2nd Team Area (complaint between two areas): another of the team areas Area 1-6
 		// (2026-12-19: the field links to Team Area, so only the own team area is left out)
@@ -229,10 +243,10 @@ frappe.ui.form.on("Complaint Information", {
 			filters: { name: ["!=", frm.doc.team_area || ""] },
 		}));
 		// 2026-12-12: rider / second_rider are labelled Assistant Splicer (team role of that name)
-		frm.set_query("rider", team_query("Assistant Splicer"));
-		frm.set_query("second_rider", team_query("Assistant Splicer"));
-		frm.set_query("splicer", team_query("Splicer"));
-		frm.set_query("second_splicer", team_query("Splicer"));
+		frm.set_query("rider", team_query("Assistant Splicer", "rider"));
+		frm.set_query("second_rider", team_query("Assistant Splicer", "second_rider"));
+		frm.set_query("splicer", team_query("Splicer", "splicer"));
+		frm.set_query("second_splicer", team_query("Splicer", "second_splicer"));
 		// 2026-12-16: RFO Type master: only enabled types are offered (RFO Type and Reason for Delay)
 		frm.set_query("rfo_type", () => ({ filters: { enabled: 1 } }));
 		frm.set_query("delay_reason", () => ({ filters: { enabled: 1 } }));
@@ -260,6 +274,11 @@ frappe.ui.form.on("Complaint Information", {
 			? await frappe.xcall("emp_tracking.emp_tracking.doctype.area.area.manager_login", { staff })
 			: null;
 		if ((login || "") !== (frm.doc.area_manager || "")) frm.set_value("area_manager", login || "");
+		// 2026-12-28: the manager's own team is selected (user: "Amar is area manager of TEAM 6, then
+		// TEAM 6 should be selected automatically"); a vendor complaint keeps its vendor
+		if (!staff || frm.doc.mapped_vendor) return;
+		const team = await frappe.xcall("emp_tracking.emp_tracking.doctype.area.area.team_of_manager", { staff });
+		if (team && team !== frm.doc.maintenance_team) await frm.set_value("maintenance_team", team);
 	},
 
 	// Date: 2026-09-30
@@ -796,9 +815,18 @@ async function load_team_people(frm, fill) {
 	(team.members || []).forEach((m) => {
 		const role = m.role === "Rider" ? "Assistant Splicer" : m.role;
 		if (m.active && m.employee && people[role]) people[role].push(m.employee);
+		// 2026-12-28: the member's name is known here, so the field shows it, not the code; Frappe's
+		// own lookup needs read access to that Employee, which a limited user lacks (it showed RKBG-MID-00088)
+		if (m.employee && m.employee_name) frappe.utils.add_link_title("Employee", m.employee, m.employee_name);
 	});
 	frm.__team_people = people;
+	CI_PEOPLE_FIELDS.forEach((f) => frm.doc[f] && frm.refresh_field(f));
 	if (!fill || frm.doc.mapped_vendor) return;   // a vendor sends its own people
+	// 2026-12-28: team changed: people who are not in the new team are taken off
+	const members = [...people.Splicer, ...people["Assistant Splicer"]];
+	for (const f of CI_PEOPLE_FIELDS) {
+		if (frm.doc[f] && !members.includes(frm.doc[f])) await frm.set_value(f, null);
+	}
 	if (!frm.doc.splicer && people.Splicer.length === 1) await frm.set_value("splicer", people.Splicer[0]);
 	const assistants = people["Assistant Splicer"];
 	if (!frm.doc.rider && assistants.length === 1) await frm.set_value("rider", assistants[0]);

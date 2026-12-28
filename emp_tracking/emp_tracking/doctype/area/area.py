@@ -50,6 +50,8 @@
 #               "Amar Rajendra Belapurkar").
 #   2026-12-26  login_of_manager(): the login of the Area Manager picked on a complaint (Complaint
 #               Information sets Area Manager (Login) from it; complaint_push notifies that person).
+#   2026-12-28  team_of_manager(): the EVision team of the Area Manager picked on a complaint (Amar ->
+#               Area 6 -> TEAM 6), so the complaint form fills Team from the manager.
 # ---------------------------------------------------------------------------------------------
 
 import difflib
@@ -239,6 +241,24 @@ def manager_login(staff):
 	"""For the Complaint form: the login of the Area Manager just picked (shown before saving)."""
 	frappe.has_permission("Complaint Information", "read", throw=True)
 	return login_of_manager(staff)
+
+
+# Date: 2026-12-28
+@frappe.whitelist()
+def team_of_manager(staff):
+	"""For the Complaint form: the active EVision (RKBG) Maintenance Team working the team area this
+	Field Staff manages (Team Area > Area Manager), e.g. Amar Belapurkar -> Area 6 -> TEAM 6. User:
+	"amar is area manager of team 6 then automatically team 6 should be selected". None when the person
+	manages no team area, or several with more than one team (NOC then picks the team)."""
+	frappe.has_permission("Complaint Information", "read", throw=True)
+	if not staff:
+		return None
+	areas = frappe.get_all(TEAM_AREA, filters={"field_manager": staff}, pluck="name")
+	if not areas:
+		return None
+	teams = frappe.get_all("Maintenance Team",
+		filters={"area": ["in", areas], "team_type": "RKBG", "status": "Active"}, pluck="name")
+	return teams[0] if len(teams) == 1 else None
 
 
 def team_area_of(area):

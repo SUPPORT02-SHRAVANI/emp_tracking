@@ -4,6 +4,21 @@ d# Changelog
 
 Created 2026-10-21. Earlier changes are recorded in git history and in the change logs inside each file.
 
+## 2026-12-28: Complaint form: team follows the Area Manager; one person per people field; names shown
+
+- **Summary:**
+  - Picking an Area Manager on a complaint selects their team (Amar Belapurkar → Area 6 → TEAM 6). New whitelisted `area.team_of_manager(staff)`. A vendor complaint keeps its vendor.
+  - Splicer, Assistant Splicer, 2nd Splicer, 2nd Assistant Splicer: a person picked in one field is no longer offered in the other three.
+  - Team members show by name in those fields, not by code. Before, a limited user (e.g. an Area Manager) saw `RKBG-MID-00088`, because Frappe's name lookup needs read access to that Employee. The names now come from the team's member rows.
+  - Changing the team takes off people who are not in the new team.
+- **Reason:** User requests on the main site: "show name", "Amar is area manager of team 6 then automatically team 6 should be selected", "Akash already selected, don't show his name again in 2nd Splicer".
+- **Files or modules affected:** `emp_tracking/doctype/area/area.py`, `emp_tracking/doctype/complaint_information/complaint_information.js`
+- **Testing (newsite.local):**
+  - `node --check` on the form script passed.
+  - `team_of_manager` on the bench console returned TEAM 1–6 for the six managers, and None for an unknown or empty name.
+  - Not tested: the form in a browser (team auto-fill, the filtered lists, names shown).
+- **Pending items:** Not yet deployed to the main site.
+
 ## 2026-12-28: Fields with no E or V in the sheet are hidden for that role
 
 - **Summary:**
