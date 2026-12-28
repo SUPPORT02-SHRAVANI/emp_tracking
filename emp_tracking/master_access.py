@@ -37,6 +37,12 @@
 #               the desk list showed 0. The mobile app's shared API user (role Mobile App API) is now
 #               exempt by role, since its REST reads (e.g. the Profile tab's Maintenance Team) would
 #               otherwise be limited. Link search, link-and-fetch and get_value stay open.
+#   2026-12-28  + the FTTH project masters (user: "Area Manager, Fiber Team and all, leaving NOC Head and Project
+#               Head, only show required data from master related to their project or complaint"): Field Staff
+#               (splicers on their work orders, Area Managers on their complaints, their own record), Fiber Team
+#               (their work orders' team, the team they log in as), FTTH Link, KMZ Point / Route / Polygon, Node
+#               Site and OH Vendor (from their work orders). A Maintenance Team they are a member of counts too.
+#               Area Managers' work orders now count (ftth_access limits them since 2026-12-24).
 
 import frappe
 
@@ -47,6 +53,7 @@ from emp_tracking.area_manager_access import (
 	is_list_request,
 	master_areas,
 )
+from emp_tracking.ftth_access import SPLICER_FIELDS
 
 # 2026-12-23: Mobile App API = the app's shared login, which reads for every employee
 EXEMPT_ROLES = {"NOC Head", "NOC Manager", "Project Head", "System Manager", "Mobile App API"}
@@ -63,8 +70,23 @@ COMPLAINT_FIELDS = {
 	"Maintenance Team": ("maintenance_team",),
 	"Maintenance Vendor": ("mapped_vendor",),
 	"RFO Type": ("rfo_type", "delay_reason"),
+	# 2026-12-28: + the Area Managers picked on the complaint
+	"Field Staff": ("area_manager_staff", "second_area_manager_staff"),
 }
-MASTERS = tuple(COMPLAINT_FIELDS)
+
+# Date: 2026-12-28
+# FTTH (project) masters -> work order fields that link to them (user: "Area Manager, Fiber Team and all,
+# leaving NOC Head and Project Head, only show required data from master related to their project or
+# complaint"). KMZ Polygon and Node Site go by the work order's node (related_sql).
+WO_FIELDS = {
+	"Field Staff": SPLICER_FIELDS,
+	"Fiber Team": ("fiber_team",),
+	"FTTH Link": ("ftth_link",),
+	"KMZ Point": ("end_point", "b_end_point"),
+	"KMZ Route": ("kmz_route",),
+	"OH Vendor": ("ibd_team",),
+}
+MASTERS = tuple(dict.fromkeys([*COMPLAINT_FIELDS, *WO_FIELDS, "KMZ Polygon", "Node Site"]))
 
 
 # Date: 2026-12-22
@@ -103,11 +125,23 @@ def related_sql(doctype, user):
 		sub = _visible_sql(COMPLAINT, field, user)
 		if sub:
 			parts.append(f"{t}.`name` in ({sub})")
-	# A limited Area Manager can read every work order (no work-order limit for that role), so "their"
-	# work orders are those of their team areas, which _condition's team-area rule already covers.
-	if is_limited(user):
-		return "(" + " or ".join(parts) + ")" if parts else ""
+	# 2026-12-28: no longer skipped for a limited Area Manager: since 2026-12-24 ftth_access limits their work
+	# orders to their own, so "their" work orders are now a real set (their team areas are still added by
+	# _condition).
+	for field in WO_FIELDS.get(doctype, ()):
+		sub = _visible_sql(WORK_ORDER, field, user)
+		if sub:
+			parts.append(f"{t}.`name` in ({sub})")
+	parts += _own_rows(doctype, user)
 	nodes = _visible_sql(WORK_ORDER, "gis", user)
+	if doctype == "KMZ Polygon" and nodes:
+		parts.append(f"{t}.`gis` in ({nodes})")
+	elif doctype == "Node Site":
+		orders = _visible_sql(WORK_ORDER, "name", user)
+		if orders:
+			parts.append(f"{t}.`work_order` in ({orders})")
+		if nodes:
+			parts.append(f"{t}.`gis` in ({nodes})")
 	if doctype == "GIS Node" and nodes:
 		parts.append(f"{t}.`name` in ({nodes})")
 	elif doctype == "Team Area" and nodes:
@@ -122,6 +156,23 @@ def related_sql(doctype, user):
 		if orders:
 			parts.append(f"{t}.`project` in ({orders})")
 	return "(" + " or ".join(parts) + ")" if parts else ""
+
+
+# Date: 2026-12-28
+def _own_rows(doctype, user):
+	"""SQL conditions for the rows that are the user's own, whatever the complaints / work orders: their own
+	Field Staff record, the Fiber Team they log in as, the Maintenance Team they are a member of."""
+	t = f"`tab{doctype}`"
+	u = frappe.db.escape(user)
+	mine = f"select `name` from `tabEmployee` where `user_id` = {u}"
+	if doctype == "Field Staff":
+		return [f"{t}.`employee` in ({mine})"]
+	if doctype == "Fiber Team":
+		return [f"{t}.`team_login` = {u}"]
+	if doctype == "Maintenance Team":
+		return [f"{t}.`name` in (select `parent` from `tabMaintenance Team Member` where "
+			f"`parenttype` = 'Maintenance Team' and `employee` in ({mine}))"]
+	return []
 
 
 # Date: 2026-12-22

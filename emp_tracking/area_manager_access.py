@@ -53,6 +53,11 @@
 #               Single records: the form (FORM_OPEN_METHOD), frappe.client.get and REST reads of one
 #               record. is_list_request / is_doc_request. Link search, link-and-fetch and get_value stay
 #               open, as before, so drop-downs and fetches on forms keep working.
+#   2026-12-28  Splicers (user chose "only their complaints"): a Maintenance Agent login with no wider role
+#               (FIELD_WIDER_ROLES) sees and opens only the complaints it is on: Splicer, Assistant Splicer or
+#               the 2nd ones is one of its Employee records. Master Data then follows (master_access). The
+#               mobile app is not affected: it reads through its shared Mobile App API login.
+#               is_field_limited, complaint_conditions, complaint_permission.
 
 import frappe
 
@@ -80,6 +85,27 @@ def is_limited(user):
 		return False
 	roles = set(frappe.get_roles(user))
 	return ROLE in roles and not roles & BROADER_ROLES
+
+
+# Date: 2026-12-28
+# Splicers / Assistant Splicers (user: "only their complaints"): a Maintenance Agent login sees only the complaints
+# it is on. Any of these roles means the user works complaints more widely (an Area Manager has its own rule
+# above; Mobile App API is the app's shared login, which reads for every field worker).
+FIELD_ROLE = "Maintenance Agent"
+FIELD_WIDER_ROLES = BROADER_ROLES | {ROLE, "NOC Manager", "Operations Manager", "Project Head", "Mobile App API"}
+COMPLAINT_PEOPLE = ("splicer", "rider", "second_splicer", "second_rider")
+
+
+def is_field_limited(user):
+	"""True for a Maintenance Agent (splicer) login without a wider role."""
+	if user == "Administrator":
+		return False
+	roles = set(frappe.get_roles(user))
+	return FIELD_ROLE in roles and not roles & FIELD_WIDER_ROLES
+
+
+def _own_employees(user):
+	return frappe.get_all("Employee", filters={"user_id": user}, pluck="name")
 
 
 # Date: 2026-12-22
@@ -204,9 +230,15 @@ def complaint_conditions(user=None, doctype=None):
 	NOC dashboards and NOC Summary (all read through frappe.get_list) show only their own complaints
 	(see the header). Runs next to noc_access.complaint_conditions; Frappe joins the two with AND."""
 	user = user or frappe.session.user
+	table = "`tabComplaint Information`"
+	if is_field_limited(user):
+		# 2026-12-28: a splicer: the complaints they are on (Splicer, Assistant Splicer or the 2nd ones)
+		mine = ", ".join(frappe.db.escape(e) for e in _own_employees(user))
+		if not mine:
+			return "1=0"
+		return "(" + " or ".join(f"{table}.`{f}` in ({mine})" for f in COMPLAINT_PEOPLE) + ")"
 	if not is_limited(user):
 		return ""
-	table = "`tabComplaint Information`"
 	if is_demo_manager(user):
 		# 2026-12-22: the demo login sees every complaint assigned to any Area Manager
 		return f"(ifnull({table}.`area_manager`, '') != '' or {table}.`owner` = {frappe.db.escape(user)})"
@@ -223,7 +255,12 @@ def complaint_permission(doc, ptype=None, user=None, debug=False):
 	"""has_permission for one Complaint Information: a limited Area Manager may open it only when it is
 	their own. A new, unsaved complaint passes, as the Area Manager role may create complaints."""
 	user = user or frappe.session.user
-	if not is_limited(user) or not doc.get("creation"):
+	if not doc.get("creation"):
+		return True
+	if is_field_limited(user):  # 2026-12-28: a splicer opens only a complaint they are on
+		mine = set(_own_employees(user))
+		return any(doc.get(f) in mine for f in COMPLAINT_PEOPLE if doc.get(f))
+	if not is_limited(user):
 		return True
 	if is_demo_manager(user):  # 2026-12-22: any complaint with an Area Manager, or one it created
 		return bool(doc.get("area_manager")) or doc.get("owner") == user

@@ -240,7 +240,10 @@ after_install = "emp_tracking.ftth.install.after_install"
 # FTTH work orders they can see (Area Managers keep their whole team areas too); + RFO Type.
 _AM = "emp_tracking.area_manager_access."
 _MA = "emp_tracking.master_access."
-_AM_MASTERS = ("Team Area", "Area", "GIS Node", "Site", "Network Link", "Maintenance Team", "Maintenance Vendor", "RFO Type")
+# 2026-12-28: + the FTTH project masters (Field Staff, Fiber Team, FTTH Link, KMZ Point / Route / Polygon, Node
+# Site, OH Vendor): same rule, by the user's work orders (master_access.MASTERS)
+_AM_MASTERS = ("Team Area", "Area", "GIS Node", "Site", "Network Link", "Maintenance Team", "Maintenance Vendor", "RFO Type",
+	"Field Staff", "Fiber Team", "FTTH Link", "KMZ Point", "KMZ Route", "KMZ Polygon", "Node Site", "OH Vendor")
 permission_query_conditions = {
 	**{dt: _MA + "master_conditions" for dt in _AM_MASTERS},
 	"FTTH Work Order": "emp_tracking.ftth_access.get_permission_query_conditions",

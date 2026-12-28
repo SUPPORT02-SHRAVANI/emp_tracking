@@ -4,6 +4,37 @@ d# Changelog
 
 Created 2026-10-21. Earlier changes are recorded in git history and in the change logs inside each file.
 
+## 2026-12-28: FTTH project masters limited to each user's own work orders / complaints; splicers see only their complaints
+
+- **Summary:**
+  - The 2026-12-22 Master Data rule now also covers Field Staff, Fiber Team, FTTH Link, KMZ Point / Route / Polygon, Node Site and OH Vendor. Everyone except NOC Head, NOC Manager, Project Head and System Manager sees only the rows linked to the complaints or work orders they can see.
+  - What counts as their own, besides those links:
+    - Field Staff: their own record;
+    - Fiber Team: the team they log in as;
+    - RKBG Team: a team they are a member of.
+  - Area Managers' work orders now count too: since 2026-12-24 `ftth_access` limits them to their own, so the old "skip work orders for Area Managers" step was dropped. They keep their whole team areas as before.
+  - As before, only lists, reports, exports and opening a record are limited. Drop-downs and fetches on forms stay open, and the mobile app's API user is exempt.
+  - Splicers (Maintenance Agent with no wider role) see and open only the complaints they are on (Splicer, Assistant Splicer or the 2nd ones); their Master Data follows. The mobile app is not affected.
+- **Reason:** User: "in Area Manager login and Fiber Team and all, leaving NOC Head and Project Head, only show required data from master related to their project or complaint". For splicers the user chose "only their complaints".
+- **Files or modules affected:** `emp_tracking/master_access.py` (`WO_FIELDS`, `_own_rows`, `related_sql`, `MASTERS`), `emp_tracking/area_manager_access.py` (`is_field_limited`, `complaint_conditions`, `complaint_permission`), `emp_tracking/hooks.py` (`_AM_MASTERS`)
+- **Testing (newsite.local):**
+  - `py_compile` passed.
+  - List counts as real logins:
+    - Area Manager (Amar): Field Staff 15/203, FTTH Link 302/16,995, KMZ Point 270/27,901, GIS Node 58/610, OH Vendor 15/209, Teams 1/7;
+    - Fiber Team login: Field Staff 6, FTTH Link 16, GIS Node 3, OH Vendor 7;
+    - Splicer: Field Staff 7, FTTH masters 0;
+    - Project Head and NOC Head: everything.
+  - The link search as the splicer still listed all 203 Field Staff.
+  - Splicer limit, as rameshwar.kyadarkunte.iptech:
+    - the complaint list showed 1,137 of 28,671, the same as the number of complaints he is on;
+    - he can open his own complaint but not another's;
+    - masters: GIS Node 0, Field Staff 7, Teams 6 (he worked complaints of 6 teams over time).
+  - Unchanged: the Area Manager, the NOC executive (15, Resolved / Closed hidden as before) and the mobile app's API user.
+  - Not tested: the desk lists in a browser.
+- **Pending items:**
+  - Not limited: FTTH Master Data, Fiber Pulling Team, KMZ Upload, Staff Monthly Performance, Team Monthly Cable.
+  - Not deployed.
+
 ## 2026-12-28: Complaint: notification at every stage; History tab shows who worked and earlier complaints
 
 - **Summary:**
