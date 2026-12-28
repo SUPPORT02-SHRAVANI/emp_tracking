@@ -4,6 +4,42 @@ d# Changelog
 
 Created 2026-10-21. Earlier changes are recorded in git history and in the change logs inside each file.
 
+## 2026-12-28: Fields with no E or V in the sheet are hidden for that role
+
+- **Summary:**
+  - In the user's sheet `NOC_and_OH_Fields (1).xlsx`, a blank cell now means the field is **hidden** from that role on the complaint and work order forms (it was view only). E = edit, V = view.
+  - Built from the sheet's e / v marks with the 2026-12-26 column-to-role mapping (`COMPLAINT_VIEW`, `WORK_ORDER_VIEW`).
+  - A field a role may edit, including the flow steps kept on 2026-12-26 (Area Manager's Team / Splicer / Rider, Fiber Team's readings and photos, splicing photos, Accounts' billing), always stays visible to it.
+  - Who is limited:
+    - users with a role the sheet has a column for; with several roles, a field shows if any of them may see it;
+    - not System Manager or Administrator;
+    - not roles outside the sheet (e.g. Accounts on work orders).
+  - The server sends the list in `__onload.hidden_fields`, and `field_edit_rules.js` hides those fields. The values still travel with the record: this hides fields on the form, it is not access security.
+- **Reason:** User: "where there is no e or v that field dont show for that particular role".
+- **Files or modules affected:** `emp_tracking/field_edit_rules.py` (`COMPLAINT_VIEW`, `WORK_ORDER_VIEW`, `SHEET_ROLES`, `hidden_fields`, `onload`), `emp_tracking/public/js/field_edit_rules.js`, `emp_tracking/hooks.py` (`EV_ASSET_VERSION` 20261228a)
+- **Testing (newsite.local):**
+  - `py_compile` and `node --check` passed. All 72 complaint and 139 work order field names in the sheet exist on the forms.
+  - Hidden counts on the complaint form:
+    - NOC Head (executive) 11;
+    - NOC Manager 5;
+    - Area Manager 22;
+    - Operations Manager 19;
+    - Splicer 32.
+  - Hidden counts on the work order form:
+    - Area Manager 111;
+    - Project Head 27;
+    - Fiber Team 120;
+    - Splicer 124.
+  - Administrator: 0.
+  - Headless browser as `amar.belapurkar.iptech` (Area Manager) on CMP-2611-34943:
+    - Paste Message, Complaint Details and Registered By were hidden;
+    - Area Manager, Team, Splicer and Link Status were shown.
+  - Not tested: the other roles in a browser, and the main site.
+- **Pending items:**
+  - Not committed.
+  - Hidden for every role because the sheet's row is blank everywhere: complaint Operator (`operatorcustomer`), Link As Reported, Closure Remarks, Field Photo, Delay Remarks; work order GIS, Manager (Login), Customer Person Name, AT Status, AT Paper Status, Is Billed.
+  - The Area Manager no longer sees the work order's WO Number, Stage, Status or Area on the form (blank in the sheet).
+
 ## 2026-12-28: Everyone assigned a task gets a bell
 
 - **Summary:**

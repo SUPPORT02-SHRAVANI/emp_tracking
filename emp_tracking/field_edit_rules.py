@@ -3,7 +3,8 @@
 #
 # Who may edit which field of a NOC complaint (Complaint Information) and of an OverHead work order
 # (FTTH Work Order). Created 2026-12-26 from the user's sheet NOC_and_OH_Fields.xlsx ("E means edit
-# and V means view"); an empty cell also means view only (user's answer).
+# and V means view"); an empty cell meant view only (user's answer); since 2026-12-28 it means the field
+# is hidden from that role (COMPLAINT_VIEW / WORK_ORDER_VIEW, hidden_fields).
 #
 # Sheet column -> role (user's answers, 2026-12-26):
 #   NOC sheet:  "NOC Head" -> NOC Manager; "NOC" -> NOC Head (the executives);
@@ -36,6 +37,10 @@
 #   2026-12-26  apply_read_only_formulas(): the complaint form's own "Read Only Depends On" formulas (Area
 #               Manager only) follow the rules now; they overrode the form lock. Area Manager keeps the
 #               Vendor (flow step, with Team / Splicer / Rider). Found by the NOC Playwright run.
+#   2026-12-28  A blank cell now means HIDDEN for that role (user: "where there is no e or v that field dont
+#               show for that particular role"): COMPLAINT_VIEW / WORK_ORDER_VIEW from the sheet's e / v
+#               marks, hidden_fields() sent in __onload.hidden_fields, hidden by field_edit_rules.js. A field
+#               a role may edit (flow steps) stays visible. Roles outside the sheet are not limited.
 
 import frappe
 from frappe import _
@@ -181,6 +186,119 @@ WORK_ORDER_RULES = _rules(
 RULES = {COMPLAINT: COMPLAINT_RULES, WORK_ORDER: WORK_ORDER_RULES}
 
 
+# Date: 2026-12-28
+# Who may SEE each field: the roles with "e" or "v" in the sheet (NOC_and_OH_Fields (1).xlsx). User: "where
+# there is no e or v that field dont show for that particular role". Generated from the sheet with the column
+# -> role mapping above (Splicer / Assistant Splicer columns = Splicing Team, + Maintenance Agent on
+# complaints). hidden_fields() also keeps every field a role may edit (RULES, flow steps included) visible.
+COMPLAINT_VIEW = _rules(
+	# every role in the sheet
+	(("Area Manager", "Maintenance Agent", "NOC Head", "NOC Manager", "Operations Manager", "Splicing Team"), (
+		"complaint_code", "unique_cut", "link_status", "incident_number", "priority", "node_id",
+		"customers_affected", "complaint_type", "section", "site", "site_b_location", "operator_site_name",
+		"fault_reported", "operator_latitude", "operator_longitude", "linkid", "location", "latitude", "area",
+		"area_manager_staff", "second_team_area", "second_area_manager_staff", "maintenance_responsibility",
+		"longitude", "gis_node_id", "node_a", "node_b", "fibre_pulling_required", "rfo_type", "a_end_photo",
+		"b_end_photo", "evision_closed_on", "call_assigned_on", "evision_mttr", "evision_sla",
+		"waiting_for_confirmation", "company_mttr", "company_sla", "aging",
+	)),
+	# every role but NOC Head (the executives)
+	(("Area Manager", "Maintenance Agent", "NOC Manager", "Operations Manager", "Splicing Team"), (
+		"rfo",
+	)),
+	# Area Manager + NOC Head + NOC Manager + Operations Manager
+	(("Area Manager", "NOC Head", "NOC Manager", "Operations Manager"), (
+		"second_splicer", "second_rider", "company_closed_on", "closed_by", "delay_in_assigning",
+	)),
+	# NOC Head + NOC Manager + Operations Manager
+	(("NOC Head", "NOC Manager", "Operations Manager"), (
+		"operator_district", "mapped_vendor", "splicer", "rider", "assignment_remarks", "assignment_status",
+		"rejection_reason",
+	)),
+	# NOC Head + NOC Manager
+	(("NOC Head", "NOC Manager"), (
+		"complaint_date_and_time", "received_via", "complaint_details", "request_type", "registered_by",
+		"registered_on", "noc_sheet_no", "paste_message", "message_attachment", "delay_reason",
+	)),
+	# NOC Manager + Operations Manager
+	(("NOC Manager", "Operations Manager"), (
+		"maintenance_team",
+	)),
+	# NOC Manager only
+	(("NOC Manager",), (
+		"site_etipl_code", "operator_due_date", "area_manager_staff_no", "area_manager",
+	)),
+	# no role in the sheet (blank in every column)
+	((), (
+		"operatorcustomer", "link_as_reported", "closure_remarks", "field_photo", "delay_remarks",
+	)),
+)
+
+WORK_ORDER_VIEW = _rules(
+	# Area Manager + Project Manager + Operations Manager + Fiber Team + Splicer
+	(("Area Manager", "FTTH Manager", "FTTH User", "Fiber Team", "Operations Manager", "Project Head",
+	  "Splicing Team"), (
+		"a_end_photo", "b_end", "b_end_lat_long", "route_map", "route_video",
+	)),
+	# Project Manager + Operations Manager + Fiber Team + Splicer
+	(("FTTH Manager", "FTTH User", "Fiber Team", "Operations Manager", "Project Head", "Splicing Team"), (
+		"end_lat_long", "end_point", "a_end_permission", "b_end_issue", "new_b_end", "b_end_point",
+		"b_end_permission", "b_end_photo",
+	)),
+	# Area Manager + Project Manager + Operations Manager
+	(("Area Manager", "FTTH Manager", "FTTH User", "Operations Manager", "Project Head"), (
+		"splicer", "rider_1", "splicer_3", "rider_3", "assistant_splicer", "splicer_2", "rider_2", "splicer_4",
+		"rider_4", "splicing_snap_a", "splicing_snap_b", "splicing_snaps_done", "site_status", "issue_type",
+		"issue_at", "issue_reason", "rework_required_date", "issue_detail", "next_action",
+	)),
+	# Project Manager + Operations Manager
+	(("FTTH Manager", "FTTH User", "Operations Manager", "Project Head"), (
+		"wo_received_date", "end_location", "wo_message", "wo_number", "unique_id", "communication_mode",
+		"ibd_team", "hp", "connect_from", "cores_required", "city", "wo_id", "status", "stage", "wo_date",
+		"segment", "building_type", "evisions_link_id", "ftth_link", "area", "team", "billing_section_name",
+		"company_engineer", "company_engineer_no", "manager", "customer_contact_no", "area_manager",
+		"area_manager_no", "mail_to_planning_date", "approval_date", "approval_snap", "approval_kmz",
+		"approved_length", "required_length", "deviation_reason", "rsu", "pincode", "nearest_odf", "feeder_type",
+		"planning_distance", "final_b_end", "distance_issue", "survey_distance", "road_distance", "fiber_team",
+		"fiber_type", "fiber_id", "fiber_reading_a", "fiber_reading_b", "fiber_used", "fiber_id_snap",
+		"reading_a_snap", "reading_b_snap", "route_video_done", "final_distance", "distance_shared",
+		"eff_survey_distance", "eff_final_distance", "eff_shared_distance", "kmz_file", "kmz_done",
+		"kmz_approved_date", "kmz_approved_by", "kmz_route", "kmz_route_length", "route_via",
+		"work_completed_date", "ho_date", "aging_final", "aging_financial", "financial_closure_date",
+		"has_warnings", "warnings", "remarks", "imported_from", "ftth_import",
+	)),
+	# Project Manager only
+	(("FTTH Manager", "FTTH User", "Project Head"), (
+		"rfs_month", "rfs_year", "days_to_rfs", "final_closure_date",
+	)),
+	# Management (Dashrath) only: the Billing tab
+	(("Management",), (
+		"hoto_no", "hoto_date", "hoto_distance", "hoto_signature_status", "custom_network_link", "billing_year",
+		"billing_status", "po_no", "po_date", "invoice_no", "invoice_date", "invoice_sent", "arn",
+		"airtel_approver", "base_amount", "gst_amount", "final_amount", "payment_due_date", "payment_status",
+		"billing_remark",
+	)),
+	# Operations Manager only
+	(("Operations Manager",), (
+		"area_manager_user",
+	)),
+	# no role in the sheet (blank in every column)
+	((), (
+		"gis", "manager_user", "customer_person_name", "at_status", "at_paper_status", "is_billed",
+	)),
+)
+
+VIEW = {COMPLAINT: COMPLAINT_VIEW, WORK_ORDER: WORK_ORDER_VIEW}
+
+# The roles each sheet has a column for. Only these are limited by VIEW: a user with none of them (e.g.
+# Accounts on a work order) sees every field as before; with several, what any of them may see.
+SHEET_ROLES = {
+	COMPLAINT: {"NOC Manager", "NOC Head", "Operations Manager", "Area Manager", "Splicing Team", "Maintenance Agent"},
+	WORK_ORDER: {"Management", "Project Head", "FTTH Manager", "FTTH User", "Operations Manager", "Area Manager",
+		"Fiber Team", "Splicing Team"},
+}
+
+
 # Level-0 rights for the roles the sheet added (after_migrate). Field locks above do the rest.
 ROLE_PERMS = {
 	COMPLAINT: {"Operations Manager": ("read", "write", "report", "export", "print")},
@@ -266,10 +384,26 @@ def locked_fields(doctype, user=None):
 	return sorted(f for f, allowed in RULES.get(doctype, {}).items() if not allowed & roles)
 
 
+# Date: 2026-12-28
+def hidden_fields(doctype, user=None):
+	"""Fields of `doctype` the form hides from the user: none of their roles has "e" or "v" for it in the
+	sheet (VIEW), and none may edit it (RULES, flow steps included). Only users with a role the sheet has
+	a column for are limited; System Manager / Administrator / the app's API user see everything.
+	The form hides them (field_edit_rules.js); the values still travel with the record (not a secret)."""
+	user = user or frappe.session.user
+	roles = set(frappe.get_roles(user))
+	if _exempt(user, roles) or not roles & SHEET_ROLES.get(doctype, set()):
+		return []
+	view, edit = VIEW.get(doctype, {}), RULES.get(doctype, {})
+	return sorted(f for f, allowed in view.items() if not (allowed & roles or edit.get(f, frozenset()) & roles))
+
+
 # Date: 2026-12-26
 def onload(doc, method=None):
-	"""doc_events onload: the form makes these fields read only (field_edit_rules.js)."""
+	"""doc_events onload: the form makes these fields read only (field_edit_rules.js).
+	2026-12-28: and hides the fields the user's roles may not see (hidden_fields)."""
 	doc.set_onload("locked_fields", locked_fields(doc.doctype))
+	doc.set_onload("hidden_fields", hidden_fields(doc.doctype))
 
 
 def _same(df, old, new):

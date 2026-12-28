@@ -55,7 +55,8 @@ app_logo_url = "/assets/emp_tracking/images/rkbg_group_logo.png"
 # "20261226a" + field_edit_rules.js (fields the user's roles may only view are read only)
 # "20261226b" evision.js / .css: list rows tinted by status (tint_list_rows, section 7)
 # "20261226c" evision.js: pending complaints / work orders first in their lists (pending_first)
-EV_ASSET_VERSION = "20261226c"
+# "20261228a" field_edit_rules.js: fields with no e / v for the user's roles are hidden
+EV_ASSET_VERSION = "20261228a"
 # 2026-12-02: + the RKBG desk themes (rkbg_themes.css / .js, server side emp_tracking/rkbg_theme.py)
 app_include_css = [
 	f"/assets/emp_tracking/css/evision.css?v={EV_ASSET_VERSION}",
