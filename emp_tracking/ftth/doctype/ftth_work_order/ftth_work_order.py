@@ -112,6 +112,9 @@
 #               orders when a Fiber Team's Team Area changes (fiber_team.py) and in a patch.
 #   2026-12-29  nearby_kmz_points(): no Building points (the "Everything else" pin type) on the Draw Route map
 #               (user: "no need of building to be shown on kmz map"; chosen: the work order's map only).
+#   2026-12-29  set_manager_no(): new field Manager Number, the Manager's Field Staff Contact No, else that Field
+#               Staff's Employee's mobile (user: "manager name and number should be visible in details tab of area
+#               manager"). Vendor Number (ibd_team_no) is fetched from the OH Vendor by the doctype itself.
 
 import io
 import json
@@ -201,6 +204,7 @@ class FTTHWorkOrder(Document):
 		self.set_area_manager_user()
 		self.set_vendor_team()  # 2026-12-29
 		self.set_manager_user()  # 2026-12-04
+		self.manager_no = number_of(self.manager)  # 2026-12-29: always from the master, like a fetch
 		self.set_billing_values()
 		self.validate_issue_reason()  # 2026-12-19
 		self.validate_distance_issue()  # 2026-12-19
@@ -1237,6 +1241,21 @@ def update_site_aging():
 
 
 # Date: 2026-12-04
+# Date: 2026-12-29
+def number_of(person):
+	"""Phone number of a person named on the GIS Node (Field Staff name): the Field Staff's Contact No, else the
+	mobile (cell_number) of the Field Staff's Employee; "" when neither is set."""
+	person = (person or "").strip()
+	if not person:
+		return ""
+	staff = frappe.db.get_value("Field Staff", person, ["contact_no", "employee"], as_dict=True)
+	if not staff:
+		return ""
+	if staff.contact_no:
+		return staff.contact_no
+	return (frappe.db.get_value("Employee", staff.employee, "cell_number") if staff.employee else None) or ""
+
+
 def login_of(person):
 	"""Login of a person named on the GIS Node (Field Staff name): the Field Staff's Employee's User
 	ID, else the one enabled user with that full name (the rule used since 2026-10-29), else None."""

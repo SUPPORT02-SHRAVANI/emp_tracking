@@ -4,6 +4,36 @@ d# Changelog
 
 Created 2026-10-21. Earlier changes are recorded in git history and in the change logs inside each file.
 
+## 2026-12-29: Work order Details for the Area Manager: Vendor, Manager and their numbers; Team (Vendor) beside the Area Manager
+
+- **Summary:**
+  - Two new read-only fields on the Details tab:
+    - **Vendor Number** (`ibd_team_no`), after Vendor: fetched from the OH Vendor's Contact No.
+    - **Manager Number** (`manager_no`), after Manager: the Manager's Field Staff Contact No, else the mobile of that Field Staff's Employee (`number_of`, set on every save).
+  - Patch `fill_contact_numbers` fills both on saved work orders (one UPDATE per vendor / manager; modified date untouched).
+  - The Area Manager now views Vendor (IBD team, from "Hi <vendor> team," in the WO message), Vendor Number, Manager and Manager Number, all read only. Company Engineer + number were already his.
+    - `field_edit_rules`: view rules for him.
+    - `public/js/ftth_work_order.js`: AM_HIDDEN no longer hides Manager.
+    - Fiber Team / Splicing Team still do not see them.
+  - **Team (Vendor)** moved from after Team to beside the Area Manager (after Area Manager Number).
+- **Reason:** User: "company person name and number, ibd team name and number, manager name and number should be visible in details tab of area manager"; "beside area manager add one team field which will have vendor mapped to that location".
+- **Files or modules affected:**
+  - `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.json`, `ftth_work_order.py` (`number_of`, validate);
+  - `emp_tracking/ftth/patches/fill_contact_numbers.py` (new), `emp_tracking/patches.txt`;
+  - `emp_tracking/field_edit_rules.py`, `emp_tracking/public/js/ftth_work_order.js`.
+- **Testing (newsite.local):**
+  - `py_compile`, `node --check` and the JSON check passed (field order complete, no duplicates).
+  - `bench migrate` ran, including the patch: Manager Number on 2,294 of 2,968 work orders with a Manager (Shyam Morale has a number on newsite, Amol Jagdale none). Vendor Number on none, because no OH Vendor has a Contact No.
+  - In `bench execute`, rolled back afterwards:
+    - Employee fallback gave that Employee's mobile;
+    - a save with a Vendor that has a number filled Vendor Number;
+    - Area Manager: none of the 7 fields hidden; Vendor and Company Engineer locked by the rules, the rest read only on the doctype;
+    - Fiber Team user: all 7 hidden.
+  - **Not tested in a browser.**
+- **Pending items:**
+  - Numbers come only from the masters. On the main site no OH Vendor has a Contact No, and the Field Staff Shyam Morale and Amol Jagdale have neither a Contact No nor a linked Employee, so both numbers stay empty there until those are filled.
+  - Committed and pushed 2026-12-29; not deployed on the main site yet (needs deploy + migrate for the new fields and the patch).
+
 ## 2026-12-29: Work order: Team (Vendor) field, no buildings on the Draw Route map, Fiber Team photos for the Area Manager
 
 - **Summary:**

@@ -51,6 +51,8 @@
 //               Stage, WO Date, Segment, Building Type, Link ID / Register, City, Team, Area Manager + No); user's
 //               choice "Key fields, view only" (field_edit_rules.py). AM_HIDDEN now hides only the rest. The Fiber
 //               Team view keeps the earlier list (FIBER_DETAILS_HIDDEN), so what it sees does not change.
+//   2026-12-29  Area Manager view: Manager no longer hidden (user: "manager name and number should be visible in
+//               details tab of area manager"); Vendor / Vendor Number / Manager Number come from field_edit_rules.
 // ---------------------------------------------------------------------------------------------
 
 // Date: 2026-11-02
@@ -196,7 +198,8 @@ function wo_is_project_head() {
 // 2026-12-29: the Details key fields left out of this list (user's choice "Key fields, view only"); the sheet
 // rules (field_edit_rules) hide the other Details fields and keep the shown ones read only.
 const AM_HIDDEN = [
-	"sb_paste", "wo_received_date", "communication_mode", "manager", "area_manager_user",
+	// 2026-12-29 (later): "manager" taken out: the Area Manager sees the Manager and his number now
+	"sb_paste", "wo_received_date", "communication_mode", "area_manager_user",
 	"tab_rfs", "tab_billing",
 ];
 // 2026-12-29: the Area Manager's list as it was until then, still used for the Fiber Team's Details tab

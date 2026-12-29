@@ -147,4 +147,6 @@ emp_tracking.patches.employee_type_new_names
 emp_tracking.patches.complaint_area_manager_login
 # 2026-12-29: new work order field Team (Vendor) filled from the Fiber Team mapped to the node's Team Area
 emp_tracking.ftth.patches.fill_vendor_team
+# 2026-12-29: new work order fields Vendor Number and Manager Number filled from the OH Vendor / Field Staff
+emp_tracking.ftth.patches.fill_contact_numbers
 

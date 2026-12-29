@@ -47,6 +47,9 @@
 #   2026-12-29  Work order: Area Manager also views the Fiber Team's photos (Fiber ID, Reading A / B) and Route
 #               Video Taken (user: "fiber team snap and video should be seen by AM"); new field Team (Vendor)
 #               seen by Area Manager, Project Manager and Operations Manager.
+#   2026-12-29  Work order: Area Manager also views Vendor (IBD team) and Manager, and the new Vendor Number /
+#               Manager Number (user: "ibd team name and number, manager name and number should be visible in
+#               details tab of area manager"); Company Engineer + number were already his.
 
 import frappe
 from frappe import _
@@ -283,11 +286,15 @@ WORK_ORDER_VIEW = _rules(
 		# 2026-12-29: the Fiber Team's photos and the Route Video tick (user: "fiber team snap and video should
 		# be seen by AM"; Route Video itself was already his), view only
 		"fiber_id_snap", "reading_a_snap", "reading_b_snap", "route_video_done",
+		# 2026-12-29 (later): the IBD team (Vendor) and the Manager, with their numbers (user: "company person name
+		# and number, ibd team name and number, manager name and number should be visible in details tab of area
+		# manager"), view only
+		"ibd_team", "manager",
 	)),
-	# 2026-12-29: new field Team (Vendor), not in the sheet: seen like Team (Details) by the Project Manager,
-	# Operations Manager and Area Manager
+	# 2026-12-29: new fields, not in the sheet: Team (Vendor), Vendor Number, Manager Number; seen like Team /
+	# Vendor / Manager by the Project Manager, Operations Manager and Area Manager
 	(("Area Manager", "FTTH Manager", "FTTH User", "Operations Manager", "Project Head"), (
-		"vendor_team",
+		"vendor_team", "ibd_team_no", "manager_no",
 	)),
 	# Project Manager only
 	(("FTTH Manager", "FTTH User", "Project Head"), (

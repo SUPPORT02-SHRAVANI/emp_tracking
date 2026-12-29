@@ -16,6 +16,7 @@
   "wo_received_date",
   "communication_mode",
   "ibd_team",
+  "ibd_team_no",
   "hp",
   "connect_from",
   "cores_required",
@@ -35,18 +36,19 @@
   "gis",
   "area",
   "team",
-  "vendor_team",
   "billing_section_name",
   "cb_gis1",
   "company_engineer",
   "company_engineer_no",
   "manager",
+  "manager_no",
   "manager_user",
   "customer_person_name",
   "customer_contact_no",
   "cb_gis2",
   "area_manager",
   "area_manager_no",
+  "vendor_team",
   "area_manager_user",
   "tab_loc",
   "sb_aend",
@@ -273,6 +275,14 @@
    "options": "OH Vendor"
   },
   {
+   "description": "The Vendor's Contact No (OH Vendor master).",
+   "fetch_from": "ibd_team.contact_no",
+   "fieldname": "ibd_team_no",
+   "fieldtype": "Data",
+   "label": "Vendor Number",
+   "read_only": 1
+  },
+  {
    "fieldname": "hp",
    "fieldtype": "Int",
    "label": "HP (Home Pass)",
@@ -414,13 +424,6 @@
    "read_only": 1
   },
   {
-   "description": "The Fiber Team (vendor) mapped to this work order's Team Area (Fiber Team master > Team Area). Filled automatically.",
-   "fieldname": "vendor_team",
-   "fieldtype": "Data",
-   "label": "Team (Vendor)",
-   "read_only": 1
-  },
-  {
    "description": "A end (new building) to B end (existing building).",
    "fieldname": "billing_section_name",
    "fieldtype": "Data",
@@ -452,6 +455,13 @@
    "read_only": 1
   },
   {
+   "description": "The Manager's Field Staff Contact No, else the mobile of that Field Staff's Employee. Filled automatically.",
+   "fieldname": "manager_no",
+   "fieldtype": "Data",
+   "label": "Manager Number",
+   "read_only": 1
+  },
+  {
    "description": "Filled from the Manager: Field Staff > Employee > User, else a user with that full name.",
    "fieldname": "manager_user",
    "fieldtype": "Link",
@@ -476,6 +486,13 @@
    "fieldname": "area_manager_no",
    "fieldtype": "Data",
    "label": "Area Manager Number"
+  },
+  {
+   "description": "The Fiber Team (vendor) mapped to this work order's Team Area (Fiber Team master > Team Area). Filled automatically.",
+   "fieldname": "vendor_team",
+   "fieldtype": "Data",
+   "label": "Team (Vendor)",
+   "read_only": 1
   },
   {
    "description": " Filled from the Area Manager: Field Staff > Employee > User",
@@ -1506,7 +1523,7 @@
    "link_fieldname": "work_order"
   }
  ],
- "modified": "2026-12-29 15:00:00.000000",
+ "modified": "2026-12-29 17:00:00.000000",
  "modified_by": "Administrator",
  "module": "FTTH",
  "name": "FTTH Work Order",
