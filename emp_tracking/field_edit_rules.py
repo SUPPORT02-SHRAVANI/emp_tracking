@@ -41,6 +41,9 @@
 #               show for that particular role"): COMPLAINT_VIEW / WORK_ORDER_VIEW from the sheet's e / v
 #               marks, hidden_fields() sent in __onload.hidden_fields, hidden by field_edit_rules.js. A field
 #               a role may edit (flow steps) stays visible. Roles outside the sheet are not limited.
+#   2026-12-29  Work order: Area Manager may view the Details tab's key fields (WO Number, WO ID, Status,
+#               Stage, Link ID, Area, Team, Area Manager …), read only. The sheet left his column blank
+#               there, so he saw no Details tab (user: "Key fields, view only").
 
 import frappe
 from frappe import _
@@ -266,6 +269,14 @@ WORK_ORDER_VIEW = _rules(
 		"kmz_approved_date", "kmz_approved_by", "kmz_route", "kmz_route_length", "route_via",
 		"work_completed_date", "ho_date", "aging_final", "aging_financial", "financial_closure_date",
 		"has_warnings", "warnings", "remarks", "imported_from", "ftth_import",
+	)),
+	# 2026-12-29: Area Manager may VIEW the Details tab's key fields (blank in the sheet, so the whole tab
+	# was hidden from him). User's choice: "Key fields, view only"; WO Message and Vendor stay hidden.
+	# View only: RULES give him no edit on these, so locked_fields keeps them read only.
+	(("Area Manager",), (
+		"wo_number", "wo_id", "unique_id", "status", "stage", "wo_date", "segment", "building_type",
+		"evisions_link_id", "ftth_link", "city", "area", "team", "billing_section_name", "company_engineer",
+		"company_engineer_no", "area_manager", "area_manager_no",
 	)),
 	# Project Manager only
 	(("FTTH Manager", "FTTH User", "Project Head"), (

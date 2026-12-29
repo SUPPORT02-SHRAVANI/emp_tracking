@@ -4,6 +4,14 @@ d# Changelog
 
 Created 2026-10-21. Earlier changes are recorded in git history and in the change logs inside each file.
 
+## 2026-12-29: Work order Details tab visible to the Area Manager (key fields, view only)
+
+- **Summary:** The Area Manager may now view the work order's Details tab key fields: WO Number, WO ID, Airtel Unique ID, Status, Stage, WO Date, Segment, Building Type, RKBG Link ID, Link Register, City, Area, Team, Section Name, Company Engineer (+ number), Area Manager (+ number). All are read only for him. WO Message, Vendor, HP, Connect From, Cores Required, WO Received Date, Received Via and GIS stay hidden.
+- **Reason:** User: the Area Manager does not see the Details tab. The OH Project sheet's Area Manager column is blank for every Details field, so since 2026-12-28 they were all hidden and Frappe dropped the empty tab. User's choice: "Key fields, view only".
+- **Files or modules affected:** `emp_tracking/field_edit_rules.py` (`WORK_ORDER_VIEW`: new Area Manager group).
+- **Testing:** On newsite.local (`bench execute`), for an Area Manager user (roles Area Manager + Employee): none of the 18 key fields hidden; 10 are locked by the rules, and the other 8 (WO ID, Status, Stage, WO Date, Segment, Building Type, Area, Team) are read only on the doctype itself; WO Message, Vendor and the other six still hidden; Project Head unchanged. `py_compile` passed. **Not tested in a browser.**
+- **Pending items:** Committed and pushed 2026-12-29; not deployed on the main site yet (needs deploy; no migrate needed for this change, but harmless).
+
 ## 2026-12-28: Report Maker for NOC and OH; "Set Reminder" on complaints and work orders
 
 - **Summary:**
