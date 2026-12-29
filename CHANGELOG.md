@@ -4,6 +4,14 @@ d# Changelog
 
 Created 2026-10-21. Earlier changes are recorded in git history and in the change logs inside each file.
 
+## 2026-12-29: Mobile app work orders: Area Managers get theirs; Team (Vendor), Vendor and Manager in the rows
+
+- **Summary:** `ftth/field_app.get_my_work_orders` (the app's FTTH work order list) also returns the open work orders whose Area Manager (`area_manager`, Field Staff name) is the person, with `my_role` "Area Manager". `work_order_photo` lets that Area Manager add the splicing photos at Splicing, as on the desk. Every row also carries `vendor_team`, `ibd_team`, `ibd_team_no`, `manager` and `manager_no` for the app card.
+- **Reason:** User, 2026-12-29: "area manager ke field mein hoga toh aana chahiye area manager ko bhi" (an Area Manager's app showed nothing for FTTH-40597); "show team vendor and manager in splicer app card too".
+- **Files or modules affected:** `emp_tracking/ftth/field_app.py`. App: Location-Tracker-Mobile-App `src/components/WorkOrdersSection.tsx` and its locales.
+- **Testing:** `py_compile` passed. On newsite (`bench execute`): Akash Pardeshi's Employee (RKBG-MID-00007) got 200 work orders as "Area Manager", e.g. FTTH-01808 with Team (Vendor) Amrut Rathod, Vendor PURPULE NETWORK, Manager Shyam Morale + phone, can_upload 0 at Survey. A splicer still got only his own work order (Splicer 1). **The photo upload as Area Manager was not tried.**
+- **Pending items:** The list is capped at 200 (newest first within each phase). Main site needs a deploy (no migrate needed).
+
 ## 2026-12-29: Work order Details for the Area Manager: Vendor, Manager and their numbers; Team (Vendor) beside the Area Manager
 
 - **Summary:**

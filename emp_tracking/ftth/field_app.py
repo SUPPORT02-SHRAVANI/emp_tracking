@@ -29,6 +29,10 @@
 #   2026-12-23  work_order_photo(): the second photo no longer sends the work order to the Project Head; it
 #               stays at Splicing and the Area Manager is told to check and send (ftth_stages.
 #               notify_splicing_photos; user: "area manager should check photos and send to project head").
+#   2026-12-29  get_my_work_orders(): also the work orders whose Area Manager is the person (role "Area Manager"),
+#               who may add the splicing photos too (work_order_photo); rows also carry vendor_team, ibd_team
+#               (+ ibd_team_no) and manager (+ manager_no) for the app card (user: "show team vendor and manager in
+#               splicer app card too"; "area manager ke field mein hoga toh aana chahiye area manager ko bhi").
 # ---------------------------------------------------------------------------------------------
 
 import frappe
@@ -54,7 +58,14 @@ LIST_FIELDS = [
 	"hp", "cores_required", "eff_final_distance", "fiber_id", "wo_received_date",
 	"splicing_snap_a", "splicing_snap_b", *PEOPLE_FIELDS,
 	"creation",  # 2026-12-21: when the work order was made in the system (user: date and time shown in the app)
+	# 2026-12-29: Team (Vendor), the IBD team (Vendor) and the Manager with their numbers (user: "show team vendor
+	# and manager in splicer app card too"); "team" stays the splicing team list built below
+	"vendor_team", "ibd_team", "ibd_team_no", "manager", "manager_no",
 ]
+# 2026-12-29: the work order's Area Manager (Field Staff name in area_manager) sees it in the app too (user: "area
+# manager ke field mein hoga toh aana chahiye area manager ko bhi"), and may add the splicing photos as on the desk
+AREA_MANAGER_FIELD = "area_manager"
+AREA_MANAGER_ROLE = "Area Manager"
 
 
 def _clean(value, label):
@@ -82,8 +93,11 @@ def _check_caller(employee):
 
 # Date: 2026-12-21
 def _roles(row, staff):
-	"""This person's slot(s) on the work order, e.g. ["Splicer 1"]."""
-	return [label for field, label in PEOPLE_FIELDS.items() if row.get(field) and row.get(field) in staff]
+	"""This person's slot(s) on the work order, e.g. ["Splicer 1"]; 2026-12-29: + "Area Manager"."""
+	roles = [label for field, label in PEOPLE_FIELDS.items() if row.get(field) and row.get(field) in staff]
+	if row.get(AREA_MANAGER_FIELD) and row.get(AREA_MANAGER_FIELD) in staff:
+		roles.append(AREA_MANAGER_ROLE)
+	return roles
 
 
 # Date: 2026-12-21
@@ -102,9 +116,9 @@ def _phase(stage):
 
 @frappe.whitelist()
 def get_my_work_orders(employee=None):
-	"""Open work orders (not Closed / Cancelled) where the employee is on the splicing team: Splicing
-	first, then upcoming, then past Splicing; newest first within each. Each row has the person's role,
-	the whole team (role, name), phase (now / upcoming / done) and can_upload (only at Splicing)."""
+	"""Open work orders (not Closed / Cancelled) where the employee is on the splicing team or (2026-12-29) is
+	the Area Manager: Splicing first, then upcoming, then past Splicing; newest first within each. Each row has the
+	person's role, the whole team (role, name), phase (now / upcoming / done) and can_upload (only at Splicing)."""
 	employee = _check_caller(employee)
 	staff = _staff_of(employee)
 	if not staff:
@@ -112,7 +126,7 @@ def get_my_work_orders(employee=None):
 	rows = frappe.get_all(
 		"FTTH Work Order",
 		filters={"stage": ["not in", [STAGE_CLOSED, STAGE_CANCELLED]]},
-		or_filters=[[field, "in", staff] for field in PEOPLE_FIELDS],
+		or_filters=[[field, "in", staff] for field in [*PEOPLE_FIELDS, AREA_MANAGER_FIELD]],  # 2026-12-29: + AM
 		fields=LIST_FIELDS,
 		order_by="modified desc",
 		limit_page_length=200,
@@ -154,7 +168,9 @@ def work_order_photo(work_order=None, employee=None, end=None):
 	staff = set(_staff_of(employee))
 	roles = _roles(doc.as_dict(), staff)
 	if not roles:
-		frappe.throw(_("{0} is not on the splicing team of {1}").format(employee, doc.name), frappe.PermissionError)
+		# 2026-12-29: the Area Manager passes too (_roles), as on the desk where he may add the splicing photos
+		frappe.throw(_("{0} is not on the splicing team or the Area Manager of {1}").format(employee, doc.name),
+			frappe.PermissionError)
 	if doc.stage != STAGE_SPLICING:
 		frappe.throw(_("Splicing photos can be added only at the Splicing stage (now: {0})").format(doc.stage))
 
