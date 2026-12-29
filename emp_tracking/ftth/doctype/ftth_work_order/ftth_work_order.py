@@ -106,6 +106,12 @@
 #               Manager login for S9X"; Akash Pardeshi's employee has no User ID, so Send went to every Area Manager).
 #   2026-12-24  check_splicing_photo_stage(): a Splicing Team desk login changes the splicing photos only at the
 #               Splicing stage, like the mobile app (user: "fix all three"; a splicer saved a photo at Survey).
+#   2026-12-29  set_vendor_team(): new field Team (Vendor), the Fiber Team(s) whose Team Area is the GIS Node's
+#               Team Area (user: "add one more field named team in wo where vendor mapped to that area vendor
+#               name should come"; chosen: the Fiber Team's Team Area). refresh_vendor_team() re-fills saved work
+#               orders when a Fiber Team's Team Area changes (fiber_team.py) and in a patch.
+#   2026-12-29  nearby_kmz_points(): no Building points (the "Everything else" pin type) on the Draw Route map
+#               (user: "no need of building to be shown on kmz map"; chosen: the work order's map only).
 
 import io
 import json
@@ -193,6 +199,7 @@ class FTTHWorkOrder(Document):
 		self.validate_people()
 		self.set_area_manager_from_node()  # 2026-12-10: before the login is looked up
 		self.set_area_manager_user()
+		self.set_vendor_team()  # 2026-12-29
 		self.set_manager_user()  # 2026-12-04
 		self.set_billing_values()
 		self.validate_issue_reason()  # 2026-12-19
@@ -468,6 +475,13 @@ class FTTHWorkOrder(Document):
 		if not area or not area.area_manager or area.field_manager != self.area_manager:
 			return None
 		return area.area_manager if frappe.db.get_value("User", area.area_manager, "enabled") else None
+
+	# Date: 2026-12-29
+	def set_vendor_team(self):
+		"""Team (Vendor): the Fiber Team(s) mapped to the GIS Node's Team Area (Fiber Team > Team Area). Always
+		recalculated, so it follows the node and the Fiber Team master; empty when nothing is mapped."""
+		team_area = frappe.db.get_value("GIS Node", self.gis, "team_area") if self.gis else None
+		self.vendor_team = vendor_team_of(team_area)
 
 	# Date: 2026-12-04
 	def set_manager_user(self):
@@ -796,6 +810,7 @@ def drawn_route_key(name):
 # Date: 2026-12-10
 NEARBY_KMZ_PAD_M = 300  # how far around the two ends the drawing map shows KMZ points
 NEARBY_KMZ_LIMIT = 3000
+NEARBY_KMZ_READ = 12000  # 2026-12-29: rows read before the Building points are dropped
 
 
 @frappe.whitelist()
@@ -812,17 +827,53 @@ def nearby_kmz_points(name):
 		return {"types": [], "points": [], "limit_hit": False}
 	pad_lat = NEARBY_KMZ_PAD_M / 110570
 	pad_lon = NEARBY_KMZ_PAD_M / (111320 * max(0.1, abs(math.cos(math.radians(ends[0][0])))))
+	# 2026-12-29: buildings are left out below, so read more rows than are shown; the names decide the type,
+	# which SQL cannot tell, so the filter runs here
 	rows = frappe.db.sql(
 		"""select name, point_name, latitude, longitude from `tabKMZ Point`
 		where latitude between %s and %s and longitude between %s and %s limit %s""",
 		(min(e[0] for e in ends) - pad_lat, max(e[0] for e in ends) + pad_lat,
-		 min(e[1] for e in ends) - pad_lon, max(e[1] for e in ends) + pad_lon, NEARBY_KMZ_LIMIT + 1),
+		 min(e[1] for e in ends) - pad_lon, max(e[1] for e in ends) + pad_lon, NEARBY_KMZ_READ),
 	)
 	types = kmz_pin_types()
 	points = [[r[0], r[1] or "", round(flt(r[2]), 7), round(flt(r[3]), 7), pin_type_index(types, r[1])]
-		for r in rows[:NEARBY_KMZ_LIMIT]]
-	return {"types": [{"label": t["label"], "colour": t["colour"]} for t in types], "points": points,
-			"limit_hit": len(rows) > NEARBY_KMZ_LIMIT}
+		for r in rows]
+	# 2026-12-29: no Building points (user: "no need of building to be shown on kmz map"). Building is the
+	# "Everything else" pin type; without KMZ Map Settings (one plain "Point" type) nothing is dropped.
+	points = [p for p in points if not types[p[4]].get("catch_all")]
+	return {"types": [{"label": t["label"], "colour": t["colour"]} for t in types], "points": points[:NEARBY_KMZ_LIMIT],
+			"limit_hit": len(points) > NEARBY_KMZ_LIMIT or len(rows) >= NEARBY_KMZ_READ}
+
+
+# Date: 2026-12-29
+def vendor_team_of(team_area):
+	"""Team (Vendor) of a work order: the names of the Fiber Teams mapped to `team_area` (Fiber Team > Team
+	Area), comma separated; "" when none (or no Team Area)."""
+	if not team_area:
+		return ""
+	names = frappe.get_all("Fiber Team", filters={"team_area": team_area}, pluck="team_name", order_by="team_name")
+	return ", ".join(n for n in names if n)
+
+
+# Date: 2026-12-29
+def refresh_vendor_team(team_areas=None):
+	"""Re-fill Team (Vendor) on saved work orders whose GIS Node is in `team_areas` (all work orders when None),
+	without saving them (no modified date, stage or notifications touched). Called when a Fiber Team's Team
+	Area changes (fiber_team.py) and by the patch that fills the new field."""
+	filters = {"team_area": ["in", list(team_areas)]} if team_areas is not None else {}
+	if team_areas is not None and not team_areas:
+		return 0
+	nodes = frappe.get_all("GIS Node", filters=filters, fields=["name", "team_area"])
+	count = 0
+	for team_area in {n.team_area for n in nodes}:
+		value = vendor_team_of(team_area)
+		gis = [n.name for n in nodes if n.team_area == team_area]
+		# compared here, not in SQL: an empty (NULL) vendor_team never matches "!=" there
+		for wo in frappe.get_all("FTTH Work Order", filters={"gis": ["in", gis]}, fields=["name", "vendor_team"]):
+			if (wo.vendor_team or "") != value:
+				frappe.db.set_value("FTTH Work Order", wo.name, "vendor_team", value, update_modified=False)
+				count += 1
+	return count
 
 
 def kmz_pin_types():
@@ -839,7 +890,9 @@ def kmz_pin_types():
 			words = [w.strip().lower() for w in (r.keywords or "").split(",") if w.strip()]
 			parts = [rf"\b{re.escape(w[:-1])}\w*" if w.endswith("*") else rf"\b{re.escape(w)}\b" for w in words]
 			test = re.compile("|".join(parts), re.I) if parts else re.compile(r"(?!)")
-		types.append({"label": r.label, "colour": r.colour or "#7c3aed", "test": test})
+		# catch_all (2026-12-29): the "Everything else" type, i.e. Building, left off the Draw Route map
+		types.append({"label": r.label, "colour": r.colour or "#7c3aed", "test": test,
+			"catch_all": r.match_type == "Everything else"})
 	return types or [{"label": _("Point"), "colour": "#7c3aed", "test": re.compile(r"^")}]
 
 

@@ -4,6 +4,41 @@ d# Changelog
 
 Created 2026-10-21. Earlier changes are recorded in git history and in the change logs inside each file.
 
+## 2026-12-29: Work order: Team (Vendor) field, no buildings on the Draw Route map, Fiber Team photos for the Area Manager
+
+- **Summary:**
+  - **Team (Vendor)**, a new read-only field on the work order's Details tab after Team. It shows the Fiber Team(s) whose Team Area (Fiber Team master) is the GIS Node's Team Area, comma separated, or nothing when none is mapped.
+    - Filled on every save (`set_vendor_team`).
+    - Re-filled on saved work orders when a Fiber Team's Team Area or name changes, or the team is deleted (`refresh_vendor_team`, `FiberTeam.on_update` / `after_delete`). This writes only that column: no modified date, stage or notifications.
+    - Patch `fill_vendor_team` fills it on existing work orders at migrate.
+    - Seen by Area Manager, Project Manager roles and Operations Manager; hidden from Fiber Team / Splicing Team (`field_edit_rules`).
+  - **Draw Route map** (work order > KMZ > Draw Route on Map): no Building points.
+    - Building is the "Everything else" pin type of KMZ Map Settings; ODF, Encloser / JC, Pole, Tree, Chamber and Code points stay.
+    - Up to 12,000 nearby points are read before the filter, so buildings do not crowd out the rest.
+    - The KMZ Map page is unchanged.
+  - **Area Manager sees the Fiber Team's photos**: Fiber ID Snap, Reading A / B End Snap and Route Video Taken, view only (Route Video was already his).
+    - The photos & Route Video section now also shows for him at Fiber Team Assignment once the chosen team has uploaded something there (before: only from Fiber Work).
+  - **Fix to the Details tab change of the same day**: the Area Manager view in `public/js/ftth_work_order.js` (AM_HIDDEN, from 2026-12-02) still hid WO Number, WO ID, Status, Stage, Link ID, Team, Area Manager … on screen, so they stayed hidden. AM_HIDDEN now hides only WO Received Date, Received Via, Manager, Area Manager (Login), the paste section, Distance & RFS and Billing. The Fiber Team view keeps the old list (`FIBER_DETAILS_HIDDEN`), so it is unchanged.
+- **Reason:** User: "add one more field named team in wo where vendor mapped to that area vendor name should come, no need of building to be shown on kmz map, fiber team snap and video should be seen by AM". Chosen: the Fiber Team's Team Area; the work order's map only.
+- **Files or modules affected:**
+  - `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.json` (new field `vendor_team`), `ftth_work_order.py` (`set_vendor_team`, `vendor_team_of`, `refresh_vendor_team`, `nearby_kmz_points`, `kmz_pin_types` catch_all), `ftth_work_order.js` (`show_stage_tabs`);
+  - `emp_tracking/ftth/doctype/fiber_team/fiber_team.py`;
+  - `emp_tracking/ftth/patches/fill_vendor_team.py` (new), `emp_tracking/patches.txt`;
+  - `emp_tracking/field_edit_rules.py`; `emp_tracking/public/js/ftth_work_order.js`.
+- **Testing (newsite.local):**
+  - `py_compile`, `node --check` and the JSON load passed.
+  - `bench migrate` ran, including the patch: 258 work orders filled (Amrut Rathod is mapped to Area 1 on newsite).
+  - In `bench execute`, rolled back afterwards:
+    - mapping Amrut Rathod to Area 2 filled all 737 work orders of that area; unmapping emptied them;
+    - `set_vendor_team` on a work order gave the same value;
+    - Draw Route points for FTTH-00546: Encloser / JC 24, ODF 4, Code point 12, Tree 5, Pole 5, no Building;
+    - Area Manager user: none of the Fiber Team photos / Route Video Taken / Team (Vendor) hidden; the photos locked, Route Video Taken and Team (Vendor) read only on the doctype;
+    - Fiber Team user: Team (Vendor) hidden.
+  - **Not tested in a browser** (the Details tab on screen, the early photos section, the Draw Route map).
+- **Pending items:**
+  - On the main site the two Fiber Teams (Amrut Rathod, Prakesh Rathod) have no Team Area, so Team (Vendor) stays empty there until Area 1–6 is set on them.
+  - Committed and pushed 2026-12-29; not deployed on the main site yet (needs deploy + migrate for the new field and the patch).
+
 ## 2026-12-29: Work order Details tab visible to the Area Manager (key fields, view only)
 
 - **Summary:** The Area Manager may now view the work order's Details tab key fields: WO Number, WO ID, Airtel Unique ID, Status, Stage, WO Date, Segment, Building Type, RKBG Link ID, Link Register, City, Area, Team, Section Name, Company Engineer (+ number), Area Manager (+ number). All are read only for him. WO Message, Vendor, HP, Connect From, Cores Required, WO Received Date, Received Via and GIS stay hidden.

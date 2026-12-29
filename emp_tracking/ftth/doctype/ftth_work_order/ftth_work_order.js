@@ -203,6 +203,9 @@
 //               id"); the result lists what reached each employee (bell / app / WhatsApp, or nothing).
 //   2026-12-26  lock_fiber_team / lock_stopped_entry no longer unlock a field the user's roles may only view
 //               (rule_locked, field_edit_rules.js; user's sheet NOC_and_OH_Fields.xlsx).
+//   2026-12-29  The Area Manager also sees the Fiber Team's photos & Route Video section at Fiber Team Assignment once
+//               the chosen team has uploaded something there (user: "fiber team snap and video should be seen by
+//               AM"); before, it opened for him only at Fiber Work (show_stage_tabs).
 
 // Same name as logic.PLANNED_LINE (the planned A end -> B end line on the Route Map).
 const PLANNED_LINE = "Planned route (A end to B end)";
@@ -991,8 +994,11 @@ function show_stage_tabs(frm) {
 		// 2026-12-23: in the strict view only the Fiber Team keeps BLOCK_ALSO_WHEN, and only at Fiber Team
 		// Assignment (its photos / Route Video once its team is chosen: unsent older work orders must not block
 		// the upload)
-		const early = strict && frappe.user.has_role("Fiber Team") && BLOCK_ALSO_WHEN[block] &&
-			stage === "Fiber Team Assignment by Area Manager" && BLOCK_ALSO_WHEN[block](frm.doc);
+		// 2026-12-29: the Area Manager too, once that early block holds what the team uploaded (user: "fiber team
+		// snap and video should be seen by AM")
+		const early = strict && BLOCK_ALSO_WHEN[block] && stage === "Fiber Team Assignment by Area Manager" &&
+			BLOCK_ALSO_WHEN[block](frm.doc) &&
+			(frappe.user.has_role("Fiber Team") || (frappe.user.has_role("Area Manager") && block_has_data(frm, block)));
 		// 2026-12-23: strict view: from the block's stage on, completed stages included (user, as Area Manager on
 		// a "Splicing Done" work order: "where is fiber team and splicer info tab", then the same for the Project
 		// Head); `upto` below still ends it at the person's own last step (Fiber Team: no splicing sections)

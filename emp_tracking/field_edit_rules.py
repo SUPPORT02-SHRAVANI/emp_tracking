@@ -44,6 +44,9 @@
 #   2026-12-29  Work order: Area Manager may view the Details tab's key fields (WO Number, WO ID, Status,
 #               Stage, Link ID, Area, Team, Area Manager …), read only. The sheet left his column blank
 #               there, so he saw no Details tab (user: "Key fields, view only").
+#   2026-12-29  Work order: Area Manager also views the Fiber Team's photos (Fiber ID, Reading A / B) and Route
+#               Video Taken (user: "fiber team snap and video should be seen by AM"); new field Team (Vendor)
+#               seen by Area Manager, Project Manager and Operations Manager.
 
 import frappe
 from frappe import _
@@ -277,6 +280,14 @@ WORK_ORDER_VIEW = _rules(
 		"wo_number", "wo_id", "unique_id", "status", "stage", "wo_date", "segment", "building_type",
 		"evisions_link_id", "ftth_link", "city", "area", "team", "billing_section_name", "company_engineer",
 		"company_engineer_no", "area_manager", "area_manager_no",
+		# 2026-12-29: the Fiber Team's photos and the Route Video tick (user: "fiber team snap and video should
+		# be seen by AM"; Route Video itself was already his), view only
+		"fiber_id_snap", "reading_a_snap", "reading_b_snap", "route_video_done",
+	)),
+	# 2026-12-29: new field Team (Vendor), not in the sheet: seen like Team (Details) by the Project Manager,
+	# Operations Manager and Area Manager
+	(("Area Manager", "FTTH Manager", "FTTH User", "Operations Manager", "Project Head"), (
+		"vendor_team",
 	)),
 	# Project Manager only
 	(("FTTH Manager", "FTTH User", "Project Head"), (

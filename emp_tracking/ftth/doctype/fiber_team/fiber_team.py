@@ -11,6 +11,8 @@
 #   2026-12-02  Search fields series_no, team_area: Fiber Team dropdowns show the Team Area too.
 #   2026-12-19  Team Area links to the new Team Area master (Area 1-6 moved out of Area), so the
 #               "not a locality" check is no longer needed.
+#   2026-12-29  on_update / after_delete: work orders' Team (Vendor) re-filled when a team's Team Area or name
+#               changes, or the team is deleted (ftth_work_order.refresh_vendor_team).
 
 import frappe
 from frappe import _
@@ -31,3 +33,16 @@ class FiberTeam(Document):
 		"""The team's login gets the Fiber Team role (needed to open work orders)."""
 		if self.team_login and "Fiber Team" not in frappe.get_roles(self.team_login):
 			frappe.get_doc("User", self.team_login).add_roles("Fiber Team")
+		# 2026-12-29: the work orders of the old and the new Team Area show the right Team (Vendor)
+		before = self.get_doc_before_save()
+		if not before or before.team_area != self.team_area or before.team_name != self.team_name:
+			self._refresh_work_orders({self.team_area, before.team_area if before else None})
+
+	# Date: 2026-12-29
+	def after_delete(self):
+		self._refresh_work_orders({self.team_area})
+
+	def _refresh_work_orders(self, team_areas):
+		from emp_tracking.ftth.doctype.ftth_work_order.ftth_work_order import refresh_vendor_team
+
+		refresh_vendor_team({a for a in team_areas if a})

@@ -47,6 +47,10 @@
 //               fiber team show only current stage tab").
 //   2026-12-26  refresh: fields the user's roles may only view are read only (field_edit_rules.js; user's
 //               sheet NOC_and_OH_Fields.xlsx).
+//   2026-12-29  Area Manager view: the Details tab's key fields shown again (WO Number, WO ID, Unique ID, Status,
+//               Stage, WO Date, Segment, Building Type, Link ID / Register, City, Team, Area Manager + No); user's
+//               choice "Key fields, view only" (field_edit_rules.py). AM_HIDDEN now hides only the rest. The Fiber
+//               Team view keeps the earlier list (FIBER_DETAILS_HIDDEN), so what it sees does not change.
 // ---------------------------------------------------------------------------------------------
 
 // Date: 2026-11-02
@@ -189,7 +193,15 @@ function wo_is_project_head() {
 // What an Area Manager (without Project Head / FTTH office / System Manager) does not see. Kept:
 // IBD Team, HP, GIS, Area, Company Engineer (+ No), Site status & issues, and the Location &
 // Survey and Fiber & Splicing tabs. Only hidden on screen; the fields are still readable via API.
+// 2026-12-29: the Details key fields left out of this list (user's choice "Key fields, view only"); the sheet
+// rules (field_edit_rules) hide the other Details fields and keep the shown ones read only.
 const AM_HIDDEN = [
+	"sb_paste", "wo_received_date", "communication_mode", "manager", "area_manager_user",
+	"tab_rfs", "tab_billing",
+];
+// 2026-12-29: the Area Manager's list as it was until then, still used for the Fiber Team's Details tab
+// (wo_fiber_team_view), so the Fiber Team's view is unchanged.
+const FIBER_DETAILS_HIDDEN = [
 	"sb_paste", "wo_number", "unique_id", "wo_received_date", "communication_mode", "city", "wo_id",
 	"status", "stage", "wo_date", "segment", "building_type", "evisions_link_id", "ftth_link",
 	"team", "manager", "area_manager", "area_manager_no", "area_manager_user",
@@ -229,7 +241,7 @@ function wo_fiber_team_view(frm) {
 	});
 	// 2026-12-21: and, on the Details tab, not what the Area Manager does not see either, except the Area
 	// Manager's own name and number (user: the Fiber Team needs the Area Manager's mobile)
-	hide.push(...AM_HIDDEN.filter((f) => !FIBER_SHOWN.includes(f)));
+	hide.push(...FIBER_DETAILS_HIDDEN.filter((f) => !FIBER_SHOWN.includes(f)));  // 2026-12-29: was AM_HIDDEN
 	hide.forEach((f) => frm.get_field(f) && frm.toggle_display(f, false));
 	frm.get_field("area_manager_user") && frm.toggle_display("area_manager_user", false);
 	// 2026-12-21: the "Contacts & site files" card (wo_fiber_info_card) was removed the same day (user: "remove
