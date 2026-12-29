@@ -56,7 +56,8 @@ app_logo_url = "/assets/emp_tracking/images/rkbg_group_logo.png"
 # "20261226b" evision.js / .css: list rows tinted by status (tint_list_rows, section 7)
 # "20261226c" evision.js: pending complaints / work orders first in their lists (pending_first)
 # "20261228a" field_edit_rules.js: fields with no e / v for the user's roles are hidden
-EV_ASSET_VERSION = "20261228a"
+# "20261228b" + record_reminder.js ("Set Reminder" on complaints and work orders)
+EV_ASSET_VERSION = "20261228b"
 # 2026-12-02: + the RKBG desk themes (rkbg_themes.css / .js, server side emp_tracking/rkbg_theme.py)
 app_include_css = [
 	f"/assets/emp_tracking/css/evision.css?v={EV_ASSET_VERSION}",
@@ -75,6 +76,8 @@ app_include_js = [
 	f"/assets/emp_tracking/js/master_reminder.js?v={EV_ASSET_VERSION}",
 	# 2026-12-26: complaint / work order fields the user's roles may only view are read only
 	f"/assets/emp_tracking/js/field_edit_rules.js?v={EV_ASSET_VERSION}",
+	# 2026-12-28: "Set Reminder" on complaints and work orders: bell + phone push at that time (record_reminder.py)
+	f"/assets/emp_tracking/js/record_reminder.js?v={EV_ASSET_VERSION}",
 ]
 
 # include js, css files in header of web template
@@ -415,6 +418,10 @@ scheduler_events = {
 	"cron": {
 		"*/15 * * * *": [
 			"emp_tracking.punch_reminders.send_due_reminders"
+		],
+		# 2026-12-28: reminders set on complaints / work orders ("Set Reminder"), sent when due
+		"*/5 * * * *": [
+			"emp_tracking.record_reminder.send_due_reminders"
 		],
 	},
 }

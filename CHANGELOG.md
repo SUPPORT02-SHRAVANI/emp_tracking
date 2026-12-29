@@ -4,6 +4,60 @@ d# Changelog
 
 Created 2026-10-21. Earlier changes are recorded in git history and in the change logs inside each file.
 
+## 2026-12-28: Report Maker for NOC and OH; "Set Reminder" on complaints and work orders
+
+- **Summary:**
+  - **Report Maker** (new page `report-maker`, in NOC > NOC Reports and OverHead Project > FTTH), modelled on the Underground site's Report Maker.
+    - What you can do:
+      - pick a list (complaints, edit requests, links, teams, vendors, RFO types, work orders, FTTH links, node sites, fiber teams, OH vendors, field staff, team areas, areas, GIS nodes, sites) or a ready NOC / OH report;
+      - choose columns, filters, sort, group by (count + totals), pivot, total row and a chart (bar, horizontal, stacked, line, pie, donut);
+      - preview 200 rows, and download Excel / PDF / Word / CSV;
+      - save a report (own, or shared with everyone).
+    - Who sees what:
+      - each user sees only the sources they may read, and every row goes through their own permissions (an Area Manager's own complaints, the Master Data limit, a Fiber Team's own work orders);
+      - fields their roles may not see on the form (the user's sheet) are not offered;
+      - download needs Export permission on the source.
+    - Page roles: System Manager, NOC Manager, Project Head, FTTH Manager / User, Operations Manager, Area Manager, Fiber Team, Accounts, Management. NOC executives (NOC Head only) are left out, as for the other NOC reports.
+    - The chart and PDF helpers (`report_chart.py`, `pdf_table.py`) are copied unchanged from the Underground app.
+  - **Set Reminder** on the complaint and work order forms:
+    - choose when (in 1 hour, in 3 hours, tomorrow 10 AM, next Monday 10 AM, or a picked time), whom (yourself or any desk user) and a note;
+    - when it is due, that person gets a bell on the record and a phone push (job every 5 minutes);
+    - the form lists pending reminders with Cancel;
+    - new doctype Record Reminder (REM-00001 …).
+- **Reason:** User: "make a report generator like ug-report-maker for both NOC and OH project" (chosen: one page, data by role); "and also like this for creating a reminder" (chosen: a reminder on a record).
+- **Files or modules affected:**
+  - Report Maker:
+    - `emp_tracking/report_maker.py`, `emp_tracking/report_chart.py`, `emp_tracking/pdf_table.py` (new);
+    - `emp_tracking/emp_tracking/page/report_maker/` (new);
+    - `emp_tracking/emp_tracking/doctype/report_maker_template/` (new);
+    - `emp_tracking/area_manager_access.py` (`LIST_METHODS`);
+    - `emp_tracking/emp_tracking/page/workforce_dashboard/setup.py` (sidebar links).
+  - Reminders:
+    - `emp_tracking/record_reminder.py`, `emp_tracking/public/js/record_reminder.js`, `emp_tracking/emp_tracking/doctype/record_reminder/` (new);
+    - `emp_tracking/hooks.py` (`app_include_js`, `EV_ASSET_VERSION` 20261228b, `scheduler_events`).
+- **Testing (newsite.local, migrated):**
+  - `py_compile` and `node --check` passed.
+  - Report Maker:
+    - sources per role: Administrator 17 lists / 12 reports; Area Manager 15 / 11; Project Head 13 / 2; Fiber Team 13 / 1;
+    - Fiber Team refused complaints;
+    - Amar: 2 own complaints, grouped by Status with total and pie chart; GIS Nodes 58 of 610 (Master Data limit);
+    - Project Head: work orders grouped by stage; pivot (operator × status) with stacked chart;
+    - ready report "NOC SLA TAT Summary" ran;
+    - Excel, CSV, PDF and Word files made;
+    - template saved and listed;
+    - Paste Message (hidden for Area Managers) not offered to Amar.
+  - Reminders:
+    - set for self and for another user;
+    - refused for a complaint the user cannot open, a past time, and another doctype;
+    - cancel worked;
+    - when due, the bell was created and the reminder marked Sent;
+    - the job is registered (cron `*/5`). Rolled back afterwards.
+  - Not tested:
+    - the page, the reminder button and their dialogs in a browser;
+    - a real phone push (no app token on newsite);
+    - an HTTP login as Amar (his newsite password is no longer the demo one; not reset).
+- **Pending items:** Committed and pushed 2026-12-29; not deployed on the main site yet (needs deploy + migrate).
+
 ## 2026-12-28: FTTH project masters limited to each user's own work orders / complaints; splicers see only their complaints
 
 - **Summary:**

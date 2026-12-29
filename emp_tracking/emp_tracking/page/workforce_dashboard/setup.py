@@ -162,6 +162,8 @@ Change log:
 	            Work Status / Issue choices; user: "make its master").
 	2026-12-26  NOC Operations tile also for Area Manager and Operations Manager (NOC_TILE_ROLES): they
 	            act in the complaint workflow but saw no NOC tile on the main site (user's screenshot).
+	2026-12-28  "Report Maker" page (emp_tracking/report_maker.py) in OverHead Project > FTTH and in NOC >
+	            NOC Reports (user: "make a report generator like ug-report-maker for both NOC and OH").
 """
 
 import json
@@ -872,6 +874,8 @@ def oh_menu():
 				# 2026-12-10: sites (new / pending ...) and billing dashboards (ftth/dashboards.py)
 				page("Sites Dashboard", "oh-sites-dashboard"),
 				page("Billing Dashboard", "oh-billing-dashboard"),
+				# 2026-12-28: pick columns / filters / group / chart, download Excel / PDF / Word / CSV
+				page("Report Maker", "report-maker"),
 				# 2026-12-23: one "Work Orders" link again (user: "dont make separate make one wo only like
 				#             before"), after a same-day trial of separate Pending / Done work order links.
 				doctype("Work Orders", "FTTH Work Order"),
@@ -924,6 +928,7 @@ def oh_menu():
 			"NOC Reports": [
 				# 2026-11-28: every report's dashboard on one page, one tab each
 				page("NOC Summary", "noc-summary"),
+				page("Report Maker", "report-maker"),  # 2026-12-28: the user's own reports (report_maker.py)
 				# 2026-12-03 (user: "unnecessary summary tables, merge into one with custom filters"):
 				# Pending, Cut Team, Unique Cut and Major Outage summaries are all the NOC Summary
 				# page's table (Count in SRs / Unique cuts, Show per, team-wise, busiest days only),

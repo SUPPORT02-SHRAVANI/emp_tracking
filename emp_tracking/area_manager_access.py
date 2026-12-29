@@ -58,6 +58,8 @@
 #               the 2nd ones is one of its Employee records. Master Data then follows (master_access). The
 #               mobile app is not affected: it reads through its shared Mobile App API login.
 #               is_field_limited, complaint_conditions, complaint_permission.
+#   2026-12-28  LIST_METHODS + the Report Maker's preview / download, so its master data lists are limited
+#               like the desk lists.
 
 import frappe
 
@@ -286,6 +288,9 @@ LIST_METHODS = {
 	# 2026-12-23: the generic list APIs, so the limit is not only on the desk screens
 	"frappe.client.get_list",
 	"frappe.client.get_count",
+	# 2026-12-28: the Report Maker's preview and download read lists too (emp_tracking/report_maker.py)
+	"emp_tracking.report_maker.preview",
+	"emp_tracking.report_maker.download",
 }
 # Opening a record in the desk form
 FORM_OPEN_METHOD = "frappe.desk.form.load.getdoc"

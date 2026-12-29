@@ -1,0 +1,27 @@
+/* Report Maker (NOC / OH), created 2026-12-28. Layout taken from the Underground app's ug_report_maker.css. */
+.rmk { display: flex; flex-direction: column; gap: 12px; padding-bottom: 32px; }
+.rmk-card { background: var(--card-bg); border: 1px solid var(--border-color); border-radius: var(--border-radius-md); padding: 12px 14px; }
+.rmk-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; font-size: var(--text-base); }
+.rmk-head .rmk-col-search { max-width: 220px; margin-left: auto; }
+.rmk-row { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
+.rmk-field { display: flex; flex-direction: column; gap: 4px; flex: 1 1 200px; margin: 0; font-weight: normal; }
+.rmk-field > span { font-size: var(--text-sm); color: var(--text-muted); }
+.rmk-check { display: flex; gap: 6px; align-items: center; margin: 0 0 8px; font-weight: normal; white-space: nowrap; }
+.rmk-muted { color: var(--text-muted); font-size: var(--text-sm); }
+.rmk-link { cursor: pointer; font-size: var(--text-sm); }
+.rmk-columns { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 2px 12px; max-height: 260px; overflow-y: auto; }
+.rmk-columns label { display: flex; gap: 6px; align-items: center; margin: 0; padding: 3px 4px; font-weight: normal; border-radius: 4px; cursor: pointer; }
+.rmk-columns label:hover { background: var(--subtle-fg); }
+.rmk-columns .rmk-order-no { margin-left: auto; font-size: var(--text-xs); color: var(--text-muted); }
+.rmk-filter-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 0 12px; }
+.rmk-preview { overflow-x: auto; max-height: 520px; overflow-y: auto; }
+.rmk-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+.rmk-table th { position: sticky; top: 0; background: var(--subtle-fg); text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border-color); white-space: nowrap; }
+.rmk-table td { padding: 5px 8px; border-bottom: 1px solid var(--border-color); vertical-align: top; }
+.rmk-table td.num, .rmk-table th.num { text-align: right; }
+.rmk-table tr.rmk-total td { font-weight: 600; background: var(--subtle-fg); }
+.rmk-chart { margin-bottom: 10px; }
+.rmk-chart img { display: block; width: 100%; max-width: 800px; height: auto; }
+@media (max-width: 640px) {
+	.rmk-head .rmk-col-search { max-width: none; margin-left: 0; flex: 1 1 100%; }
+}
