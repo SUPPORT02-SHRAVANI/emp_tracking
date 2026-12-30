@@ -4,6 +4,18 @@ d# Changelog
 
 Created 2026-10-21. Earlier changes are recorded in git history and in the change logs inside each file.
 
+## 2026-12-30: Work order: KMZ Done is read only
+
+- **Summary:** KMZ Done can no longer be ticked by hand. It ticks itself when a KMZ File is uploaded, and when the Project Head clicks Approve KMZ. A short description says so. Ticks given by hand earlier stay as they are.
+- **Reason:** User, 2026-12-30: "make kmz done read only". KMZ Done drives the KMZ pending bucket, a warning and the Master Data KMZ column, so a hand tick without a KMZ could hide a pending KMZ.
+- **Files or modules affected:** `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.json` (`kmz_done`: read_only 1, description), `ftth_work_order.py` (change history, `set_kmz_done_from_file` docstring).
+- **Testing:**
+  - JSON load and `py_compile` passed. On newsite.local `bench migrate` ran with no errors, and the field's meta now has read_only 1.
+  - A KMZ File on FTTH-41728 still ticked KMZ Done on save (rolled back).
+  - Approve KMZ sets the field on the server, which read only does not block (code read, not run).
+  - Main has only a permlevel Property Setter on this field, none for read only.
+- **Pending items:** Needs a deploy to main. Not checked in a browser.
+
 ## 2026-12-30: Default Shift no longer disappears on save
 
 - **Summary:** The Employee save rule cleared Default Shift whenever Mode of Attendance was not "Mobile App" and the shift was one of the two app shifts (the only shifts on main). Now it clears it only when the mode changes from "Mobile App" to something else, so a shift HR picks for a Unolo / Biometric employee stays.

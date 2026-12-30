@@ -122,6 +122,8 @@
 #               of vendors"). mapped_teams(); set_vendor_team / refresh_vendor_team keep picks.
 #   2026-12-30  Team (Vendor) links to OH Vendor, not Fiber Team (user: "here vendor ke naam not fiber team"; chose
 #               OH Vendor). mapped_teams() reads the active OH Vendors whose new Team Area is the GIS Node's.
+#   2026-12-30  KMZ Done is read only on the form (user: "make kmz done read only"): only the KMZ File
+#               (set_kmz_done_from_file) and Approve KMZ set it. Ticks given by hand earlier stay.
 
 import io
 import json
@@ -222,7 +224,8 @@ class FTTHWorkOrder(Document):
 	def set_kmz_done_from_file(self):
 		"""KMZ Done follows the KMZ File (user: "after uploading the KMZ file, the KMZ done field should get
 		ticked automatically"): a KMZ File attached ticks it. A KMZ File removed in this save unticks it, but
-		only when it had a file before; a tick given by hand or by Approve KMZ without a file is left alone."""
+		only when it had a file before; a tick given by Approve KMZ (or by hand before 2026-12-30, when the field
+		became read only) without a file is left alone."""
 		if self.kmz_file:
 			self.kmz_done = 1
 			return

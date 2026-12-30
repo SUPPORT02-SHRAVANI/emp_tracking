@@ -1122,9 +1122,11 @@
   },
   {
    "default": "0",
+   "description": "Ticks itself when a KMZ File is uploaded or the Project Head approves the KMZ.",
    "fieldname": "kmz_done",
    "fieldtype": "Check",
-   "label": "KMZ Done"
+   "label": "KMZ Done",
+   "read_only": 1
   },
   {
    "depends_on": "eval:!doc.__islocal",
@@ -1531,7 +1533,7 @@
    "link_fieldname": "work_order"
   }
  ],
- "modified": "2026-12-30 18:45:00.000000",
+ "modified": "2026-12-30 20:30:00.000000",
  "modified_by": "Administrator",
  "module": "FTTH",
  "name": "FTTH Work Order",
