@@ -423,6 +423,10 @@ scheduler_events = {
 		"*/5 * * * *": [
 			"emp_tracking.record_reminder.send_due_reminders"
 		],
+		# 2026-12-29: field staff punched in whose phone stopped sending location get a push
+		"*/10 * * * *": [
+			"emp_tracking.tracking_watchdog.check_tracking"
+		],
 	},
 }
 
@@ -491,7 +495,6 @@ standard_queries = {
 # ----------------
 # before_request = ["emp_tracking.utils.before_request"]
 # after_request = ["emp_tracking.utils.after_request"]
-
 # Job Events
 # ----------
 # before_job = ["emp_tracking.utils.before_job"]

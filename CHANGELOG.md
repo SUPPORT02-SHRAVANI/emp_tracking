@@ -318,6 +318,70 @@ Created 2026-10-21. Earlier changes are recorded in git history and in the chang
 - **Testing:** On newsite.local (`bench execute`), for an Area Manager user (roles Area Manager + Employee): none of the 18 key fields hidden; 10 are locked by the rules, and the other 8 (WO ID, Status, Stage, WO Date, Segment, Building Type, Area, Team) are read only on the doctype itself; WO Message, Vendor and the other six still hidden; Project Head unchanged. `py_compile` passed. **Not tested in a browser.**
 - **Pending items:** Committed and pushed 2026-12-29; not deployed on the main site yet (needs deploy; no migrate needed for this change, but harmless).
 
+## 2026-12-30: app_web_login.open_page: in-app Frappe page signed in by the server in one step
+
+- **Summary:** New `open_page(key, to)`: GET, guest allowed, rate limit 30 per hour per IP. It is the in-app page's first address.
+  - If the page already has a session, it redirects to `to`.
+  - Else it uses the one-time key once (`login_as`) and redirects to `to`.
+  - Else (key used up, expired or missing) it redirects to `/login?redirect-to=<to>`, not a 403.
+  - `to` must be a /app/ or /desk/ path of this site; anything else goes to /desk.
+- **Reason:** User, 2026-12-30: screenshot of "The link you trying to login is invalid or expired" (403) on the phone. The phone's latest key was still unused on the server, so the app-side flow (spot the login page, then navigate to `login_via_key`) had gone out of step.
+- **Files or modules affected:** `emp_tracking/app_web_login.py`.
+- **Testing:** Over HTTP on newsite:
+  - fresh page + key → 302 to `/app/complaint-information/CMP-2612-41731`, signed in as Amar, page 200;
+  - same page with same key again → 302 to the complaint;
+  - other page with the used key → login;
+  - guest, no key → login;
+  - `https://example.com/x` and `/app//example.com` → /desk.
+- **Pending items:** Not on the main site until deployed.
+
+## 2026-12-30: Area Manager's app Complaints tab; Area Manager Master Data = complaint-related only
+
+- **Summary:**
+  - **New `app_manager_complaints.py`:**
+    - `my_complaints(status)`: the signed-in Area Manager's complaints. "open", or "done" = Fiber Restored or later in the last 30 days. Their own = Area Manager (Login) is them, or the 2nd Team Area is theirs. Read with `frappe.get_list` as that user, with people's names filled in, plus `show` for the app's tab.
+    - `complaint_history(complaint)`: the same History as the field team's, after `doc.check_permission("read")`.
+    - Both refuse Guest, API-key / token requests and the app's shared user (role Mobile App API).
+  - **`complaint_information.py`:** the History data moved into `complaint_history_data(doc, api_user)`. `field_job_history` calls it, so there is no change for the field team.
+  - **`master_access.py`:** a limited Area Manager no longer also gets the whole of their team areas in the Master Data lists. They see only the rows related to their complaints (and their own work orders and own records), like everyone else. Drop-downs stay open.
+- **Reason:** User, 2026-12-30: "make area manager screen also like [the field team's]: agar uske complaint hogi toh usko bhi dikhegi and master data ka bhi vo complaint related data dikhega".
+- **Files or modules affected:** `emp_tracking/app_manager_complaints.py` (new), `emp_tracking/emp_tracking/doctype/complaint_information/complaint_information.py`, `emp_tracking/master_access.py`.
+- **Testing (newsite.local, HTTP, each user's own login, read-only):**
+  - `areamanager@demo.local`: open 4, done 1, History of CMP-2612-41533 works.
+  - Amar: open 2, History of CMP-2612-41731 (1 earlier complaint).
+  - Another manager's complaint CMP-2609-00005 → 403. Shared API key → 403. Guest → 403.
+  - Field team `field_job_history` unchanged (4 steps, 1 earlier complaint; wrong employee → 403).
+  - Master Data counts, desk `frappe.client.get_count`:
+
+    | | Team Area | Area | GIS Node | Site | Network Link | Maint. Team | Vendor | RFO Type | Field Staff |
+    |---|---|---|---|---|---|---|---|---|---|
+    | areamanager | 4 | 3 (was 39) | 6 (was 208) | 30 (was 3,607) | 4 (was 3,122) | 2 | 1 | 0 | 4 |
+    | Amar | 1 | 1 (was 13) | 49 (was 57) | 1,122 (was 1,141) | 2 (was 976) | 1 | 1 | 0 | 15 |
+
+  - Amar's GIS Nodes and Sites come from the 345 FTTH work orders he can read, not from complaints.
+- **Pending items:**
+  - Whether work-order-linked Master Data should also be dropped for Area Managers (asked the user).
+  - Not on the main site until deployed.
+
+## 2026-12-29: History sheet: "restored by" on earlier complaints
+
+- **Summary:** `complaint_information.field_job_history` gives each earlier complaint a new `restored_by`: the full name of the person who moved it to Fiber Restored (from the Version log). When that was Administrator / Guest / the app's API user, or there is no such step (imported complaints), it uses `closed_by` ("Closed By (NOC Executive)"). `closed_by` is now also read for the earlier complaints. No new field or doctype.
+- **Reason:** User, 2026-12-29: "in history show previous complaint in it, rfo, photos and restored by" (the mobile app's History sheet).
+- **Files or modules affected:** `emp_tracking/emp_tracking/doctype/complaint_information/complaint_information.py` (`field_job_history`, change history in the file header).
+- **Testing:**
+  - On newsite.local, in-process, rolled back: an imported closed complaint placed on CMP-2612-41731's LINKID showed `restored_by` "Nitesh" (its `closed_by`), `restored_on`, and RFO "Own Fiber Issue". An earlier complaint not yet restored showed none.
+  - Over HTTP with the app's API key: every earlier complaint carries `restored_by`.
+  - The Version-log path (a real person moving a complaint to Fiber Restored) was not exercised. Only one such Version exists on newsite.
+- **Pending items:** Not on the main site until deployed.
+
+## 2026-12-29: Tracking watchdog, "Location tracking stopped" push
+
+- **Summary:** New scheduled job `emp_tracking.tracking_watchdog.check_tracking` runs every 10 minutes (hooks `scheduler_events` cron). It finds tracked field staff (Employee Type Field Employee / Field / Field Staff, or a rider / splicer / maintenance designation, the same rule as `app_attendance`) who are punched in today and have not checked out, but whose newest Location Ping is more than 20 minutes old (or who have none since punching in). Each gets a phone push, "Location tracking stopped", with data `type: tracking_stopped`. The app opens Home and restarts tracking. Limits: at most once every 60 minutes, 4 per day, and only within 12 hours of punch in. The sent-log is kept with `frappe.db.set_global`. No new doctype or field.
+- **Reason:** User, 2026-12-29: "yes do punch-in check and server watchdog". Phones (battery saving, OEM task killers) stop the app's background location, and the field hours are then lost without anyone noticing.
+- **Files or modules affected:** `emp_tracking/tracking_watchdog.py` (new), `emp_tracking/hooks.py` (cron `*/10 * * * *`). Uses `app_push.send_push` (enqueued).
+- **Testing:** In-process on newsite.local, rolled back, with the push enqueue mocked: a silent field employee got one alert with the right text; a field employee who pinged 2 minutes earlier got none; an office employee (HR-EMP-00001) got none; a second run straight after sent nothing. The Scheduled Job Type is synced on newsite (cron */10, not stopped). **A real push to a phone was not seen.**
+- **Pending items:** Not on the main site (Frappe Cloud) until this app is deployed there. The thresholds are constants in the file, not settings.
+
 ## 2026-12-28: Report Maker for NOC and OH; "Set Reminder" on complaints and work orders
 
 - **Summary:**
@@ -371,6 +435,14 @@ Created 2026-10-21. Earlier changes are recorded in git history and in the chang
     - a real phone push (no app token on newsite);
     - an HTTP login as Amar (his newsite password is no longer the demo one; not reset).
 - **Pending items:** Committed and pushed 2026-12-29; not deployed on the main site yet (needs deploy + migrate).
+
+## 2026-12-28: In-app Frappe page signed in with the app's own login (one-time key)
+
+- **Summary:** New `emp_tracking/app_web_login.py` with `get_web_login_key` (whitelisted, POST). For the user signed in with their own session it creates a one-time key (1 minute, single use) through Frappe's own "login with email link" helper; the app loads `frappe.www.login.login_via_key?key=…` in its WebView, which signs the page in as the same user. Refused for Guest, for any request with an Authorization header (API key / token) and for users with the role Mobile App API (the app's shared login).
+- **Reason:** User, 2026-12-28: tapping a complaint in the Area Manager's Areas tab showed Frappe's login screen although the manager is signed in to the app. On Android (Expo Go) the WebView does not get the app's session cookie.
+- **Files or modules affected:** `emp_tracking/app_web_login.py` (new). Mobile app: `ComplaintWebScreen.tsx`, `services/managerAuth.ts`.
+- **Testing (newsite, over HTTP):** manager session (areamanager@demo.local) → key (56 chars); key in a separate cookie jar → 302 to /desk, then signed in as areamanager@demo.local; same key again → 403; with the app's API key → PermissionError; as Guest → PermissionError; GET instead of POST → PermissionError. **Not tried on a phone.**
+- **Pending items:** Uses Frappe's internal `_generate_temporary_login_link` (checked on Frappe 16); re-check after a Frappe update. Frappe's `login_via_key` rate limit (5 per hour per IP by default, System Settings) applies; the app asks for a key only when the page lands on the login screen. Not deployed to the main site.
 
 ## 2026-12-28: FTTH project masters limited to each user's own work orders / complaints; splicers see only their complaints
 

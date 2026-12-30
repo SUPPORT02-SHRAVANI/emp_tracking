@@ -18,11 +18,10 @@
 #                Network Link (linkid), RKBG Team (maintenance_team), Vendor (mapped_vendor),
 #                RFO Type (rfo_type, delay_reason)
 #   work order -> GIS Node (gis), its Team Area, the Sites on that node, Network Link
-#                (custom_network_link, or a link whose project is the work order). Not for a limited
-#                Area Manager: that role reads every work order, so their projects are taken as those
-#                of their team areas (the rule below).
-# A limited Area Manager also keeps the 2026-12-18 rule (area_manager_access: the whole of their team
-# areas), joined with OR, so this change takes nothing away from them.
+#                (custom_network_link, or a link whose project is the work order).
+# Until 2026-12-30 a limited Area Manager also kept the 2026-12-18 rule (area_manager_access: the whole of
+# their team areas), joined with OR; since then they see only the rows related to their complaints /
+# work orders, like everyone else (see the change log).
 #
 # Like the 2026-12-18 Area Manager rule, only the desk's list / report / count / export requests
 # (area_manager_access.LIST_METHODS) and opening a record in the form (FORM_OPEN_METHOD) are limited.
@@ -43,15 +42,15 @@
 #               (their work orders' team, the team they log in as), FTTH Link, KMZ Point / Route / Polygon, Node
 #               Site and OH Vendor (from their work orders). A Maintenance Team they are a member of counts too.
 #               Area Managers' work orders now count (ftth_access limits them since 2026-12-24).
+#   2026-12-30  Area Managers: only the Master Data related to their complaints (and their own work orders /
+#               own records), no longer the whole of their team areas (user: "master data ka bhi vo complaint
+#               related data dikhega"). Drop-downs on forms stay open as before.
 
 import frappe
 
 from emp_tracking.area_manager_access import (
-	_master_sql,
 	is_doc_request,
-	is_limited,
 	is_list_request,
-	master_areas,
 )
 from emp_tracking.ftth_access import SPLICER_FIELDS
 
@@ -177,14 +176,11 @@ def _own_rows(doctype, user):
 
 # Date: 2026-12-22
 def _condition(doctype, user):
-	"""The full condition for a limited user: related rows, plus a limited Area Manager's team areas."""
-	parts = [related_sql(doctype, user)]
-	if is_limited(user):
-		areas = master_areas(user)
-		if areas:
-			parts.append(_master_sql(doctype, areas))
-	parts = [p for p in parts if p]
-	return "(" + " or ".join(parts) + ")" if parts else "1=0"
+	"""The full condition for a limited user: the rows related to their complaints / work orders.
+	2026-12-30: a limited Area Manager no longer also gets the whole of their team areas (user: "master
+	data ka bhi vo complaint related data dikhega"); was `or` area_manager_access._master_sql(master_areas)."""
+	cond = related_sql(doctype, user)
+	return cond or "1=0"
 
 
 # Date: 2026-12-22

@@ -98,6 +98,10 @@
 #               taken from it only when it names an Area (locality).
 #   2026-12-26  Area Manager (Login) follows the Area Manager picked (set_login_from_manager): NOC picks
 #               only the person; the login (who sees the complaint and gets the bell) comes from them.
+#   2026-12-29  field_job_history: each earlier complaint also carries restored_by (who moved it to
+#               Fiber Restored, else Closed By), for the app's History sheet.
+#   2026-12-30  The History data is built by complaint_history_data(doc), shared by field_job_history and the
+#               Area Manager's app screen (emp_tracking.app_manager_complaints). No change for the field team.
 #   2026-12-30  check_restore_photos(): Fiber Restored only once the Splicer / Assistant Splicer's photos are in
 #               (A end + B end for fibre pulling Yes, the one photo for No), so the Area Manager and the NOC
 #               executive can check them before the NOC informs the operator (user: "after the splicer and rider
@@ -969,7 +973,7 @@ SYSTEM_USERS = ("Administrator", "Guest")
 
 
 # Date: 2026-12-16
-def _simple_events(doc, versions, person):
+def _simple_events(doc, versions, person, api_user=None):
 	"""This complaint's history as short lines for the app, oldest first: [{on, title, by}].
 
 	User, on the first version: "too much info, make it look simple". So:
@@ -977,10 +981,13 @@ def _simple_events(doc, versions, person):
 	  RFO, fibre pulling, photos, remarks;
 	- left out: Assignment Status (repeats the stage), system notices (e.g. "no phone app
 	  registered"), employee IDs, and "Administrator" / the app's API user as the author;
-	- a desk user's own comment stays, with their name."""
+	- a desk user's own comment stays, with their name.
+	2026-12-29: api_user = the app's shared API user to leave out as the author (the field team's call
+	passes the session user; an Area Manager's own call passes "", so their own name stays)."""
 	from frappe.utils import strip_html
 
-	api_user = frappe.session.user
+	if api_user is None:
+		api_user = frappe.session.user
 	events = []
 
 	def add(on, title, by=""):
@@ -1052,7 +1059,15 @@ def field_job_history(complaint=None, employee=None):
 	 place (location, coordinates, fibre pulled rows) and the photos}."""
 	# Same person check as the other field-job methods: the app signs in as one shared API user.
 	doc, employee = _field_job_doc(complaint, employee)
+	return complaint_history_data(doc, api_user=frappe.session.user)
 
+
+# Date: 2026-12-29
+def complaint_history_data(doc, api_user=""):
+	"""The History sheet's data for one complaint (see field_job_history). Split out of it on 2026-12-29
+	so the Area Manager's own app screen can show the same History (emp_tracking.app_manager_complaints,
+	which checks the manager may read the complaint). api_user: the shared app user to leave out as an
+	author ("" = nobody)."""
 	key = next(((f, cstr(doc.get(f)).strip()) for f in HISTORY_KEYS if cstr(doc.get(f)).strip()), None)
 	previous = frappe.get_all("Complaint Information",
 		filters={key[0]: key[1], "name": ["!=", doc.name], "docstatus": ["<", 2]},
@@ -1060,7 +1075,7 @@ def field_job_history(complaint=None, employee=None):
 			"location", "latitude", "longitude", "maintenance_team", *PEOPLE_FIELDS, "call_assigned_on",
 			"evision_closed_on", "evision_mttr", "evision_sla", "rfo", "rfo_type", "closure_remarks",
 			"rejection_reason", "complaint_details", "fibre_pulling_required", "a_end_photo", "b_end_photo",
-			"field_photo"],
+			"field_photo", "closed_by"],
 		order_by="complaint_date_and_time desc", limit_page_length=HISTORY_LIMIT) if key else []
 
 	# Employee names for every person shown (this complaint's changes and the earlier teams).
@@ -1077,7 +1092,7 @@ def field_job_history(complaint=None, employee=None):
 	def person(e):
 		return names.get(e) or e or ""
 
-	events = _simple_events(doc, versions.get(doc.name, []), person)
+	events = _simple_events(doc, versions.get(doc.name, []), person, api_user=api_user)
 
 	# Fibre pulled on the earlier complaints (where the fault was, with how much fibre).
 	pulled = {}
@@ -1088,6 +1103,17 @@ def field_job_history(complaint=None, employee=None):
 				order_by="idx"):
 			pulled.setdefault(r.pop("parent"), []).append(r)
 
+	# 2026-12-29 (user: "in history show previous complaint ... rfo, photos and restored by"): who
+	# restored each earlier complaint = the person who moved it to Fiber Restored on the desk; when that
+	# was the system / the app's API user, or the complaint was imported, "Closed By" (field closed_by; its label
+	# lost "(NOC Executive)" on 2026-12-30: a NOC Head registers and closes too).
+	def restored_by(versions_of, closed_by):
+		for _creation, owner, changed in versions_of:
+			if any(f == "workflow_state" and new == "Fiber Restored" for f, _old, new in changed) \
+					and owner and owner not in SYSTEM_USERS and owner != api_user:
+				return frappe.utils.get_fullname(owner)
+		return cstr(closed_by).strip() or None
+
 	out = []
 	for p in previous:
 		v = versions.get(p.name, [])
@@ -1096,6 +1122,7 @@ def field_job_history(complaint=None, employee=None):
 		start = accepted or p.call_assigned_on
 		worked = time_diff_in_seconds(restored, start) if start and restored else None
 		out.append({**p, **{f + "_name": person(p.get(f)) for f in PEOPLE_FIELDS if p.get(f)},
+			"restored_by": restored_by(v, p.closed_by),
 			"accepted_on": str(accepted) if accepted else None, "restored_on": str(restored) if restored else None,
 			"worked_seconds": worked if worked and worked > 0 else None,
 			"complaint_details": cstr(p.complaint_details)[:300], "fibre_pulled": pulled.get(p.name, [])})
