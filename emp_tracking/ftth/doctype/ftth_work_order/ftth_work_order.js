@@ -206,6 +206,16 @@
 //   2026-12-29  The Area Manager also sees the Fiber Team's photos & Route Video section at Fiber Team Assignment once
 //               the chosen team has uploaded something there (user: "fiber team snap and video should be seen by
 //               AM"); before, it opened for him only at Fiber Work (show_stage_tabs).
+//   2026-12-30  Team (Vendor) always shows beside the Area Manager and fills as soon as the GIS is picked
+//               (show_vendor_team, gis trigger; user's screenshot: "here I told you to add a field name team in which
+//               the vendor will be displayed"). A drop-down when the area does not give one vendor by itself (user:
+//               "if not picked automatically then at least give list of vendors"); locked when exactly one is
+//               mapped. It lists active OH Vendors, mapped by OH Vendor > Team Area (user: "here vendor ke naam not
+//               fiber team").
+//   2026-12-30  After a save with a changed Vendor, asks whether to use it in the site's FTTH Master Data row too
+//               (ask_vendor_master; user: "it should ask, should we use the same vendor in master data or not").
+//   2026-12-30  Restored the Team (Vendor) code above after an old copy of this file was saved over it at 11:35
+//               (with a stray "oging " before refresh, which broke the form).
 
 // Same name as logic.PLANNED_LINE (the planned A end -> B end line on the Route Map).
 const PLANNED_LINE = "Planned route (A end to B end)";
@@ -1938,6 +1948,93 @@ function update_payment_totals(frm) {
 	}
 }
 
+// Date: 2026-12-30
+// Team (Vendor) beside the Area Manager (user: "here I told you to add a field name team in which the vendor will be
+// displayed of that particular area"). The doctype does not mark it read only, because Frappe hides read-only fields
+// while they are empty, so the field was missing on new work orders and wherever no vendor is mapped.
+// 2026-12-30 (later): a drop-down (user: "if not picked automatically then at least give list of vendors"). One vendor
+// mapped to the GIS's Team Area: filled and locked. Several: pick one of them (the list shows only those). None: pick
+// from every active vendor. The server keeps to the same rule on save (set_vendor_team).
+// 2026-12-30 (later): the list is OH Vendors, mapped by OH Vendor > Team Area (user: "here vendor ke naam not fiber
+// team"); it was Fiber Teams.
+// frm.__vendor_mapped: the vendors mapped to the current GIS's area (vendor_team_for_gis), loaded once per GIS.
+async function show_vendor_team(frm) {
+	const field = frm.fields_dict.vendor_team;
+	if (!field) return;
+	if (frm.doc.gis && frm.__vendor_gis !== frm.doc.gis) {
+		const r = await frappe.xcall("emp_tracking.ftth.doctype.ftth_work_order.ftth_work_order.vendor_team_for_gis",
+			{ gis: frm.doc.gis });
+		frm.__vendor_gis = frm.doc.gis;
+		frm.__vendor_mapped = r.mapped || [];
+	}
+	const mapped = frm.doc.gis ? frm.__vendor_mapped || [] : [];
+	const one = mapped.length === 1 && frm.doc.vendor_team === mapped[0];
+	frm.set_df_property("vendor_team", "read_only", one ? 1 : 0);
+	frm.set_query("vendor_team", () => (mapped.length > 1
+		? { filters: { name: ["in", mapped] } }
+		: { filters: { is_active: 1 } }));
+	if (!one && field.$input) {
+		field.$input.attr("placeholder", !frm.doc.gis
+			? __("Pick the GIS first, or choose the vendor")
+			: mapped.length > 1 ? __("Choose one of this area's vendors") : __("No vendor mapped to this area: choose one"));
+	}
+}
+
+// Date: 2026-12-30
+// "Use this vendor in master data too?" (user: "if someone enters the vendor name while filling the work order ...
+// it should ask, should we use the same vendor in master data or not"). After a save with a changed Vendor
+// (ibd_team), if the site's FTTH Master Data row has another or no vendor, ask; Yes writes it there
+// (emp_tracking.vendor_master). Asked a moment after the save, so it comes after the Send / mail questions.
+// 2026-12-30 (later): Team (Vendor) too, into the Master Data's "Team" column (user: "this is not asking if want to
+// change in master also?" on Team (Vendor)). `field` = ibd_team or vendor_team; when the site has no Master Data
+// row, a short note says so instead of staying silent.
+async function ask_vendor_master(frm, field) {
+	const r = await frappe.xcall("emp_tracking.vendor_master.vendor_master_check",
+		{ doctype: frm.doctype, name: frm.doc.name, field });
+	const label = __(frappe.meta.get_label(frm.doctype, field, frm.doc.name));
+	if (r && r.no_master) {
+		frappe.show_alert({ message: __("{0}: this site has no FTTH Master Data row, so nothing to update there.", [label]),
+			indicator: "orange" }, 7);
+		return;
+	}
+	if (!r || !r.master) return;
+	const esc = frappe.utils.escape_html;
+	// resolves on Yes, No or the X (Frappe calls the reject action on hide), so the next question follows
+	await new Promise((resolve) => {
+		frappe.confirm(
+			__("Use {0} {1} for this site in {2} ({3}), column {4}, too? It has {5} there now.", [
+				label, `<b>${esc(r.vendor)}</b>`, __(r.master), esc(r.master_name), __(r.label),
+				r.current ? `<b>${esc(r.current)}</b>` : __("nothing")]),
+			async () => {
+				await frappe.xcall("emp_tracking.vendor_master.vendor_master_apply",
+					{ doctype: frm.doctype, name: frm.doc.name, field }, "POST");
+				frappe.show_alert({ message: __("{0} saved in {1} {2}", [label, __(r.master), r.master_name]), indicator: "green" });
+				resolve();
+			},
+			resolve
+		);
+	});
+}
+
+frappe.ui.form.on("FTTH Work Order", {
+	// 2026-12-30: Vendor / Team (Vendor) changed: ask about master data once the work order is saved
+	ibd_team(frm) {
+		(frm.__ask_vendor_master = frm.__ask_vendor_master || new Set()).add("ibd_team");
+	},
+	vendor_team(frm) {
+		(frm.__ask_vendor_master = frm.__ask_vendor_master || new Set()).add("vendor_team");
+	},
+	after_save(frm) {
+		const fields = [...(frm.__ask_vendor_master || [])];
+		frm.__ask_vendor_master = null;
+		if (!fields.length) return;
+		// one question after the other (Vendor first, then Team (Vendor))
+		setTimeout(async () => {
+			for (const f of ["ibd_team", "vendor_team"].filter((x) => fields.includes(x))) await ask_vendor_master(frm, f);
+		}, 800);
+	},
+});
+
 frappe.ui.form.on("FTTH Payment", {
 	amount(frm) {
 		update_payment_totals(frm);
@@ -2010,11 +2107,29 @@ frappe.ui.form.on("FTTH Work Order", {
 		set_issue_type_options(frm, true);
 	},
 
+	// Date: 2026-12-30
+	// GIS picked or changed: Team (Vendor) of its Team Area at once (the server sets the same on save).
+	// 2026-12-30 (later): one mapped vendor fills it; with several, a pick outside them is cleared; with none, a pick
+	// stays (show_vendor_team then offers the list).
+	async gis(frm) {
+		const r = await frappe.xcall("emp_tracking.ftth.doctype.ftth_work_order.ftth_work_order.vendor_team_for_gis",
+			{ gis: frm.doc.gis || null });
+		frm.__vendor_gis = frm.doc.gis;
+		frm.__vendor_mapped = r.mapped || [];
+		if (r.vendor_team) {
+			await frm.set_value("vendor_team", r.vendor_team);
+		} else if (frm.__vendor_mapped.length && !frm.__vendor_mapped.includes(frm.doc.vendor_team)) {
+			await frm.set_value("vendor_team", "");
+		}
+		show_vendor_team(frm);
+	},
+
 	refresh(frm) {
 		show_section_name(frm);  // 2026-12-14: Section Name shown before saving
 		set_issue_reason_options(frm, false);  // 2026-12-19
 		set_issue_type_options(frm, false);  // 2026-12-22
 		tint_sections(frm);  // 2026-12-23: light colour per section
+		show_vendor_team(frm);  // 2026-12-30: Team (Vendor) visible even while empty
 		live_fiber_used(frm);  // 2026-12-23: Fiber Used (A−B) and the Distance Used values while typing
 		// 2026-12-23: the Billing Year the saved HOTO Date gives (or this year's), so hoto_date() knows the default
 		frm.__billing_year_default = financial_year(frm.doc.hoto_date || frappe.datetime.get_today());

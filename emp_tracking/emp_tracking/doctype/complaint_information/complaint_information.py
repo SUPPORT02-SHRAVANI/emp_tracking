@@ -98,6 +98,11 @@
 #               taken from it only when it names an Area (locality).
 #   2026-12-26  Area Manager (Login) follows the Area Manager picked (set_login_from_manager): NOC picks
 #               only the person; the login (who sees the complaint and gets the bell) comes from them.
+#   2026-12-30  check_restore_photos(): Fiber Restored only once the Splicer / Assistant Splicer's photos are in
+#               (A end + B end for fibre pulling Yes, the one photo for No), so the Area Manager and the NOC
+#               executive can check them before the NOC informs the operator (user: "after the splicer and rider
+#               will upload the snap, the area manager and NOC executive will view the images and then send to
+#               operator"; chose "Photos required + AM review"). Vendor complaints are left out (no splicer).
 # ---------------------------------------------------------------------------------------------
 
 import json
@@ -174,6 +179,7 @@ class ComplaintInformation(Document):
 		self.set_default_team()
 		self.validate_operator_fields()
 		self.set_people()
+		self.check_restore_photos()  # 2026-12-30
 		self.stamp_workflow_times()
 		self.set_times_and_sla()
 		self.set_unique_cut()
@@ -249,6 +255,27 @@ class ComplaintInformation(Document):
 			return
 		self.maintenance_team = frappe.db.get_value("Maintenance Team",
 			{"area": self.team_area, "team_type": "RKBG", "status": "Active"}, "name")
+
+	# Date: 2026-12-30
+	def check_restore_photos(self):
+		"""Moving to Fiber Restored needs the field team's photos (user: the Splicer and Assistant Splicer upload
+		the snaps, then the Area Manager and the NOC executive view them and the NOC sends to the operator).
+		Fibre pulling Yes: A end + B end photo; No: the one photo (PHOTO_PULLING, added from the mobile app,
+		field_job_photo). Only checked on the move itself, so older restored complaints still save. A vendor
+		complaint has no Splicer / Assistant Splicer to upload from the app, so it is not held up."""
+		if self.workflow_state != "Fiber Restored" or self.maintenance_responsibility == "Vendor":
+			return
+		before = self.get_doc_before_save()
+		if before and before.workflow_state == "Fiber Restored":
+			return
+		if self.fibre_pulling_required not in PULLING_CHOICES:
+			frappe.throw(_("Fiber Restored needs the field team's photos first: the Splicer / Assistant Splicer "
+				"answers Fibre Pulling Required? and adds the photos in the mobile app."), title=_("Photos missing"))
+		if not _photos_done(self):
+			frappe.throw(_("Fiber Restored needs the field team's photos first: {0}. The Splicer / Assistant "
+				"Splicer adds them in the mobile app.").format(
+				_("A end and B end photo") if self.fibre_pulling_required == "Yes" else _("one photo of the work")),
+				title=_("Photos missing"))
 
 	# Date: 2026-11-26
 	def clear_people_for_vendor(self):

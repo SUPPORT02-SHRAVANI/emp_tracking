@@ -4,6 +4,239 @@ d# Changelog
 
 Created 2026-10-21. Earlier changes are recorded in git history and in the change logs inside each file.
 
+## 2026-12-30: Default Shift no longer disappears on save
+
+- **Summary:** The Employee save rule cleared Default Shift whenever Mode of Attendance was not "Mobile App" and the shift was one of the two app shifts (the only shifts on main). Now it clears it only when the mode changes from "Mobile App" to something else, so a shift HR picks for a Unolo / Biometric employee stays.
+- **Reason:** User, 2026-12-30, screenshot of Amar Rajendra Belapurkar (main, Mode of Attendance Unolo): "on selected default shift and saving it is still disappearing".
+- **Files or modules affected:** `emp_tracking/app_attendance.py` (`employee_before_save`, new `_left_mobile_app`).
+- **Testing:** `py_compile` passed. On newsite.local (rolled back): an employee with a blank mode kept a picked Office shift after saving; switching to Mobile App kept it; switching Mobile App → Unolo cleared it.
+- **Pending items:**
+  - Needs a deploy to main.
+  - HRMS's auto attendance covers every employee with a Default Shift. So a Unolo / Biometric employee given an app shift can be marked Absent on days without an app Checkin.
+  - Not checked in a browser.
+
+## 2026-12-30: Employee Type is the one Field / Office field (Work Type follows it)
+
+- **Summary:**
+  - Employee Type (Field Employee / Office Employee) stays on the Employee form, and the hidden Work Type (Field / Office) now copies it on every save: Field Employee → Field, Office Employee → Office.
+  - A patch does the same once for existing employees. Employees with a blank Employee Type keep their Work Type.
+  - The dashboard hours split, the Field Staff reports, the tracking watchdog and the mobile app still read Work Type, so they now all follow Employee Type without code changes.
+- **Reason:** User, 2026-12-30: "employee type i mean field or office and work type means the same keep one".
+- **Files or modules affected:** `emp_tracking/app_attendance.py` (`EMPLOYEE_TYPE_TO_WORK_TYPE`, `work_type_for`, `sync_work_type`, called from `employee_before_save`), `emp_tracking/patches/work_type_from_employee_type.py` (new), `emp_tracking/patches.txt`, `emp_tracking/emp_tracking/page/workforce_dashboard/setup.py` (comment only).
+- **Testing:**
+  - `py_compile` passed. On newsite.local `bench migrate` ran the patch with no errors. Result: 98 Field Employee / Field and 26 Office Employee / Office; 3 with no Employee Type left as they were.
+  - Switching an Office Employee to Field Employee and saving set Work Type to Field, and switching back set it to Office (rolled back).
+  - Main data read only: all 118 active employees have an Employee Type (89 Field, 20 Office). Work Type was blank for 109 and conflicting for 1 (Office Employee with Work Type Field).
+- **Pending items:**
+  - On main, after deploy, the dashboard's GPS guess for those 109 is replaced by their Employee Type. The 1 conflicting employee becomes Office, which also stops the app's location-hours tracking for them unless their designation is a field one.
+  - Not checked in a browser or on a phone.
+
+## 2026-12-30: Fields hidden on the work order and Employee forms
+
+- **Summary:**
+  - Fields hidden on the form only. The fields and every value stay in the database, so the importers, reports and server logic keep working:
+    - **Work order:** KMZ Route (drop-down) and KMZ Route Length; Re-work Required Date and Next Action / Suggestion (Site status & issues).
+    - **Employee (custom fields):** Work Type and Photo Required at Punch. Work Type is also off the list's standard filters.
+  - KMZ Route is still filled by the server's route match.
+  - A Work Type already set still counts for the field / office hours (metrics.py).
+- **Reason:** User, 2026-12-30, screenshots: KMZ Route drop-down "no need of this"; Re-work Required Date and Next Action marked "remove this"; Employee Work Type and Photo Required at Punch "no need of both".
+- **Files or modules affected:** `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.json` (hidden: 1, descriptions), `emp_tracking/emp_tracking/page/workforce_dashboard/setup.py` (CUSTOM_FIELDS Employee).
+- **Testing:**
+  - JSON load and `py_compile` passed. On newsite.local `bench migrate` ran: the four work order fields have hidden = 1, and the two Employee custom fields have hidden = 1.
+  - Main has only permlevel Property Setters on these work order fields (none that would show them again).
+  - Main data: Re-work date set on 33 work orders and Next Action on 2,704 (sheet import), all kept. Photo Required at Punch is unticked for all 118 active employees. Work Type is set for 9 (1 Field, 8 Office).
+  - Not looked at in a browser.
+- **Pending items:**
+  - The 9 employees with a Work Type keep it while it is hidden; to be cleared only if the user says so.
+  - Not committed or deployed. `setup.py` also holds the Assets Management lines that are never committed, so it needs partial staging.
+
+## 2026-12-30: Work order: KMZ File upload in the KMZ section
+
+- **Summary:** "KMZ File" (upload) and "KMZ Done" moved from the "Mail approval (Planning)" section to the **KMZ** section, next to KMZ Route. KMZ File got a description; the earlier files stay in the History tab. Behaviour unchanged: KMZ Done follows the upload; the old KMZ files stay listed.
+- **Reason:** User, 2026-12-30, screenshot of the KMZ section (KMZ Route, length 0): "here give option to upload KMZ".
+- **Files or modules affected:** `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.json` (field order, description).
+- **Testing:**
+  - JSON load passed. On newsite.local `bench migrate` ran; the order is now sb_kmz → kmz_file → kmz_done → approve_kmz → … kmz_route.
+  - No field-order Property Setter on newsite or main, so the move will show after deploy.
+  - Main keeps KMZ File / KMZ Done at permission level 1 (Property Setter), and Project Head, FTTH Manager / User and Operations Manager have write there.
+  - Not looked at in a browser.
+- **Pending items:** Not committed or deployed.
+
+## 2026-12-30: "Use this vendor in master data too?" on work orders and complaints
+
+- **Summary:**
+  - After a work order is saved with a changed **Vendor** (ibd_team), if the site's **FTTH Master Data** row has another vendor or none, a box asks "Use vendor X for this site in FTTH Master Data (FMD-…) too? It has Y there now." Yes writes Vendor + Vendor No into that row. The row is found as close_sync does it: WO number, else RKBG Link ID, else End Location under the GIS.
+  - After a complaint is saved with a changed **Mapped Vendor**, the same question is asked for its LINKID's **Network Link** (Mapped Vendor).
+  - **Team (Vendor)** asks too, for the Master Data's **Team** column, where the sheet put the vendor names. This came after the user's screenshot of Team (Vendor) "A S Enterprises": "this is not asking if want to change in master also?". Both questions come one after the other. When the site has no Master Data row, or the complaint has no LINKID, a short orange note says so instead of staying silent.
+  - The box comes 0.8 s after the save, so it follows the existing Send / mail questions.
+  - New `emp_tracking/vendor_master.py`: `vendor_master_check`, `vendor_master_apply` (POST). Both read the vendor from the saved document, never from the browser, and need write access to it. The master gets only that field, plus a comment saying who changed it and from where.
+  - **Also:** `ftth_work_order.js` had been overwritten at 11:35 by an old copy (all of today's Team (Vendor) form code gone, and a stray "oging " that broke the form on newsite). The code was restored from this session; `node --check` passes again.
+- **Reason:** User, 2026-12-30, screenshot of FTTH Master Data with empty Vendors: "if someone enters the vendor name while filling the work order or NOC anything, and then it should ask, should we use the same vendor in master data or not"; chose both masters. On main, 9,604 of 9,730 Master Data rows have no Vendor, and 3,678 of 8,237 Network Links have no Mapped Vendor.
+- **Files or modules affected:** `emp_tracking/vendor_master.py` (new), `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.js` (`ask_vendor_master`, restored `show_vendor_team` / `gis`), `emp_tracking/emp_tracking/doctype/complaint_information/complaint_information.js` (`ask_vendor_master`).
+- **Testing (newsite.local, bench execute, rolled back):**
+  - FTTH-41728 (master FMD-09737 had EVISION TELEINFRA): the check asked for DSP CORPORATE; apply wrote it; the check then asked nothing.
+  - CMP-2609-00005 → Network Link BLK-PUN-00001 (no vendor): asked, applied, and the comment was added.
+  - A NOC Head without write on the work order was refused; another doctype was refused.
+  - Team (Vendor) on FTTH-41728: asked to replace Team "Team 1" with RK TECHNOSMART NETWORKS; applied (Vendor column untouched); not asked again. A work order without a Master Data row (FTTH-01848) gave no_master.
+  - `node --check` on both forms and `py_compile` passed.
+  - **The boxes themselves were not tried in a browser.**
+- **Pending items:**
+  - Not committed or deployed.
+  - Only asked when someone changes the field on the form. A value the server sets by itself on save (Team (Vendor) from the area) is not offered.
+  - Master Data's Team column also holds "Team 1–6" (RKBG's own teams); the box shows the current value, so the user decides.
+
+## 2026-12-30: Complaint: "Registered By" and "Closed By" without "(NOC Executive)"
+
+- **Summary:** The labels "Registered By (NOC Executive)" and "Closed By (NOC Executive)" are now "Registered By" and "Closed By". The fields hold whoever did it, a NOC Head as well as an executive; each now has a description saying so. Data unchanged.
+- **Reason:** User, 2026-12-30, screenshot of a complaint registered by Rushikesh Angre: "rushi is noc head why mention as noc executive".
+- **Files or modules affected:** `emp_tracking/emp_tracking/doctype/complaint_information/complaint_information.json` (labels), `complaint_information.py` (comment only).
+- **Testing:** JSON load and `py_compile` passed. On newsite.local `bench migrate` ran and the labels are the new ones. Main has no Property Setter or Translation for these labels, so the change will show after deploy. Not looked at in a browser.
+- **Pending items:** Not committed or deployed. NOC Service Request has its own "NOC Executive" labels (another form, not changed).
+
+## 2026-12-30: Permission Settings: "Mobile app" view — what the app shows, and to whom
+
+- **Summary:**
+  - The Permission Settings page (linked from OverHead Project > Settings and NOC > Settings) has a switch, **Desk fields / Mobile app**.
+  - The Mobile app view has one row per thing the app shows on a work order (20) or a complaint (20), and one column each for **Splicer, Assistant Splicer and Area Manager**. Click a cell for ✓ (shown) or –, then Save; "Back to default" undoes it.
+  - Defaults = what the app showed before (Fiber Team photos: Area Manager only), so nothing changes until someone edits it.
+  - Saved in Field Permission Settings > `app_rules_json` (new field). Same editors as the desk grid: Project Head / FTTH Manager for work orders, NOC Manager for complaints, System Manager both.
+  - Where it applies:
+    - **work orders:** the server drops unticked fields per person (`get_my_work_orders` → `app_visibility.strip_row`). Unticked splicing photos also stop the upload button (can_upload 0), and the Fiber Team files follow their row.
+    - **Area Manager's complaint list** (`app_manager_complaints.my_complaints`): the same stripping on the server.
+    - **Field team's complaint details:** the app reads complaints straight from the REST API, so it asks `get_app_field_visibility` and hides unticked rows itself.
+  - Migrate clears the app grid's cache.
+- **Reason:** User, 2026-12-30: "in OH and NOC settings also add what to be shown on app and to whom"; chose "App tab in Permission Settings".
+- **Files or modules affected:**
+  - `emp_tracking/app_visibility.py` (new);
+  - `emp_tracking/emp_tracking/doctype/field_permission_settings/` (.json app_rules_json, .py cache);
+  - `emp_tracking/emp_tracking/page/permission_settings/` (.js mode switch and app grid, .css);
+  - `emp_tracking/ftth/field_app.py`;
+  - `emp_tracking/app_manager_complaints.py` (one block; the file was created today in another session and is not committed);
+  - `emp_tracking/field_edit_rules.py` (`after_migrate`).
+  - App: TicketsScreen, api.js (see the app's CHANGELOG).
+- **Testing (newsite.local; `bench migrate` ran; bench execute rolled back, nothing left saved):**
+  - The field exists, and the page keeps its 4 roles.
+  - Defaults keep every work order field. The grid has 20 rows × 3 columns; Fiber Team files are ticked for the Area Manager only.
+  - After unticking Team (Vendor) and the map for the Area Manager, their row lost vendor_team and latitude but kept hp.
+  - The app call returns both grids. A NOC Head was refused for the work order grid, and an unknown item was refused.
+  - Complaint RFO unticked for the Area Manager: rfo / rfo_type stripped, the rest kept. Reset restored the defaults.
+  - `py_compile`, `node --check` and the JSON load passed. App: tsc 0 errors, npm test 94/94.
+  - **Not tried in a browser (the page) or on a phone.**
+- **Pending items:**
+  - The Area Manager's complaint screen also shows whatever the app reads from other calls (History sheet); only the list rows follow the grid.
+  - The field team's photo upload and RFO entry stay available whatever the grid says (they are work steps, not details).
+  - Not committed or deployed; new APK needed for the complaint-details part.
+
+## 2026-12-30: Area Manager sees the Fiber Team's photos and Route Video in the mobile app
+
+- **Summary:**
+  - The app's work order rows for the Area Manager carry `fiber_files`: how many of Fiber ID / Reading A / Reading B snap and Route Video are uploaded. The file paths are never sent.
+  - New `work_order_fiber_files(work_order, employee)`: only for the work order's Area Manager. It returns links that work for 15 minutes without a login, served by the new guest method `work_order_file?key=…` (a 32-character random key kept in the cache). The files are private, and the app signs in as one shared API user, so an image in the app or the phone's browser could not open them otherwise. The file is sent inline.
+  - Desk (main site): checked, no change needed. The Area Manager has read on the photo fields, and the 2026-12-29 change is live. The photos show once the Fiber Team uploads them. On main only FTTH-40596 (Rahul's) has them; Amar's demo FTTH-40597 is still at Survey with no Fiber Team.
+- **Reason:** User, 2026-12-30: "fiber team ke photos area manager ko dikhna chahiye"; chose both the app and the desk.
+- **Files or modules affected:** `emp_tracking/ftth/field_app.py` (FIBER_FILE_FIELDS, `get_my_work_orders`, `work_order_fiber_files`, `work_order_file`). App: `WorkOrdersSection.tsx`, `services/api.js`, en/hi/mr (see the app's CHANGELOG).
+- **Testing (newsite.local, bench execute, rolled back):**
+  - With two files set on FTTH-01847: its Area Manager's row had fiber_files 2 and no file path; `work_order_fiber_files` gave an image link and a video link.
+  - `work_order_file` with that key sent image/jpeg inline, 20,985 bytes. A wrong key was refused, and over HTTP an unknown key gave 403.
+  - Another employee was refused.
+  - **Not tried on a phone.**
+- **Pending items:** Not committed or deployed. The app needs a new build.
+
+## 2026-12-30: Complaint: Fiber Restored only after the field team's photos; single photo visible to the Area Manager and NOC
+
+- **Summary:**
+  - `check_restore_photos()` in Complaint Information validate: moving to **Fiber Restored** is refused until the Splicer / Assistant Splicer's photos are in. Fibre pulling Yes needs the A end + B end photo; No needs the one photo. Fibre Pulling Required must be answered.
+  - Only checked on the move itself, so complaints already at Fiber Restored still save. **Vendor complaints are left out**: they have no splicer to upload from the app.
+  - `field_photo` (the one photo for fibre pulling No) was blank in every column of the sheet, so **no role** saw it. It is now visible to every complaint role, like the A / B end photos, so the Area Manager and the NOC executive can check it before "Inform Operator".
+  - `after_migrate` now clears the cached field rules, so a changed fixed rule applies right after deploy.
+  - The rest of the flow was already as the user described: Fiber Restored → NOC executive "Inform Operator" → Operator Confirmation → "Confirm Restored" → Resolved (or "Not Restored" → In Progress).
+- **Reason:** User, 2026-12-30: "after the splicer and rider will upload the snap, the area manager and NOC executive will view the images and then send to operator. Then the operator will give confirmation…"; chose "Photos required + AM review".
+- **Files or modules affected:** `emp_tracking/emp_tracking/doctype/complaint_information/complaint_information.py` (`check_restore_photos`), `emp_tracking/field_edit_rules.py` (COMPLAINT_VIEW field_photo, `after_migrate`).
+- **Testing (newsite.local, bench execute, rolled back):**
+  - On CMP-2609-00005:
+    - no answer, no photos: refused;
+    - Yes with only the A photo: refused;
+    - Yes with A + B: saved;
+    - No with the one photo: saved.
+  - A vendor complaint (CMP-2612-41731, Accepted) saved without photos; a re-save at Fiber Restored without photos also saved.
+  - After clearing the cache, field_photo is no longer hidden for Amar (Area Manager) or Abhishek (NOC Head). `bench migrate` ran with no errors.
+  - **Not tried in a browser.**
+- **Pending items:**
+  - Not committed or deployed.
+  - Vendor complaints: nobody uploads photos for them. Decide whether the Area Manager should upload on the desk.
+  - The mobile app already shows its own error message when the server refuses.
+
+## 2026-12-30: Work order: Team (Vendor) is an OH Vendor, always visible, filled from the area, else chosen from a list
+
+- **Summary:**
+  - Team (Vendor) no longer disappears. The doctype had it read only, and Frappe hides read-only fields while they are empty: on a new work order, and wherever no vendor is mapped to the area. The doctype flag is gone; the form decides (`show_vendor_team`).
+  - It now lists **OH Vendors** (the vendor master the IBD Team uses), not Fiber Teams. OH Vendor has a new **Team Area** field (Area 1–6, shown in its list and filter) that maps a vendor to an area.
+  - It is a **drop-down** (Link; was Data with comma-joined Fiber Team names):
+    - **one** active OH Vendor mapped to the GIS's Team Area: filled at once when the GIS is picked, and locked;
+    - **several**: the user picks one; the list shows only those vendors; a pick outside them is cleared;
+    - **none**: the user picks from all active OH Vendors, and the pick is kept.
+    - A hint in the empty box says which case it is.
+  - The server keeps to the same rule on save (`set_vendor_team`). `vendor_team_for_gis` gives the form the area's vendors. `refresh_vendor_team` writes only areas with exactly one vendor, so picks elsewhere stay. It runs when an OH Vendor's Team Area or Active flag changes, or the vendor is deleted (`oh_vendor.py`). Fiber Team no longer triggers it.
+  - Patch `vendor_team_to_oh_vendor` clears the old Fiber Team names saved in the field, then fills single-vendor areas.
+- **Reason:** User, 2026-12-30, screenshot of a new work order's GIS / Node section: "Here I told you to add a field name team in which the vendor will be displayed of that particular area"; then "if not picked automatically then at least give list of vendors"; then, with the drop-down showing Fiber Teams: "here vendor ke naam not fiber team" (chose OH Vendor over Maintenance Vendor).
+- **Files or modules affected:**
+  - `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.json` (vendor_team: Link to OH Vendor, not read only), `ftth_work_order.py` (`set_vendor_team`, `mapped_teams`, `vendor_team_of`, `vendor_team_for_gis`, `refresh_vendor_team`), `ftth_work_order.js` (`gis` trigger, `show_vendor_team`);
+  - `ftth/doctype/oh_vendor/oh_vendor.json` (team_area), `oh_vendor.py` (on_update / after_delete);
+  - `ftth/doctype/fiber_team/fiber_team.py` (re-fill removed);
+  - `ftth/patches/vendor_team_to_oh_vendor.py` (new), `ftth/patches/fill_vendor_team.py` (reloads OH Vendor), `patches.txt`.
+- **Testing (newsite.local):**
+  - `py_compile`, `node --check` and the JSON loads passed.
+  - `bench migrate` ran the patch: before, 258 × "Amrut Rathod" + 2757 empty; after, 3015 empty (no OH Vendor has an area yet).
+  - The meta shows vendor_team as a Link to OH Vendor, and OH Vendor has team_area.
+  - In `bench execute`, rolled back afterwards:
+    - none mapped (Area 1): the pick A S Enterprises was kept;
+    - a Fiber Team name (Amrut Rathod) was refused by the link check;
+    - A S Comunication mapped to Area 1: the 258 Area 1 work orders were re-filled with it; a different pick gave A S Comunication back;
+    - two vendors in Area 1: Abaso bhagat kept, A S Enterprises (not in the area) cleared;
+    - Abaso bhagat set inactive: dropped from the area's list;
+    - Area 6 (none): no vendor, empty list.
+  - (Earlier the same day, the Fiber Team version passed the same kinds of checks; superseded.)
+  - **Not tried in a browser** (the drop-down, the hint, the lock).
+- **Pending items:**
+  - On the main site no OH Vendor has a Team Area, so until Area 1–6 is set on the OH Vendors, every work order offers the full list of active OH Vendors.
+  - When a vendor is taken out of an area, work orders keep the value they had (an earlier automatic value cannot be told apart from a pick).
+  - Not committed or deployed.
+
+## 2026-12-30: Permission Settings page: the sheet's E / V grid editable on the site
+
+- **Summary:**
+  - New page **Permission Settings** (`permission-settings`), linked in OverHead Project > Settings (next to OH Settings) and NOC > Settings.
+    - It shows the grid of the user's sheet NOC_and_OH_Fields.xlsx: one row per field (in form order, grouped by tab) and one column per sheet column. The sheet's "Dashrath Yewale" column is named **Senior Operations & Maintenance Manager** (role Management; user: "instead of dashrath use this Senior Operations & Maintenance Manager"). A cell is **E** (edit), **V** (view only) or **–** (not shown to that role); clicking cycles E → V → –.
+    - Buttons: Save; Back to sheet (drops the saved grid); search by field or tab.
+    - The page says whether the form is "As in the sheet" or "Changed on this site".
+  - Who may change which grid: Project Head / FTTH Manager the work order grid, NOC Manager the complaint grid, System Manager both. The server checks it again.
+  - The grid is saved in the new Single doctype **Field Permission Settings** (JSON, Version history on).
+  - `field_edit_rules.edit_rules()` / `view_rules()` give the rules in force: the fixed rules, with each saved field's sheet-column roles replaced by the grid. Roles outside the sheet's columns keep their fixed rules (e.g. Accounts' AT / HOTO / billing flow steps). The rules are cached until the next save.
+  - `locked_fields`, `hidden_fields`, the save check (`before_validate`), `after_migrate` and the complaint's "Read Only Depends On" formulas (`apply_read_only_formulas`, rebuilt on every save) all use them, so the forms, the save check and Report Maker follow a change at once.
+- **Reason:** User, 2026-12-30: "here add permission settings" (screenshot of OverHead Project > Settings with OH Settings, logged in as Pramod). Chosen: an E / V editor of the field rules.
+- **Files or modules affected:**
+  - `emp_tracking/field_edit_rules.py` (COLUMNS, GRID_EDITORS, `_effective`, `edit_rules`, `view_rules`, `get_permission_grid`, `save_permission_grid`, `reset_permission_grid`);
+  - `emp_tracking/emp_tracking/doctype/field_permission_settings/` (new);
+  - `emp_tracking/emp_tracking/page/permission_settings/` (new);
+  - `emp_tracking/emp_tracking/page/workforce_dashboard/setup.py` (sidebar links).
+- **Testing (newsite.local):**
+  - `py_compile`, `node --check` and the JSON loads passed; `bench migrate` ran.
+  - Page with roles FTTH Manager, NOC Manager, Project Head, System Manager; links in the RKBG, NOC Operations, OverHead Project and FTTH Tracker sidebars.
+  - In `bench execute`, rolled back afterwards with the rules cache cleared:
+    1. no saved grid → rules in force equal the fixed rules (both forms);
+    2. Pramod (Project Head) gets only the work order grid (143 fields, 6 columns). Cells match today's rules, e.g. Team (Vendor) V for Area Manager, Fiber ID Snap E for Fiber Team;
+    3. saving the grid unchanged → 0 fields with different edit roles;
+    4. Area Manager set to – on WO Number and V on HP → WO Number hidden for Amar, HP shown but locked; Accounts User keeps its fixed edit rights;
+    5. refused: NOC Manager on the work order grid, Area Manager, Project Head on the complaint grid; NOC Manager gets only the complaint grid;
+    6. "Back to sheet" → fixed rules again;
+    7. a value other than E / V / blank refused.
+  - **The page was not opened in a browser.**
+- **Pending items:**
+  - A column stands for all its roles: "Project Manager" sets Project Head, FTTH Manager and FTTH User together. "Splicer / Assistant Splicer" sets Splicing Team and Maintenance Agent together.
+  - Only the fields that have a rule are in the grid (the sheet's fields and those added since).
+  - Field rules only: who may open which records (Area Manager / Fiber Team / splicer limits) is unchanged.
+  - Not committed or deployed.
+
 ## 2026-12-29: Mobile app work orders: Area Managers get theirs; Team (Vendor), Vendor and Manager in the rows
 
 - **Summary:** `ftth/field_app.get_my_work_orders` (the app's FTTH work order list) also returns the open work orders whose Area Manager (`area_manager`, Field Staff name) is the person, with `my_role` "Area Manager". `work_order_photo` lets that Area Manager add the splicing photos at Splicing, as on the desk. Every row also carries `vendor_team`, `ibd_team`, `ibd_team_no`, `manager` and `manager_no` for the app card.

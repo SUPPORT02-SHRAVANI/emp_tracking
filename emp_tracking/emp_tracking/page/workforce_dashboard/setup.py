@@ -164,6 +164,10 @@ Change log:
 	            act in the complaint workflow but saw no NOC tile on the main site (user's screenshot).
 	2026-12-28  "Report Maker" page (emp_tracking/report_maker.py) in OverHead Project > FTTH and in NOC >
 	            NOC Reports (user: "make a report generator like ug-report-maker for both NOC and OH").
+	2026-12-30  "Permission Settings" page (field_edit_rules.py grid editor) in OverHead Project > Settings and
+	            NOC > Settings (user: "here add permission settings", next to OH Settings).
+	2026-12-30  Employee custom fields Work Type and Photo Required at Punch hidden on the form (user: "no need of
+	            both"); the fields and their values stay.
 """
 
 import json
@@ -257,8 +261,11 @@ CUSTOM_FIELDS = {
 			"insert_after": "custom_site"},
 	],
 	"Employee": [
+		# 2026-12-30: hidden on the Employee form (user: "no need of both", with Photo Required at Punch); the field
+		# stays, and a value already set still counts (metrics.py). Same meaning as Employee Type ("keep one"):
+		# Employee.before_save copies Field Employee / Office Employee into it (app_attendance.sync_work_type)
 		{"fieldname": "custom_work_type", "label": "Work Type", "fieldtype": "Select", "options": "\nField\nOffice",
-			"insert_after": "designation", "in_standard_filter": 1,
+			"insert_after": "designation", "in_standard_filter": 0, "hidden": 1,
 			"description": "Field: every working hour counts as field hours. Office: every working hour counts as office hours. "
 				"Blank: decided from GPS trips in the last 30 days."},
 		# 2026-11-23: "Allow Punch From Anywhere" (custom_allow_punch_from_anywhere, added 2026-10-21) removed
@@ -277,8 +284,9 @@ CUSTOM_FIELDS = {
 			"insert_after": "employee"},
 		{"fieldname": "custom_employee_type", "label": "Employee Type", "fieldtype": "Select",
 			"options": "Field Employee\nOffice Employee", "insert_after": "custom_photos_needed", "in_standard_filter": 1},
+		# 2026-12-30: hidden on the Employee form (user: "no need of both"); unticked for every active employee on main
 		{"fieldname": "custom_photo_required", "label": "Photo Required at Punch", "fieldtype": "Check",
-			"insert_after": "custom_employee_type"},
+			"insert_after": "custom_employee_type", "hidden": 1},
 		{"fieldname": "custom_expo_push_token", "label": "Expo Push Token", "fieldtype": "Data", "read_only": 1,
 			"insert_after": "user_id", "description": "Set by the mobile app; used to send it push notifications."},
 	],
@@ -904,6 +912,8 @@ def oh_menu():
 			# 2026-12-10: work order settings, named "OH Settings" on screen (doctype stays FTTH Settings)
 			"Settings": [
 				doctype("OH Settings", "FTTH Settings"),
+				# 2026-12-30: who may edit / view / not see each work order field (user: "here add permission settings")
+				page("Permission Settings", "permission-settings"),
 			],
 		},
 		"Emp Tracking": {
@@ -951,6 +961,8 @@ def oh_menu():
 			"Settings": [
 				doctype("RKBG Settings", "EVision Settings"),
 				doctype("Complaint List Colours", "Complaint List Colours"),
+				# 2026-12-30: who may edit / view / not see each complaint field (NOC Manager; field_edit_rules.py)
+				page("Permission Settings", "permission-settings"),
 			],
 		},
 	}

@@ -42,6 +42,11 @@ Change log:
 	            (user's request); Half Day / Absent below that. Existing sites get it from the patch
 	            emp_tracking.patches.office_shift_hours_rule.
 	2026-11-27  15 minutes' grace (user's request): Present from 8 h 45 min.
+	2026-12-30  employee_before_save also copies Employee Type into the hidden Work Type
+	            (Field Employee → Field, Office Employee → Office), so one field decides; existing
+	            Employees get it from the patch emp_tracking.patches.work_type_from_employee_type.
+	2026-12-30  Default Shift is cleared only when Mode of Attendance changes away from "Mobile App";
+	            a shift picked by hand for a Unolo / Biometric employee now stays after saving.
 """
 
 import re
@@ -151,9 +156,30 @@ def assign_default_shifts():
 			frappe.db.set_value("Employee", emp.name, "default_shift", shift)
 
 
-# Date: 2026-11-23
+# 2026-12-30: Employee Type (Field Employee / Office Employee) is the one value HR fills; the hidden
+# Work Type (Field / Office) follows it, because the dashboard hours split, the Field Staff reports, the
+# tracking watchdog and the mobile app still read Work Type (user: "they mean the same, keep one").
+EMPLOYEE_TYPE_TO_WORK_TYPE = {"Field Employee": "Field", "Office Employee": "Office"}
+
+
+def work_type_for(employee_type):
+	"""Work Type for an Employee Type; None when the Employee Type is blank (Work Type is then left alone)."""
+	return EMPLOYEE_TYPE_TO_WORK_TYPE.get((employee_type or "").strip())
+
+
+def sync_work_type(doc):
+	if not (doc.meta.has_field("custom_employee_type") and doc.meta.has_field("custom_work_type")):
+		return
+	work_type = work_type_for(doc.get("custom_employee_type"))
+	if work_type:
+		doc.custom_work_type = work_type
+
+
+# Date: 2026-11-23 (Work Type sync added 2026-12-30)
 def employee_before_save(doc, method=None):
-	"""doc_events Employee.before_save: keep Default Shift in step with Mode of Attendance."""
+	"""doc_events Employee.before_save: keep Default Shift in step with Mode of Attendance,
+	and Work Type in step with Employee Type."""
+	sync_work_type(doc)
 	if not doc.meta.has_field(MODE_FIELD):
 		return
 	if doc.get(MODE_FIELD) == MOBILE_APP:
@@ -161,9 +187,17 @@ def employee_before_save(doc, method=None):
 			shift = _shift_for(doc.name, doc.designation, _maintenance_team_leaders())
 			if shift:
 				doc.default_shift = shift
-	elif doc.default_shift in OUR_SHIFTS:
+	elif doc.default_shift in OUR_SHIFTS and _left_mobile_app(doc):
 		# Mode changed away from the app: stop HRMS from marking this employee Absent via our shift.
+		# 2026-12-30: only on that change. A shift HR picks by hand for a Unolo / Biometric employee is
+		# kept (it used to vanish on every save; user: "selected default shift, saving, still disappearing").
 		doc.default_shift = None
+
+
+def _left_mobile_app(doc):
+	"""True when this save moves Mode of Attendance off "Mobile App" (2026-12-30)."""
+	before = doc.get_doc_before_save()
+	return bool(before and before.get(MODE_FIELD) == MOBILE_APP and doc.get(MODE_FIELD) != MOBILE_APP)
 
 
 def _shift_for(employee, designation, maintenance_leaders):

@@ -102,6 +102,9 @@
 //               changing the team takes off people who are not in it.
 //   2026-12-28  History tab: who worked on the complaint and the earlier complaints on the same LINKID /
 //               Society / node (complaint_edit_request.get_complaint_background); a headline counts them.
+//   2026-12-30  After a save with a changed Mapped Vendor, asks whether to use it for the LINKID's Network Link too
+//               (ask_vendor_master; user: "if someone enters the vendor name while filling the work order or NOC
+//               anything, then it should ask, should we use the same vendor in master data or not").
 // ---------------------------------------------------------------------------------------------
 
 // Date: 2026-12-16
@@ -1384,3 +1387,41 @@ function add_next_tab_buttons(frm) {
 		tab.wrapper.append(bar);
 	});
 }
+
+// Date: 2026-12-30
+// "Use this vendor in master data too?" After a save with a changed Mapped Vendor, if the LINKID's Network Link has
+// another or no vendor, ask; Yes writes it there (emp_tracking.vendor_master). The other save questions come first.
+async function ask_vendor_master(frm) {
+	const r = await frappe.xcall("emp_tracking.vendor_master.vendor_master_check",
+		{ doctype: frm.doctype, name: frm.doc.name });
+	// 2026-12-30 (later): no LINKID / Network Link: say so instead of staying silent
+	if (r && r.no_master) {
+		frappe.show_alert({ message: __("Mapped Vendor: no LINKID (Network Link) on this complaint, so nothing to update in the master."),
+			indicator: "orange" }, 7);
+		return;
+	}
+	if (!r || !r.master) return;
+	const esc = frappe.utils.escape_html;
+	frappe.confirm(
+		__("Use vendor {0} for link {1} in {2} too? It has {3} there now.", [
+			`<b>${esc(r.vendor)}</b>`, esc(r.master_name), __(r.master),
+			r.current ? `<b>${esc(r.current)}</b>` : __("no vendor")]),
+		async () => {
+			await frappe.xcall("emp_tracking.vendor_master.vendor_master_apply",
+				{ doctype: frm.doctype, name: frm.doc.name }, "POST");
+			frappe.show_alert({ message: __("Vendor saved in {0} {1}", [__(r.master), r.master_name]), indicator: "green" });
+		}
+	);
+}
+
+frappe.ui.form.on("Complaint Information", {
+	// 2026-12-30: the Mapped Vendor changed: ask about the Network Link once the complaint is saved
+	mapped_vendor(frm) {
+		frm.__ask_vendor_master = true;
+	},
+	after_save(frm) {
+		if (!frm.__ask_vendor_master) return;
+		frm.__ask_vendor_master = false;
+		setTimeout(() => ask_vendor_master(frm), 800);
+	},
+});

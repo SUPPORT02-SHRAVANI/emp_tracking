@@ -33,11 +33,22 @@
 #               who may add the splicing photos too (work_order_photo); rows also carry vendor_team, ibd_team
 #               (+ ibd_team_no) and manager (+ manager_no) for the app card (user: "show team vendor and manager in
 #               splicer app card too"; "area manager ke field mein hoga toh aana chahiye area manager ko bhi").
+#   2026-12-30  The Area Manager sees the Fiber Team's photos (Fiber ID, Reading A / B) and Route Video in the app
+#               (user: "fiber team ke photos area manager ko dikhna chahiye"; chose the app and the desk). Rows carry
+#               fiber_files (how many are uploaded, Area Manager rows only); work_order_fiber_files() gives
+#               15-minute links (work_order_file), since those files are private and the phone has no desk login.
+#   2026-12-30  get_my_work_orders() sends each person only what the Permission Settings "Mobile app" grid shows to
+#               their column (Splicer / Assistant Splicer / Area Manager; app_visibility.strip_row); can_upload and
+#               the Fiber Team files follow the grid too (user: "in OH and NOC settings also add what to be shown on
+#               app and to whom"). Defaults = what the app showed before.
 # ---------------------------------------------------------------------------------------------
 
 import frappe
 from frappe import _
-from frappe.utils import cstr
+from frappe.utils import cstr, get_url
+
+# 2026-12-30: what the app shows, and to whom (Permission Settings, "Mobile app" view)
+from emp_tracking.app_visibility import WORK_ORDER, columns_of_roles, strip_row, visible
 
 from emp_tracking.ftth.doctype.ftth_settings.ftth_settings import SPLICING_TEAM_FIELDS
 from emp_tracking.ftth.logic import STAGE_CANCELLED, STAGE_CLOSED, STAGE_SPLICING, STAGES
@@ -62,6 +73,14 @@ LIST_FIELDS = [
 	# and manager in splicer app card too"); "team" stays the splicing team list built below
 	"vendor_team", "ibd_team", "ibd_team_no", "manager", "manager_no",
 ]
+# 2026-12-30: the Fiber Team's proof files the Area Manager may view in the app (field -> kind). They are private
+# files (uploaded on the desk), so the app gets short-lived links (work_order_fiber_files), never the file path.
+FIBER_FILE_FIELDS = {
+	"fiber_id_snap": "image", "reading_a_snap": "image", "reading_b_snap": "image", "route_video": "video",
+}
+# How long a link from work_order_fiber_files works (seconds).
+FIBER_LINK_SECONDS = 15 * 60
+FIBER_LINK_CACHE = "emp_tracking:wo_fiber_link:"
 # 2026-12-29: the work order's Area Manager (Field Staff name in area_manager) sees it in the app too (user: "area
 # manager ke field mein hoga toh aana chahiye area manager ko bhi"), and may add the splicing photos as on the desk
 AREA_MANAGER_FIELD = "area_manager"
@@ -127,19 +146,30 @@ def get_my_work_orders(employee=None):
 		"FTTH Work Order",
 		filters={"stage": ["not in", [STAGE_CLOSED, STAGE_CANCELLED]]},
 		or_filters=[[field, "in", staff] for field in [*PEOPLE_FIELDS, AREA_MANAGER_FIELD]],  # 2026-12-29: + AM
-		fields=LIST_FIELDS,
+		fields=[*LIST_FIELDS, *FIBER_FILE_FIELDS],  # 2026-12-30: + the Fiber Team files (counted, then dropped)
 		order_by="modified desc",
 		limit_page_length=200,
 	)
 	out = []
 	for row in rows:
 		team = [{"role": label, "name": row.get(field)} for field, label in PEOPLE_FIELDS.items() if row.get(field)]
-		row["my_role"] = ", ".join(_roles(row, staff))
+		my_roles = _roles(row, staff)
+		row["my_role"] = ", ".join(my_roles)
+		# 2026-12-30: the person's app columns (Splicer / Assistant Splicer / Area Manager) for the Permission
+		# Settings "Mobile app" grid (app_visibility)
+		columns = columns_of_roles(my_roles)
+		# 2026-12-30: how many Fiber Team files there are (Area Manager by default); the paths are never sent
+		row["fiber_files"] = (sum(1 for f in FIBER_FILE_FIELDS if row.get(f))
+			if visible(WORK_ORDER, "fiber_files", columns) else 0)
+		for field in FIBER_FILE_FIELDS:
+			row.pop(field, None)
 		for field in PEOPLE_FIELDS:
 			row.pop(field, None)
 		row["team"] = team
 		row["phase"] = _phase(row.stage)
-		row["can_upload"] = 1 if row.phase == "now" else 0
+		# 2026-12-30: no adding photos when the grid hides the splicing photos from this person
+		row["can_upload"] = 1 if row.phase == "now" and visible(WORK_ORDER, "splicing_photos", columns) else 0
+		strip_row(WORK_ORDER, row, columns)  # 2026-12-30: drop what this person may not see in the app
 		out.append(row)
 	# stable sort: keeps "newest first" inside each phase
 	out.sort(key=lambda r: PHASE_ORDER[r["phase"]])
@@ -216,6 +246,53 @@ def work_order_photo(work_order=None, employee=None, end=None):
 	# 2026-12-23: "waiting": both photos in, now with the Area Manager to check (sent stays 0 until they send)
 	return {"end": end, "file_url": file_doc.file_url, "stage": doc.stage, "sent": 1 if doc.stage != STAGE_SPLICING else 0,
 			"waiting": "Area Manager" if both and doc.stage == STAGE_SPLICING else None}
+
+
+# Date: 2026-12-30
+@frappe.whitelist()
+def work_order_fiber_files(work_order=None, employee=None):
+	"""The Fiber Team's photos and Route Video of a work order, for its Area Manager in the app (user: "fiber team ke
+	photos area manager ko dikhna chahiye"). Returns [{field, kind (image / video), url}] for the uploaded ones; each
+	url is a link that works for FIBER_LINK_SECONDS without a login (work_order_file), because the files are
+	private and the app signs in as one shared API user (an Image or the phone's browser cannot send its token)."""
+	employee = _check_caller(employee)
+	doc = frappe.get_doc("FTTH Work Order", _clean(work_order, _("Work Order")))
+	# 2026-12-30 (later): whoever the Permission Settings "Mobile app" grid shows them to (Area Manager by default)
+	if not visible(WORK_ORDER, "fiber_files", columns_of_roles(_roles(doc.as_dict(), set(_staff_of(employee))))):
+		frappe.throw(_("{0} may not see the Fiber Team photos of {1}").format(employee, doc.name),
+			frappe.PermissionError)
+	out = []
+	for field, kind in FIBER_FILE_FIELDS.items():
+		file_url = doc.get(field)
+		if not file_url:
+			continue
+		key = frappe.generate_hash(length=32)
+		frappe.cache.set_value(FIBER_LINK_CACHE + key, file_url, expires_in_sec=FIBER_LINK_SECONDS)
+		out.append({"field": field, "kind": kind,
+			"url": get_url(f"/api/method/emp_tracking.ftth.field_app.work_order_file?key={key}")})
+	return out
+
+
+# Date: 2026-12-30
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def work_order_file(key=None):
+	"""Send one file named by a link from work_order_fiber_files, shown in place (photo in the app, video in the
+	phone's browser). The 32-character random key is the only access check: it is made only after the Area
+	Manager check above and stops working after FIBER_LINK_SECONDS. Only files of work order fields can be sent."""
+	file_url = frappe.cache.get_value(FIBER_LINK_CACHE + cstr(key)[:64]) if key else None
+	if not file_url:
+		frappe.throw(_("This link has expired. Open the work order again."), frappe.PermissionError)
+	name = frappe.db.get_value("File", {"file_url": file_url, "attached_to_doctype": "FTTH Work Order"}, "name")
+	if not name:
+		frappe.throw(_("File not found"), frappe.DoesNotExistError)
+	file_doc = frappe.get_doc("File", name)
+	import mimetypes
+
+	frappe.local.response.filename = file_doc.file_name
+	frappe.local.response.filecontent = file_doc.get_content()
+	frappe.local.response.type = "download"
+	frappe.local.response.content_type = mimetypes.guess_type(file_doc.file_name or "")[0] or "application/octet-stream"
+	frappe.local.response.display_content_as = "inline"
 
 
 # Date: 2026-12-21 (2026-12-23: only the token lookup; the push is sent by ftth_stages.push_stage)

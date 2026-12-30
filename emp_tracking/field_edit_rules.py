@@ -50,6 +50,17 @@
 #   2026-12-29  Work order: Area Manager also views Vendor (IBD team) and Manager, and the new Vendor Number /
 #               Manager Number (user: "ibd team name and number, manager name and number should be visible in
 #               details tab of area manager"); Company Engineer + number were already his.
+#   2026-12-30  Permission Settings page (user: "here add permission settings"; chosen: an E / V editor): the
+#               sheet's grid (field x column, e / v / blank) can be changed on the site and is saved in Field
+#               Permission Settings. edit_rules() / view_rules() give the rules in force: the fixed rules below,
+#               with each saved field's sheet columns replaced by the saved grid (roles outside the sheet's
+#               columns, e.g. Accounts' flow steps, keep their fixed rules). Project Head / FTTH Manager edit the
+#               work order grid, NOC Manager the complaint grid (GRID_EDITORS); System Manager both.
+#   2026-12-30  Complaint field_photo (the one photo when fibre pulling is No) visible to every complaint role, like
+#               the A / B end photos; it was blank in every sheet column, so no one saw it (user: "the area manager
+#               and NOC executive will view the images and then send to operator").
+
+import json
 
 import frappe
 from frappe import _
@@ -210,6 +221,7 @@ COMPLAINT_VIEW = _rules(
 		"longitude", "gis_node_id", "node_a", "node_b", "fibre_pulling_required", "rfo_type", "a_end_photo",
 		"b_end_photo", "evision_closed_on", "call_assigned_on", "evision_mttr", "evision_sla",
 		"waiting_for_confirmation", "company_mttr", "company_sla", "aging",
+		"field_photo",  # 2026-12-30: was in the "no role" group below (no one saw it)
 	)),
 	# every role but NOC Head (the executives)
 	(("Area Manager", "Maintenance Agent", "NOC Manager", "Operations Manager", "Splicing Team"), (
@@ -239,7 +251,7 @@ COMPLAINT_VIEW = _rules(
 	)),
 	# no role in the sheet (blank in every column)
 	((), (
-		"operatorcustomer", "link_as_reported", "closure_remarks", "field_photo", "delay_remarks",
+		"operatorcustomer", "link_as_reported", "closure_remarks", "delay_remarks",
 	)),
 )
 
@@ -327,6 +339,86 @@ SHEET_ROLES = {
 		"Fiber Team", "Splicing Team"},
 }
 
+# 2026-12-30: the sheet's columns, in its order, with the roles each stands for (the mapping at the top of this
+# file). The Permission Settings grid has one column per entry; a cell gives "e" / "v" / "" to all its roles.
+COLUMNS = {
+	WORK_ORDER: [
+		# 2026-12-30: the sheet's "Dashrath Yewale" column, named by its post (user: "instead of dashrath use this
+		# Senior Operations & Maintenance Manager"); same role. Saved grids use this label (none saved before it).
+		("Senior Operations & Maintenance Manager", ("Management",)),
+		("Project Manager", ("Project Head", "FTTH Manager", "FTTH User")),
+		("Manager: Operations & Field", ("Operations Manager",)),
+		("Area Manager", ("Area Manager",)),
+		("Fiber Team (Vendor)", ("Fiber Team",)),
+		("Splicer", ("Splicing Team",)),
+	],
+	COMPLAINT: [
+		("NOC Head", ("NOC Manager",)),
+		("NOC", ("NOC Head",)),
+		("Manager: Operations & Field", ("Operations Manager",)),
+		("Area Manager", ("Area Manager",)),
+		("Splicer / Assistant Splicer", ("Splicing Team", "Maintenance Agent")),
+	],
+}
+# 2026-12-30: who may change each grid on the Permission Settings page (System Manager: both)
+GRID_EDITORS = {WORK_ORDER: {"Project Head", "FTTH Manager"}, COMPLAINT: {"NOC Manager"}}
+SETTINGS = "Field Permission Settings"
+RULES_CACHE_KEY = "emp_tracking:field_permission_rules"
+GRID_VALUES = ("e", "v", "")
+
+
+# Date: 2026-12-30
+def _saved_grid():
+	"""The grid saved on the Permission Settings page: {doctype: {field: {column label: "e" | "v" | ""}}}."""
+	if not frappe.db.exists("DocType", SETTINGS):
+		return {}
+	raw = frappe.db.get_single_value(SETTINGS, "rules_json")
+	try:
+		return json.loads(raw) if raw else {}
+	except ValueError:
+		frappe.log_error(title="emp_tracking: Field Permission Settings JSON unreadable")
+		return {}
+
+
+# Date: 2026-12-30
+def _effective():
+	"""{"edit": {doctype: {field: roles}}, "view": {...}} in force: the fixed RULES / VIEW, and for every field in
+	the saved grid its sheet columns' roles replaced by the grid (e -> edit + view, v -> view). Roles outside the
+	sheet's columns keep their fixed rules. Cached until the next save (clear_rules_cache)."""
+	cached = frappe.cache.get_value(RULES_CACHE_KEY)
+	if cached:
+		return cached
+	grid = _saved_grid()
+	out = {"edit": {}, "view": {}}
+	for doctype in (COMPLAINT, WORK_ORDER):
+		edit = {f: set(r) for f, r in RULES.get(doctype, {}).items()}
+		view = {f: set(r) for f, r in VIEW.get(doctype, {}).items()}
+		columns = dict(COLUMNS[doctype])
+		column_roles = {r for roles in columns.values() for r in roles}
+		for f, cells in (grid.get(doctype) or {}).items():
+			e = {r for col, v in cells.items() if v == "e" for r in columns.get(col, ())}
+			v = {r for col, val in cells.items() if val in ("e", "v") for r in columns.get(col, ())}
+			edit[f] = (edit.get(f, set()) - column_roles) | e
+			view[f] = (view.get(f, set()) - column_roles) | v
+		out["edit"][doctype] = {f: sorted(r) for f, r in edit.items()}
+		out["view"][doctype] = {f: sorted(r) for f, r in view.items()}
+	frappe.cache.set_value(RULES_CACHE_KEY, out)
+	return out
+
+
+def edit_rules(doctype):
+	"""2026-12-30: {field: frozenset(roles that may edit it)} in force (fixed RULES + saved grid)."""
+	return {f: frozenset(r) for f, r in _effective()["edit"].get(doctype, {}).items()}
+
+
+def view_rules(doctype):
+	"""2026-12-30: {field: frozenset(roles that may see it)} in force (fixed VIEW + saved grid)."""
+	return {f: frozenset(r) for f, r in _effective()["view"].get(doctype, {}).items()}
+
+
+def clear_rules_cache():
+	frappe.cache.delete_value(RULES_CACHE_KEY)
+
 
 # Level-0 rights for the roles the sheet added (after_migrate). Field locks above do the rest.
 ROLE_PERMS = {
@@ -345,6 +437,12 @@ def after_migrate():
 	Never fails the deploy; errors go to the Error Log."""
 	from emp_tracking.ftth_stages import _grant, apply_field_levels
 
+	# 2026-12-30: the cached rules were built from the code before this deploy; a changed fixed rule (e.g.
+	# field_photo now visible) must take effect at once
+	clear_rules_cache()
+	from emp_tracking.app_visibility import clear_app_cache
+
+	clear_app_cache()  # 2026-12-30: the mobile app's grid (app_visibility.APP_ITEMS defaults) too
 	try:
 		for doctype, perms in ROLE_PERMS.items():
 			if not frappe.db.exists("DocType", doctype):
@@ -352,7 +450,7 @@ def after_migrate():
 			meta = frappe.get_meta(doctype)
 			for role, ptypes in perms.items():
 				_grant(doctype, role, ptypes)
-				for f, allowed in RULES[doctype].items():
+				for f, allowed in edit_rules(doctype).items():  # 2026-12-30: rules in force (was RULES)
 					df = meta.get_field(f)
 					if role in allowed and df and df.fieldtype == "Link" and df.options:
 						_grant(df.options, role, ("select", "read"))
@@ -380,9 +478,10 @@ def apply_read_only_formulas():
 	Built from the doctype's own formula (DocField) each time, so running it again changes nothing."""
 	from frappe.custom.doctype.property_setter.property_setter import make_property_setter
 
-	for doctype, rules in RULES.items():
+	for doctype in RULES:
 		if not frappe.db.exists("DocType", doctype):
 			continue
+		rules = edit_rules(doctype)  # 2026-12-30: rules in force (saved grid included)
 		own = dict(frappe.get_all("DocField", filters={"parent": doctype, "read_only_depends_on": ["is", "set"]},
 			fields=["fieldname", "read_only_depends_on"], as_list=True))
 		for fieldname, original in own.items():
@@ -410,7 +509,7 @@ def locked_fields(doctype, user=None):
 	roles = set(frappe.get_roles(user))
 	if _exempt(user, roles):
 		return []
-	return sorted(f for f, allowed in RULES.get(doctype, {}).items() if not allowed & roles)
+	return sorted(f for f, allowed in edit_rules(doctype).items() if not allowed & roles)  # 2026-12-30: was RULES
 
 
 # Date: 2026-12-28
@@ -423,7 +522,7 @@ def hidden_fields(doctype, user=None):
 	roles = set(frappe.get_roles(user))
 	if _exempt(user, roles) or not roles & SHEET_ROLES.get(doctype, set()):
 		return []
-	view, edit = VIEW.get(doctype, {}), RULES.get(doctype, {})
+	view, edit = view_rules(doctype), edit_rules(doctype)  # 2026-12-30: rules in force (was VIEW / RULES)
 	return sorted(f for f, allowed in view.items() if not (allowed & roles or edit.get(f, frozenset()) & roles))
 
 
@@ -460,7 +559,7 @@ def before_validate(doc, method=None):
 	roles = set(frappe.get_roles(user))
 	if _exempt(user, roles):
 		return
-	rules = RULES.get(doc.doctype, {})
+	rules = edit_rules(doc.doctype)  # 2026-12-30: rules in force (was RULES)
 	meta = frappe.get_meta(doc.doctype)
 	# only fields someone may edit; "nobody" fields are filled by Extract & Fill and the server
 	check = [f for f, allowed in rules.items()
@@ -475,3 +574,117 @@ def before_validate(doc, method=None):
 	frappe.throw(
 		_("You may not change {0}. Your role can only view these fields.").format(frappe.bold(labels)),
 		frappe.PermissionError, title=_("Not allowed"))
+
+
+# ------------------------------------------------------------------------------------------------------------
+# Permission Settings page (2026-12-30; emp_tracking/page/permission_settings)
+# ------------------------------------------------------------------------------------------------------------
+
+# Date: 2026-12-30
+def _grid_doctypes(user=None):
+	"""The grids this user may change: System Manager / Administrator both, else per GRID_EDITORS."""
+	user = user or frappe.session.user
+	roles = set(frappe.get_roles(user))
+	if user == "Administrator" or "System Manager" in roles:
+		return [WORK_ORDER, COMPLAINT]
+	return [dt for dt in (WORK_ORDER, COMPLAINT) if roles & GRID_EDITORS[dt]]
+
+
+def _check_grid(doctype):
+	if doctype not in (WORK_ORDER, COMPLAINT):
+		frappe.throw(_("Unknown form {0}").format(cstr(doctype)[:60]))
+	if doctype not in _grid_doctypes():
+		frappe.throw(_("You may not change the field permissions of {0}.").format(_(doctype)), frappe.PermissionError)
+
+
+def _grid_fields(doctype):
+	"""Fields shown in the grid, in form order: those with a rule (fixed or saved) that the form still has."""
+	ruled = set(RULES.get(doctype, {})) | set(VIEW.get(doctype, {})) | set((_saved_grid().get(doctype) or {}))
+	meta = frappe.get_meta(doctype)
+	out, tab, section = [], _("Details"), ""
+	for df in meta.fields:
+		if df.fieldtype == "Tab Break":
+			tab, section = _(df.label or ""), ""
+		elif df.fieldtype == "Section Break":
+			section = _(df.label or "")
+		elif df.fieldname in ruled:
+			out.append({"fieldname": df.fieldname, "label": _(df.label or df.fieldname), "tab": tab,
+						"section": section, "fieldtype": df.fieldtype})
+	return out
+
+
+# Date: 2026-12-30
+@frappe.whitelist()
+def get_permission_grid(doctype=None):
+	"""The grid for the Permission Settings page: grids this user may change, the columns, the fields and each
+	cell as now in force ("e" edit, "v" view, "" hidden). A field outside the view rules is visible to all: "v"."""
+	allowed = _grid_doctypes()
+	if not allowed:
+		frappe.throw(_("Not permitted"), frappe.PermissionError)
+	doctype = doctype if doctype in allowed else allowed[0]
+	edit, view = edit_rules(doctype), view_rules(doctype)
+	columns = COLUMNS[doctype]
+	rows = []
+	for f in _grid_fields(doctype):
+		cells = {}
+		for label, roles in columns:
+			roles = set(roles)
+			if roles & edit.get(f["fieldname"], frozenset()):
+				cells[label] = "e"
+			elif f["fieldname"] not in view or roles & view[f["fieldname"]]:
+				cells[label] = "v"
+			else:
+				cells[label] = ""
+		rows.append({**f, "cells": cells})
+	return {"doctype": doctype, "doctypes": allowed, "columns": [label for label, _r in columns], "rows": rows,
+			"customised": bool((_saved_grid().get(doctype) or {}))}
+
+
+# Date: 2026-12-30
+@frappe.whitelist(methods=["POST"])
+def save_permission_grid(doctype=None, cells=None):
+	"""Save the grid of `doctype` (all its rows): cells = {field: {column: "e" | "v" | ""}}. Replaces the saved grid
+	of that form; the other form's grid is kept. The complaint's "Read Only Depends On" formulas follow at once."""
+	_check_grid(doctype)
+	cells = frappe.parse_json(cells) if isinstance(cells, str) else (cells or {})
+	fields = {f["fieldname"] for f in _grid_fields(doctype)}
+	labels = [label for label, _r in COLUMNS[doctype]]
+	clean = {}
+	for f, row in cells.items():
+		if f not in fields or not isinstance(row, dict):
+			frappe.throw(_("Unknown field {0}").format(cstr(f)[:60]))
+		clean[f] = {}
+		for label in labels:
+			value = cstr(row.get(label, "")).lower()
+			if value not in GRID_VALUES:
+				frappe.throw(_("Use E, V or blank (field {0}, column {1})").format(f, label))
+			clean[f][label] = value
+	_store_grid(doctype, clean)
+	return get_permission_grid(doctype)
+
+
+# Date: 2026-12-30
+@frappe.whitelist(methods=["POST"])
+def reset_permission_grid(doctype=None):
+	"""Back to the sheet's fixed rules for `doctype` (its saved grid removed)."""
+	_check_grid(doctype)
+	_store_grid(doctype, None)
+	return get_permission_grid(doctype)
+
+
+def _store_grid(doctype, grid):
+	"""Write the grid of one form into Field Permission Settings (None removes it). Written with ignore_permissions:
+	the page's own check (_check_grid) decides who may; the Single's Version history records who changed what."""
+	saved = _saved_grid()
+	if grid:
+		saved[doctype] = grid
+	else:
+		saved.pop(doctype, None)
+	settings = frappe.get_single(SETTINGS)
+	settings.rules_json = json.dumps(saved, indent=1, sort_keys=True)
+	settings.flags.ignore_permissions = True
+	settings.save()
+	clear_rules_cache()
+	# the complaint form's own "Read Only Depends On" formulas are rebuilt from the rules (apply_read_only_formulas)
+	apply_read_only_formulas()
+	frappe.clear_cache(doctype=doctype)

@@ -10,6 +10,7 @@
  "field_order": [
   "team_name",
   "contact_no",
+  "team_area",
   "is_active"
  ],
  "fields": [
@@ -27,6 +28,15 @@
    "fieldtype": "Data",
    "in_list_view": 1,
    "label": "Contact No"
+  },
+  {
+   "description": "The area (Area 1-6) this vendor works. A work order whose GIS Node is in this area shows this vendor as Team (Vendor); with several vendors in one area the user picks one of them.",
+   "fieldname": "team_area",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Team Area",
+   "options": "Team Area"
   },
   {
    "default": "1",
@@ -50,7 +60,7 @@
    "link_fieldname": "vendor"
   }
  ],
- "modified": "2026-12-19 20:00:00.000000",
+ "modified": "2026-12-30 15:00:00.000000",
  "modified_by": "Administrator",
  "module": "FTTH",
  "name": "OH Vendor",
@@ -94,6 +104,7 @@
   }
  ],
  "quick_entry": 1,
+ "search_fields": "team_area",
  "sort_field": "team_name",
  "sort_order": "ASC",
  "states": [],

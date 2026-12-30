@@ -518,9 +518,10 @@
    "read_only_depends_on": "eval:!['Awaiting Operator Confirmation','Resolved','Closed'].includes(doc.workflow_state)"
   },
   {
+   "description": "The NOC person (NOC Head or executive) who closed it.",
    "fieldname": "closed_by",
    "fieldtype": "Data",
-   "label": "Closed By (NOC Executive)",
+   "label": "Closed By",
    "read_only": 1
   },
   {
@@ -653,9 +654,10 @@
    "fieldtype": "Column Break"
   },
   {
+   "description": "The NOC person (NOC Head or executive) who registered it.",
    "fieldname": "registered_by",
    "fieldtype": "Data",
-   "label": "Registered By (NOC Executive)",
+   "label": "Registered By",
    "read_only": 1
   },
   {
@@ -858,7 +860,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-26 21:00:00.000000",
+ "modified": "2026-12-30 17:00:00.000000",
  "modified_by": "Administrator",
  "module": "Emp Tracking",
  "name": "Complaint Information",

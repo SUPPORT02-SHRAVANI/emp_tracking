@@ -149,4 +149,8 @@ emp_tracking.patches.complaint_area_manager_login
 emp_tracking.ftth.patches.fill_vendor_team
 # 2026-12-29: new work order fields Vendor Number and Manager Number filled from the OH Vendor / Field Staff
 emp_tracking.ftth.patches.fill_contact_numbers
+# 2026-12-30: Team (Vendor) links to OH Vendor (was Fiber Team): old Fiber Team names cleared, single-vendor areas filled
+emp_tracking.ftth.patches.vendor_team_to_oh_vendor
+# 2026-12-30: one field: hidden Work Type copies Employee Type (Field Employee -> Field, Office Employee -> Office)
+emp_tracking.patches.work_type_from_employee_type
 

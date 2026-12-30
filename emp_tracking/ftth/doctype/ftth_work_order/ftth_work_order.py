@@ -115,6 +115,13 @@
 #   2026-12-29  set_manager_no(): new field Manager Number, the Manager's Field Staff Contact No, else that Field
 #               Staff's Employee's mobile (user: "manager name and number should be visible in details tab of area
 #               manager"). Vendor Number (ibd_team_no) is fetched from the OH Vendor by the doctype itself.
+#   2026-12-30  vendor_team_for_gis(): the form fills Team (Vendor) as soon as the GIS is picked (it was set only
+#               on save, and read-only empty fields are hidden, so the user saw no Team field; screenshot).
+#   2026-12-30  Team (Vendor) is a Fiber Team link: one team mapped to the area fills it (locked); otherwise the user
+#               picks from the list and the pick is kept (user: "if not picked automatically then at least give list
+#               of vendors"). mapped_teams(); set_vendor_team / refresh_vendor_team keep picks.
+#   2026-12-30  Team (Vendor) links to OH Vendor, not Fiber Team (user: "here vendor ke naam not fiber team"; chose
+#               OH Vendor). mapped_teams() reads the active OH Vendors whose new Team Area is the GIS Node's.
 
 import io
 import json
@@ -482,10 +489,16 @@ class FTTHWorkOrder(Document):
 
 	# Date: 2026-12-29
 	def set_vendor_team(self):
-		"""Team (Vendor): the Fiber Team(s) mapped to the GIS Node's Team Area (Fiber Team > Team Area). Always
-		recalculated, so it follows the node and the Fiber Team master; empty when nothing is mapped."""
+		"""Team (Vendor): the vendor mapped to the GIS Node's Team Area (2026-12-30: OH Vendor > Team Area; was
+		Fiber Team > Team Area). 2026-12-30 (user: "if not picked automatically then at least give list of
+		vendors"; the field is a link): exactly one vendor mapped -> that vendor, always; several -> the user's pick
+		is kept if it is one of them, else emptied; none -> the user's pick from all OH Vendors is kept."""
 		team_area = frappe.db.get_value("GIS Node", self.gis, "team_area") if self.gis else None
-		self.vendor_team = vendor_team_of(team_area)
+		mapped = mapped_teams(team_area)
+		if len(mapped) == 1:
+			self.vendor_team = mapped[0]
+		elif mapped and self.vendor_team not in mapped:
+			self.vendor_team = None
 
 	# Date: 2026-12-04
 	def set_manager_user(self):
@@ -850,20 +863,43 @@ def nearby_kmz_points(name):
 
 
 # Date: 2026-12-29
-def vendor_team_of(team_area):
-	"""Team (Vendor) of a work order: the names of the Fiber Teams mapped to `team_area` (Fiber Team > Team
-	Area), comma separated; "" when none (or no Team Area)."""
+def mapped_teams(team_area):
+	"""The vendors (record names) mapped to `team_area`; [] when none.
+	2026-12-30: the active OH Vendors whose Team Area it is (was Fiber Team > Team Area; user: "here vendor ke naam
+	not fiber team")."""
 	if not team_area:
-		return ""
-	names = frappe.get_all("Fiber Team", filters={"team_area": team_area}, pluck="team_name", order_by="team_name")
-	return ", ".join(n for n in names if n)
+		return []
+	return frappe.get_all("OH Vendor", filters={"team_area": team_area, "is_active": 1}, pluck="name",
+		order_by="name")
+
+
+def vendor_team_of(team_area):
+	"""Team (Vendor) the area gives by itself: its vendor when exactly one is mapped, else "" (2026-12-30: was
+	the comma-joined names; the field is a link now and the user picks when it is not one vendor)."""
+	mapped = mapped_teams(team_area)
+	return mapped[0] if len(mapped) == 1 else ""
+
+
+# Date: 2026-12-30
+@frappe.whitelist()
+def vendor_team_for_gis(gis=None):
+	"""For the form while the GIS is picked: {"vendor_team" (the area's own team, or ""), "mapped" (the teams mapped
+	to its area), "team_area"} of that GIS Node; the same rule as set_vendor_team on save. Needs read access to work
+	orders."""
+	frappe.has_permission("FTTH Work Order", "read", throw=True)
+	team_area = frappe.db.get_value("GIS Node", gis, "team_area") if gis else None
+	mapped = mapped_teams(team_area)
+	return {"vendor_team": mapped[0] if len(mapped) == 1 else "", "mapped": mapped, "team_area": team_area or ""}
 
 
 # Date: 2026-12-29
 def refresh_vendor_team(team_areas=None):
 	"""Re-fill Team (Vendor) on saved work orders whose GIS Node is in `team_areas` (all work orders when None),
-	without saving them (no modified date, stage or notifications touched). Called when a Fiber Team's Team
-	Area changes (fiber_team.py) and by the patch that fills the new field."""
+	without saving them (no modified date, stage or notifications touched). Called when an OH Vendor's Team
+	Area or Active flag changes (oh_vendor.py; was Fiber Team until 2026-12-30) and by the patches that fill
+	the field.
+	2026-12-30: only areas with exactly one Fiber Team are written; elsewhere the work orders keep what was picked
+	by hand (or filled before), since a pick cannot be told apart from an earlier automatic value."""
 	filters = {"team_area": ["in", list(team_areas)]} if team_areas is not None else {}
 	if team_areas is not None and not team_areas:
 		return 0
@@ -871,6 +907,8 @@ def refresh_vendor_team(team_areas=None):
 	count = 0
 	for team_area in {n.team_area for n in nodes}:
 		value = vendor_team_of(team_area)
+		if not value:
+			continue  # 2026-12-30: no single team for this area: picks are kept
 		gis = [n.name for n in nodes if n.team_area == team_area]
 		# compared here, not in SQL: an empty (NULL) vendor_team never matches "!=" there
 		for wo in frappe.get_all("FTTH Work Order", filters={"gis": ["in", gis]}, fields=["name", "vendor_team"]):
