@@ -338,7 +338,7 @@
    "in_list_view": 1,
    "in_standard_filter": 1,
    "label": "Stage",
-   "options": "\nSurvey by Area Manager\nB End Approval by Project Head\nFiber Team Assignment by Area Manager\nFiber Work by Fiber Team\nSplicer Assignment by Area Manager\nSplicing by Splicing Team\nFinal Details by Project Head\nAT & HOTO by Accounts\nBilling by Accounts\nClosed\nCancelled",
+   "options": "\nSurvey by Area Manager\nB End Approval by Project Head\nFiber Team Assignment by Area Manager\nFiber Work by Fiber Team\nSplicer Assignment by Area Manager\nSplicing by Splicing Team\nFinal Details by Project Head\nAT & HOTO by Senior O&M Manager\nBilling by Accounts\nClosed\nCancelled",
    "read_only": 1
   },
   {
@@ -1068,7 +1068,7 @@
    "label": "Distances"
   },
   {
-   "description": "Leave blank if same as Survey distance",
+   "description": "Filled on save from the Fiber Team's readings (Reading A \u2212 Reading B); a value typed here is kept. Blank: same as Survey distance",
    "fieldname": "final_distance",
    "fieldtype": "Float",
    "label": "Final Distance (m)",
@@ -1097,6 +1097,7 @@
   {
    "fieldname": "eff_final_distance",
    "fieldtype": "Float",
+   "hidden": 1,
    "in_list_view": 1,
    "label": "Final Distance Used (m)",
    "precision": "0",
@@ -1105,6 +1106,7 @@
   {
    "fieldname": "eff_shared_distance",
    "fieldtype": "Float",
+   "hidden": 1,
    "label": "Shared Distance Used (m)",
    "precision": "0",
    "read_only": 1
@@ -1533,7 +1535,7 @@
    "link_fieldname": "work_order"
   }
  ],
- "modified": "2026-12-30 20:30:00.000000",
+ "modified": "2026-12-31 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "FTTH",
  "name": "FTTH Work Order",

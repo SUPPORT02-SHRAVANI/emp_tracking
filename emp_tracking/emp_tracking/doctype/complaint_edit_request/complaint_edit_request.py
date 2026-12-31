@@ -36,7 +36,9 @@ from frappe.model.document import Document
 from frappe.utils import add_days, cstr, flt, get_datetime, get_datetime_str, getdate, now_datetime, nowdate
 
 # Workflow steps from which a complaint counts as restored (fixtures/workflow.json).
-RESTORED_STATES = ("Fiber Restored", "Awaiting Operator Confirmation", "Resolved", "Closed")
+# 2026-12-30: + Confirmation Pending (field work in; new order In Progress -> Confirmation Pending -> Operator
+# Confirmation -> Fiber Restored -> Closed)
+RESTORED_STATES = ("Confirmation Pending", "Fiber Restored", "Awaiting Operator Confirmation", "Resolved", "Closed")
 
 # Fields an executive may fill while they are empty, even on a locked complaint: the closure details
 # the Close step needs. Changing a filled value still needs approval.

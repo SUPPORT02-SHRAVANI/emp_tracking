@@ -11,10 +11,11 @@
 #
 # Change history:
 #   2026-12-26  Created.
+#   2026-12-30  Fiber Restored counts as done: it now comes after the operator's confirmation, where Resolved was.
 
 import frappe
 
-COMPLAINT_DONE = ("Resolved", "Closed")
+COMPLAINT_DONE = ("Fiber Restored", "Resolved", "Closed")
 WO_DONE_STAGES = ("Closed", "Cancelled")
 
 

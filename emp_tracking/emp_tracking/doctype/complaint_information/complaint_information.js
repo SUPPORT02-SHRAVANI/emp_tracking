@@ -102,10 +102,60 @@
 //               changing the team takes off people who are not in it.
 //   2026-12-28  History tab: who worked on the complaint and the earlier complaints on the same LINKID /
 //               Society / node (complaint_edit_request.get_complaint_background); a headline counts them.
+//   2026-12-28  "Building not in the list? Add it" under Society / Building (setup_new_building, site.py).
 //   2026-12-30  After a save with a changed Mapped Vendor, asks whether to use it for the LINKID's Network Link too
 //               (ask_vendor_master; user: "if someone enters the vendor name while filling the work order or NOC
 //               anything, then it should ask, should we use the same vendor in master data or not").
+//   2026-12-30  Steps bar in the new order: ... In Progress, Operator Confirmation, Fiber Restored, Closed (Resolved
+//               dropped); Fiber Restored counts as closed for the duplicate check (workflow.json, user's choice).
+//               Confirmation Pending added after In Progress (user's handwritten flow).
+//   2026-12-31  Section colours as on the work order form (tint_sections / CI_TINT_CSS; user: "add colors to noc
+//               complaint doctype too"): pale background and coloured left edge per section, boxes white, values bold.
+//   2026-12-31  close_hint(): at Fiber Restored without RFO / RFO Type the form says to fill them to close (Close
+//               needs both; user: "closed why nahi hua?").
 // ---------------------------------------------------------------------------------------------
+
+// Date: 2026-12-31
+// Light colour per section, the same look as the FTTH Work Order form (WO_TINT_CSS in ftth_work_order.js; the two
+// forms' scripts load separately, so the rules are repeated here under this form's own class ci-tint). Each section
+// inside a tab gets a pale background and a coloured left edge, repeating blue, green, amber, violet, teal down the
+// tab; color-mix over the theme's card colour keeps it light in light mode and dark in dark mode.
+const CI_TINT_CSS = `
+.ci-tint .tab-pane > .form-section { --ci-c: #2563eb; background: color-mix(in srgb, var(--ci-c) 6%, var(--card-bg, #fff));
+	border-left: 3px solid color-mix(in srgb, var(--ci-c) 55%, transparent); border-radius: 10px; margin: 10px 0;
+	border-bottom: 0 !important; }
+.ci-tint .tab-pane > .form-section:nth-of-type(5n+2) { --ci-c: #16a34a; }
+.ci-tint .tab-pane > .form-section:nth-of-type(5n+3) { --ci-c: #d97706; }
+.ci-tint .tab-pane > .form-section:nth-of-type(5n+4) { --ci-c: #7c3aed; }
+.ci-tint .tab-pane > .form-section:nth-of-type(5n+5) { --ci-c: #0d9488; }
+.ci-tint .tab-pane > .form-section .section-head { color: color-mix(in srgb, var(--ci-c) 70%, var(--text-color, #1f2937)); }
+.ci-tint .tab-pane > .form-section .frappe-control .form-control,
+.ci-tint .tab-pane > .form-section .frappe-control .ql-editor {
+	background: var(--card-bg, #fff) !important; border: 1px solid color-mix(in srgb, var(--ci-c) 25%, var(--border-color, #e5e7eb)) !important;
+	border-radius: 8px; box-shadow: 0 1px 2px rgba(16, 24, 40, .05); transition: border-color .15s, box-shadow .15s; }
+.ci-tint .tab-pane > .form-section .frappe-control .form-control:focus {
+	border-color: color-mix(in srgb, var(--ci-c) 65%, transparent) !important;
+	box-shadow: 0 0 0 3px color-mix(in srgb, var(--ci-c) 16%, transparent) !important; }
+.ci-tint .tab-pane > .form-section .btn-default,
+.ci-tint .tab-pane > .form-section .btn-attach {
+	background: color-mix(in srgb, var(--ci-c) 12%, var(--card-bg, #fff)) !important;
+	color: color-mix(in srgb, var(--ci-c) 80%, var(--text-color, #1f2937)) !important;
+	border: 1px solid color-mix(in srgb, var(--ci-c) 30%, transparent) !important; font-weight: 500; }
+.ci-tint .tab-pane > .form-section .btn-default:hover,
+.ci-tint .tab-pane > .form-section .btn-attach:hover { background: color-mix(in srgb, var(--ci-c) 20%, var(--card-bg, #fff)) !important; }
+.ci-tint .tab-pane > .form-section .frappe-control .like-disabled-input,
+.ci-tint .tab-pane > .form-section .frappe-control .control-value,
+.ci-tint .tab-pane > .form-section .frappe-control .form-control,
+.ci-tint .tab-pane > .form-section .frappe-control .ql-editor { font-weight: 600; color: var(--heading-color, #111827); }
+.ci-tint .tab-pane > .form-section .frappe-control .form-control::placeholder { font-weight: 400; }
+`;
+
+function tint_sections(frm) {
+	if (!document.getElementById("ci-tint-style")) {
+		$("<style id='ci-tint-style'>").text(CI_TINT_CSS).appendTo("head");
+	}
+	$(frm.wrapper).addClass("ci-tint");
+}
 
 // Date: 2026-12-16
 // The complaint's Duration fields (seconds), shown as HH:MM:SS instead of Frappe's "1d 4h 5m".
@@ -133,7 +183,8 @@ function ci_hms_formatters() {
 }
 
 // Workflow states after which a complaint no longer counts as open (for the duplicate check).
-const CLOSED_STATES = ["Resolved", "Closed"];
+// 2026-12-30: + Fiber Restored, which now follows the operator's confirmation (Resolved is no longer used).
+const CLOSED_STATES = ["Fiber Restored", "Resolved", "Closed"];
 
 // Date: 2026-11-02
 // The OHP Maintenance Workflow's main path (fixtures/workflow.json), with short tracker labels.
@@ -145,10 +196,12 @@ const COMPLAINT_STEPS = [
 	{ key: "Assigned to Area Manager", label: "Area Manager" },
 	{ key: "Assigned to Maintenance Team", label: "Maintenance Team" },
 	{ key: "Accepted", label: "Accepted" },
+	// 2026-12-30: Operator Confirmation before Fiber Restored, no Resolved (user: "yeh flow change nahi kiya?");
+	// Confirmation Pending (NOC executive checks the photos) before it (user's handwritten flow)
 	{ key: "In Progress", label: "In Progress" },
-	{ key: "Fiber Restored", label: "Fiber Restored" },
+	{ key: "Confirmation Pending", label: "Confirmation Pending" },
 	{ key: "Awaiting Operator Confirmation", label: "Operator Confirmation" },
-	{ key: "Resolved", label: "Resolved" },
+	{ key: "Fiber Restored", label: "Fiber Restored" },
 	{ key: "Closed", label: "Closed" },
 ];
 
@@ -190,6 +243,22 @@ function complaint_stage_tracker(frm) {
 		owner: state === "Closed" ? null : owner,
 		roles,
 	});
+	close_hint(frm);
+}
+
+// Date: 2026-12-31
+// At Fiber Restored the workflow's "Close" shows only with RFO and RFO Type (condition doc.rfo and doc.rfo_type), and
+// nothing said so (user: "closed why nahi hua?", CMP-2612-41736 had neither). Says what is missing and where; cleared
+// again once both are in (only the intro this function set).
+function close_hint(frm) {
+	const missing = [!frm.doc.rfo && __("RFO"), !frm.doc.rfo_type && __("RFO Type")].filter(Boolean);
+	if (frm.doc.workflow_state === "Fiber Restored" && missing.length) {
+		frm.set_intro(__("To close: fill {0} on the Closure & SLA tab and save; then Close appears.", [missing.join(" + ")]), "orange");
+		frm.__close_hint = true;
+	} else if (frm.__close_hint) {
+		frm.set_intro("");
+		frm.__close_hint = false;
+	}
 }
 
 // Every link type, for operators without their own list (2026-10-09).
@@ -292,6 +361,7 @@ frappe.ui.form.on("Complaint Information", {
 	refresh(frm) {
 		// 2026-11-02: card layout for the form (evision.css section 5)
 		if (window.evision) evision.form_style(frm);
+		tint_sections(frm);  // 2026-12-31: section colours, as on the work order form
 		// 2026-12-26: fields the user's roles may only view are read only (field_edit_rules.js, user's
 		// sheet); before setup_edit_lock, which then remembers them as read only
 		if (window.field_edit_rules) field_edit_rules.apply(frm);
@@ -305,6 +375,7 @@ frappe.ui.form.on("Complaint Information", {
 		setup_edit_lock(frm);           // 2026-12-16: NOC executives' edit lock / edit requests
 		render_history(frm);            // 2026-12-16: History tab
 		add_next_tab_buttons(frm);      // 2026-12-16: "Next" at the bottom of every tab
+		setup_new_building(frm);        // 2026-12-28: "Building not in the list? Add it"
 		if (frm.is_new() && frm.doc.message_attachment) {
 			frm.add_custom_button(__("Read Screenshot Again"), () => read_screenshot_text(frm));
 		}
@@ -872,6 +943,51 @@ async function fill_locality(frm, society, node) {
 		return;
 	}
 	ask_locality(frm, r.name, r.suggestions || [], node);
+}
+
+// Date: 2026-12-28
+// A link under Society / Building to add a building that is not in the Site master (user: "the building
+// is not in our data, what can we do"; chosen: add it from the form). NOC executives cannot create Sites
+// themselves, so the server adds it (site.create_from_complaint) on the complaint's Node and leaves a
+// Master Data Reminder for its other details. Shown only while the field can be changed.
+function setup_new_building(frm) {
+	const field = frm.fields_dict.site;
+	if (!field || !field.$wrapper) return;
+	field.$wrapper.find(".ci-new-building").remove();
+	// the field's own wrapper hides the link while the field is hidden (not FTTH); a user who cannot change
+	// the complaint, or a field shown read only, gets no link
+	if (frm.doc.docstatus > 0 || !(frm.perm && frm.perm[0] && frm.perm[0].write) || field.disp_status === "Read") return;
+	const $link = $(`<div class="ci-new-building small mt-1"><a href="#">${__("Building not in the list? Add it")}</a></div>`);
+	$link.find("a").on("click", (e) => {
+		e.preventDefault();
+		ask_new_building(frm);
+	});
+	field.$wrapper.append($link);
+}
+
+function ask_new_building(frm) {
+	const d = new frappe.ui.Dialog({
+		title: __("Add a new Society / Building"),
+		fields: [
+			{ fieldtype: "Data", fieldname: "site_name", label: __("Society / Building name"), reqd: 1 },
+			{ fieldtype: "Link", fieldname: "node", options: "GIS Node", label: __("Node"), reqd: 1,
+				default: frm.doc.node_id, description: __("The building is added on this node.") },
+		],
+		primary_action_label: __("Add and use"),
+		primary_action: async (v) => {
+			const site = await frappe.xcall("emp_tracking.emp_tracking.doctype.site.site.create_from_complaint",
+				{ site_name: v.site_name, node: v.node, complaint: frm.is_new() ? null : frm.doc.name });
+			if (!frm.doc.node_id) await frm.set_value("node_id", v.node);
+			await frm.set_value("site", site);
+			frappe.show_alert({ message: __("Building added: {0}", [v.site_name]), indicator: "green" });
+			d.hide();
+			// floating "fill its details" reminder (master_reminder.js), as for a new Area
+			if (window.emp_tracking && emp_tracking.master_reminder && emp_tracking.master_reminder.refresh) {
+				emp_tracking.master_reminder.refresh(frm, true);
+			}
+		},
+	});
+	d.show();
 }
 
 // Date: 2026-12-12

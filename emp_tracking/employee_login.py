@@ -32,6 +32,8 @@
 #               all employees on migrate (after_migrate); user: "here show username also".
 #   2026-12-26  Username editable on the Employee form (System Manager / HR): employee_validate renames
 #               the linked User's login (user: "make it editable on employee form").
+#   2026-12-31  DESIGNATION_ROLES: "Fiber Team" designation -> Fiber Team role.
+#   2026-12-31  DESIGNATION_ROLES: Senior Operations & Maintenance Manager + Management (AT & HOTO is their step now).
 
 import re
 
@@ -58,7 +60,8 @@ DESIGNATION_ROLES = {
 	"rider": ("Maintenance Agent", "Splicing Team"),
 	"operations & maintenance area manager": ("Area Manager",),
 	"operations & maintenance manager": ("Operations Manager",),
-	"senior operations & maintenance manager": ("Operations Manager",),
+	# 2026-12-31: + Management, the role the AT & HOTO step (now theirs) is filled with (ftth_stages.SENIOR_OM_ROLE)
+	"senior operations & maintenance manager": ("Operations Manager", "Management"),
 	"network operations center executive": ("NOC Head",),
 	"noc executive": ("NOC Head",),
 	"network operations center head": ("NOC Manager", "NOC Head"),
@@ -66,6 +69,8 @@ DESIGNATION_ROLES = {
 	"accounts manager": ("Accounts Manager", "Accounts User"),
 	"senior accounts manager": ("Accounts Manager", "Accounts User"),
 	"account executive": ("Accounts User",),
+	# 2026-12-31: designation "Fiber Team" (made on main for the two contractor teams' logins)
+	"fiber team": ("Fiber Team",),
 }
 
 

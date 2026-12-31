@@ -29,13 +29,16 @@
 #               which broke every Complaint Information list ("module 'emp_tracking.noc_access' has
 #               no attribute 'complaint_conditions'"), including the mobile app's Complaints tab.
 #               Content put back unchanged from the last known copy (read on 2026-12-19).
+#   2026-12-30  Fiber Restored hidden too: the complaint flow now runs In Progress -> Operator Confirmation ->
+#               Fiber Restored -> Closed, so Fiber Restored is where Resolved used to be.
 
 import frappe
 from frappe import _
 
 MANAGER_ROLE = "NOC Manager"
 # Workflow states left out of a NOC executive's complaint lists (user's choice, 2026-12-17)
-HIDDEN_STATES = ("Resolved", "Closed")
+# 2026-12-30: + Fiber Restored, which took Resolved's place after the operator's confirmation (new order)
+HIDDEN_STATES = ("Fiber Restored", "Resolved", "Closed")
 
 
 # Date: 2026-12-17

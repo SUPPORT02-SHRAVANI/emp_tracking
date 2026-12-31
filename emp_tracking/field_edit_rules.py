@@ -59,6 +59,11 @@
 #   2026-12-30  Complaint field_photo (the one photo when fibre pulling is No) visible to every complaint role, like
 #               the A / B end photos; it was blank in every sheet column, so no one saw it (user: "the area manager
 #               and NOC executive will view the images and then send to operator").
+#   2026-12-31  Complaint RFO seen and edited by the NOC executives (NOC Head) too, not only the NOC Manager: Close
+#               from Fiber Restored needs RFO + RFO Type (user: "closed why nahi hua?"; chose "Let NOC executives fill
+#               RFO").
+#   2026-12-31  Work order AT Status / AT Paper Status visible to Management (the Senior O&M Manager fills AT & HOTO
+#               now; user: "accounts ka stage should go to Senior Operations & Maintenance Manager").
 
 import json
 
@@ -99,6 +104,10 @@ COMPLAINT_RULES = _rules(
 		"section", "site", "operator_site_name", "fault_reported", "operator_district", "area_manager_staff",
 		"mapped_vendor", "fibre_pulling_required", "rfo_type", "evision_closed_on", "company_closed_on",
 		"delay_reason",
+		# 2026-12-31: + RFO (was NOC Manager only): Close from Fiber Restored needs RFO + RFO Type, and a complaint
+		# reaching it without an RFO could only be closed by the NOC Manager (user's choice: "Let NOC executives
+		# fill RFO"; CMP-2612-41736)
+		"rfo",
 	)),
 	# nobody (view only for every role; filled by the paste message / the server)
 	((), (
@@ -125,10 +134,7 @@ COMPLAINT_RULES = _rules(
 	(("NOC Head",), (
 		"message_attachment",
 	)),
-	# NOC Manager only ("NOC Head" column)
-	(("NOC Manager",), (
-		"rfo",
-	)),
+	# 2026-12-31: the NOC Manager-only group ("NOC Head" column) held only RFO, now in the first group
 	# Operations Manager only
 	(("Operations Manager",), (
 		"maintenance_team",
@@ -222,10 +228,7 @@ COMPLAINT_VIEW = _rules(
 		"b_end_photo", "evision_closed_on", "call_assigned_on", "evision_mttr", "evision_sla",
 		"waiting_for_confirmation", "company_mttr", "company_sla", "aging",
 		"field_photo",  # 2026-12-30: was in the "no role" group below (no one saw it)
-	)),
-	# every role but NOC Head (the executives)
-	(("Area Manager", "Maintenance Agent", "NOC Manager", "Operations Manager", "Splicing Team"), (
-		"rfo",
+		"rfo",  # 2026-12-31: + the NOC executives (NOC Head), who may fill it now to close
 	)),
 	# Area Manager + NOC Head + NOC Manager + Operations Manager
 	(("Area Manager", "NOC Head", "NOC Manager", "Operations Manager"), (
@@ -318,6 +321,9 @@ WORK_ORDER_VIEW = _rules(
 		"billing_status", "po_no", "po_date", "invoice_no", "invoice_date", "invoice_sent", "arn",
 		"airtel_approver", "base_amount", "gst_amount", "final_amount", "payment_due_date", "payment_status",
 		"billing_remark",
+		# 2026-12-31: AT Status / AT Paper Status (blank in the sheet) seen by the Senior O&M Manager, whose step AT &
+		# HOTO is now and who fills it through this role (flow step; they could edit them but not see them)
+		"at_status", "at_paper_status",
 	)),
 	# Operations Manager only
 	(("Operations Manager",), (
@@ -325,7 +331,7 @@ WORK_ORDER_VIEW = _rules(
 	)),
 	# no role in the sheet (blank in every column)
 	((), (
-		"gis", "manager_user", "customer_person_name", "at_status", "at_paper_status", "is_billed",
+		"gis", "manager_user", "customer_person_name", "is_billed",
 	)),
 )
 

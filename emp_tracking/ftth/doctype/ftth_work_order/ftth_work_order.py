@@ -124,6 +124,22 @@
 #               OH Vendor). mapped_teams() reads the active OH Vendors whose new Team Area is the GIS Node's.
 #   2026-12-30  KMZ Done is read only on the form (user: "make kmz done read only"): only the KMZ File
 #               (set_kmz_done_from_file) and Approve KMZ set it. Ticks given by hand earlier stay.
+#   2026-12-30  Team (Vendor) from FTTH Master Data first (user: "B end in master data is mapped to vendors"; chose
+#               "From Master Data by node"): master_vendors() reads the Master Data rows whose Survey B End is the
+#               GIS node or the work order's B End, their "Team" column = vendor. One vendor fills an empty field
+#               (changeable); several: pick one of them. None: the Team Area mapping as before (vendor_candidates).
+#   2026-12-31  refill_logins(): empty Manager (Login) / Area Manager (Login) filled on saved work orders (user:
+#               "this should be auto filled"); run by the patch fill_manager_logins, when an Employee gets a User
+#               ID (refill_logins_for_employee, hooks.py) and when a Field Staff is linked to an Employee.
+#   2026-12-31  logins_for(): the same logins for the form before saving (user: "still not coming").
+#   2026-12-31  send_to_next_stage(): the day the Area Manager sends it from Splicing to the Project Head (photos
+#               checked) becomes the Work Completed Date (user: "when the splicer images are uploaded, and then the
+#               area manager approves it and send to project head, then that date should be automatically filled
+#               in work completed date"). approve_kmz() now keeps a Work Completed Date already set.
+#   2026-12-31  KMZ_APPROVAL_STAGES: the AT & HOTO stage is "AT & HOTO by Senior O&M Manager" now.
+#   2026-12-31  set_final_distance_from_fiber(): Final Distance = Fiber Used (|Reading A - Reading B|, the Fiber Team's
+#               distance) when empty or still the automatic value (Pramod: "final distance fiber team ch distance aal
+#               pahije"); Distance Shared to Airtel stays typed by the office.
 
 import io
 import json
@@ -136,7 +152,7 @@ import frappe
 import requests
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import cint, flt, getdate
+from frappe.utils import cint, cstr, flt, getdate
 
 from emp_tracking.ftth.doctype.ftth_settings.ftth_settings import SPLICING_TEAM_FIELDS, splicing_team_count
 from emp_tracking.ftth.linking import Matcher
@@ -149,6 +165,7 @@ from emp_tracking.ftth.logic import (
 	STAGE_BILLING,
 	STAGE_CLOSED,
 	STAGE_SPLICING,
+	STAGE_FINAL,
 	a_end_blocked,
 	b_end_building,
 	b_end_from_odf,
@@ -203,6 +220,7 @@ class FTTHWorkOrder(Document):
 		self.match_kmz_route()
 		self.set_kmz_done_from_file()  # 2026-12-23: before derive, whose KMZ bucket reads kmz_done
 		self.clear_issue_type_on_clear_site()  # 2026-12-23: before derive, which reads issue_type
+		self.set_final_distance_from_fiber()  # 2026-12-31: before derive, which works out the Distances Used
 		self.apply_derived_values()
 		self.set_section_name()  # 2026-12-10: after derive (final B end), before the HOTO billing values
 		self.set_stage_sent()  # 2026-12-10
@@ -495,12 +513,14 @@ class FTTHWorkOrder(Document):
 		"""Team (Vendor): the vendor mapped to the GIS Node's Team Area (2026-12-30: OH Vendor > Team Area; was
 		Fiber Team > Team Area). 2026-12-30 (user: "if not picked automatically then at least give list of
 		vendors"; the field is a link): exactly one vendor mapped -> that vendor, always; several -> the user's pick
-		is kept if it is one of them, else emptied; none -> the user's pick from all OH Vendors is kept."""
-		team_area = frappe.db.get_value("GIS Node", self.gis, "team_area") if self.gis else None
-		mapped = mapped_teams(team_area)
-		if len(mapped) == 1:
-			self.vendor_team = mapped[0]
-		elif mapped and self.vendor_team not in mapped:
+		is kept if it is one of them, else emptied; none -> the user's pick from all OH Vendors is kept.
+		2026-12-30 (later): FTTH Master Data comes first (vendor_candidates; user: "B end in master data is mapped to
+		vendors"). One vendor there fills an empty Team (Vendor) but stays changeable; several: as for the area."""
+		candidates, source = vendor_candidates(self.gis, wo_b_end(self))
+		if len(candidates) == 1:
+			if source == "area" or not self.vendor_team:
+				self.vendor_team = candidates[0]
+		elif candidates and self.vendor_team not in candidates:
 			self.vendor_team = None
 
 	# Date: 2026-12-04
@@ -640,6 +660,24 @@ class FTTHWorkOrder(Document):
 		self.update_road_route()  # 2026-12-04
 		road = json.loads(self.road_route) if self.road_route else None
 		self.route_map = route_map_geojson(self.as_dict(), route_coords, self.kmz_route, road)
+
+	# Date: 2026-12-31
+	def set_final_distance_from_fiber(self):
+		"""Final Distance = the Fiber Team's distance, Fiber Used = |Reading A End - Reading B End| (the cable meter
+		marks at the two ends), as logic.derive works out Fiber Used (Pramod, 2026-12-31: "final distance fiber
+		team ch distance aal pahije"; the Final Distances typed on main match A - B, e.g. FTTH-31572 2070 / 1900 ->
+		170). Filled when Final Distance is empty or still the previous automatic value, so a distance typed by hand
+		is kept. Distance Shared to Airtel is left for the office to type ("mag airtel shared distance me fill karel").
+		No readings (both 0 / empty): nothing changes."""
+		if not (flt(self.fiber_reading_a) or flt(self.fiber_reading_b)):
+			return
+		used = abs(flt(self.fiber_reading_a) - flt(self.fiber_reading_b))
+		if not used:
+			return
+		before = self.get_doc_before_save()
+		previous_auto = flt(before.fiber_used) if before else 0
+		if not flt(self.final_distance) or (previous_auto and flt(self.final_distance) == previous_auto):
+			self.final_distance = used
 
 	# Date: 2026-12-10
 	def set_section_name(self):
@@ -884,15 +922,73 @@ def vendor_team_of(team_area):
 
 
 # Date: 2026-12-30
-@frappe.whitelist()
-def vendor_team_for_gis(gis=None):
-	"""For the form while the GIS is picked: {"vendor_team" (the area's own team, or ""), "mapped" (the teams mapped
-	to its area), "team_area"} of that GIS Node; the same rule as set_vendor_team on save. Needs read access to work
-	orders."""
-	frappe.has_permission("FTTH Work Order", "read", throw=True)
+def wo_b_end(doc):
+	"""The B end the work order uses: Final B End, else New B End, else B End (close_sync.b_location's rule, the
+	value written to the Master Data's Survey B End)."""
+	return (doc.get("final_b_end") or doc.get("new_b_end") or doc.get("b_end") or "").strip() or None
+
+
+def _b_end_keys(*values):
+	return tuple({cstr(v).strip().lower() for v in values if cstr(v).strip()})
+
+
+# Date: 2026-12-30
+def master_vendors(gis=None, b_end=None):
+	"""The vendors FTTH Master Data names for this B end, latest first (user: "B end in master data is mapped to
+	vendors"; chose "From Master Data by node"). Master Data rows whose Survey B End is the work order's GIS
+	node or its B End text; their "Team" column holds the vendor (9,132 of 9,730 rows on main). Only names that are
+	active OH Vendors (case ignored) are returned, as their OH Vendor names, because Team (Vendor) links there."""
+	keys = _b_end_keys(gis, b_end)
+	if not keys:
+		return []
+	rows = frappe.db.sql(
+		"""select team, max(coalesce(wo_date, date(creation))) as last_on from `tabFTTH Master Data`
+		where lower(trim(survey_b_end)) in %(keys)s and ifnull(team, '') != ''
+		group by team order by last_on desc""",
+		{"keys": keys})
+	if not rows:
+		return []
+	active = {n.strip().lower(): n for n in frappe.get_all("OH Vendor", filters={"is_active": 1}, pluck="name")}
+	out = []
+	for team, _last_on in rows:
+		name = active.get(team.strip().lower())
+		if name and name not in out:
+			out.append(name)
+	return out
+
+
+# Date: 2026-12-30
+def vendor_candidates(gis=None, b_end=None):
+	"""(vendors, source) for Team (Vendor): FTTH Master Data's vendors of this B end ("master") when it has any,
+	else the OH Vendors mapped to the GIS Node's Team Area ("area"), else ([], "")."""
+	vendors = master_vendors(gis, b_end)
+	if vendors:
+		return vendors, "master"
 	team_area = frappe.db.get_value("GIS Node", gis, "team_area") if gis else None
 	mapped = mapped_teams(team_area)
-	return {"vendor_team": mapped[0] if len(mapped) == 1 else "", "mapped": mapped, "team_area": team_area or ""}
+	return (mapped, "area") if mapped else ([], "")
+
+
+# Date: 2026-12-30
+@frappe.whitelist()
+def vendor_team_for_gis(gis=None, b_end=None):
+	"""For the form while the GIS / B End is picked: {"vendor_team" (the one vendor, or ""), "mapped" (the vendors to
+	choose from), "source" ("master" / "area" / ""), "team_area"}; the same rule as set_vendor_team on save. Needs
+	read access to work orders.
+	2026-12-30 (later): b_end added; FTTH Master Data first (vendor_candidates)."""
+	frappe.has_permission("FTTH Work Order", "read", throw=True)
+	mapped, source = vendor_candidates(gis, b_end)
+	team_area = frappe.db.get_value("GIS Node", gis, "team_area") if gis else None
+	return {"vendor_team": mapped[0] if len(mapped) == 1 else "", "mapped": mapped, "source": source,
+		"team_area": team_area or ""}
+
+
+# Date: 2026-12-30
+def master_b_end_keys():
+	"""Every Survey B End (lower case) that FTTH Master Data maps to a vendor; for the bulk fills below."""
+	return {r[0] for r in frappe.db.sql(
+		"""select distinct lower(trim(survey_b_end)) from `tabFTTH Master Data`
+		where ifnull(survey_b_end, '') != '' and ifnull(team, '') != ''""")}
 
 
 # Date: 2026-12-29
@@ -902,11 +998,14 @@ def refresh_vendor_team(team_areas=None):
 	Area or Active flag changes (oh_vendor.py; was Fiber Team until 2026-12-30) and by the patches that fill
 	the field.
 	2026-12-30: only areas with exactly one Fiber Team are written; elsewhere the work orders keep what was picked
-	by hand (or filled before), since a pick cannot be told apart from an earlier automatic value."""
+	by hand (or filled before), since a pick cannot be told apart from an earlier automatic value.
+	2026-12-30 (later): work orders whose B end FTTH Master Data maps to a vendor are skipped (Master Data comes
+	first, vendor_candidates)."""
 	filters = {"team_area": ["in", list(team_areas)]} if team_areas is not None else {}
 	if team_areas is not None and not team_areas:
 		return 0
 	nodes = frappe.get_all("GIS Node", filters=filters, fields=["name", "team_area"])
+	in_master = master_b_end_keys()
 	count = 0
 	for team_area in {n.team_area for n in nodes}:
 		value = vendor_team_of(team_area)
@@ -914,7 +1013,10 @@ def refresh_vendor_team(team_areas=None):
 			continue  # 2026-12-30: no single team for this area: picks are kept
 		gis = [n.name for n in nodes if n.team_area == team_area]
 		# compared here, not in SQL: an empty (NULL) vendor_team never matches "!=" there
-		for wo in frappe.get_all("FTTH Work Order", filters={"gis": ["in", gis]}, fields=["name", "vendor_team"]):
+		for wo in frappe.get_all("FTTH Work Order", filters={"gis": ["in", gis]},
+				fields=["name", "vendor_team", "gis", "b_end", "new_b_end", "final_b_end"]):
+			if set(_b_end_keys(wo.gis, wo_b_end(wo))) & in_master:
+				continue  # 2026-12-30: Master Data names this B end's vendor(s)
 			if (wo.vendor_team or "") != value:
 				frappe.db.set_value("FTTH Work Order", wo.name, "vendor_team", value, update_modified=False)
 				count += 1
@@ -1088,7 +1190,8 @@ def stopped_locked_fields(meta):
 # Date: 2026-12-10
 # Stages at which the work is physically done (fiber work and splicing finished), so the KMZ can be approved
 # 2026-12-19: "AT & HOTO by Accounts" (was "... by Project Head")
-KMZ_APPROVAL_STAGES = ("Final Details by Project Head", "AT & HOTO by Accounts", "Billing by Accounts")
+# 2026-12-31: the AT & HOTO stage is the Senior O&M Manager's now (STAGE_AT_HOTO)
+KMZ_APPROVAL_STAGES = ("Final Details by Project Head", STAGE_AT_HOTO, "Billing by Accounts")
 KMZ_APPROVER_ROLES = ("Project Head", "System Manager")
 
 
@@ -1115,9 +1218,14 @@ def approve_kmz(name):
 	doc.kmz_approved_date = today
 	doc.kmz_approved_by = frappe.session.user
 	doc.kmz_done = 1
-	doc.work_completed_date = today  # the approval day counts as the work order's completion
+	# the approval day counts as the work order's completion only when none is set: since 2026-12-31 the Area
+	# Manager's send to the Project Head (splicing photos approved) sets it first (send_to_next_stage)
+	set_date = not doc.work_completed_date
+	if set_date:
+		doc.work_completed_date = today
 	doc.save()
-	doc.add_comment("Info", _("KMZ approved; Work Completed Date set to {0}").format(frappe.format(today, {"fieldtype": "Date"})))
+	doc.add_comment("Info", _("KMZ approved; Work Completed Date set to {0}").format(frappe.format(today, {"fieldtype": "Date"}))
+		if set_date else _("KMZ approved"))
 	return {"date": str(today), "stage": doc.stage}
 
 
@@ -1198,6 +1306,15 @@ def send_to_next_stage(name):
 		frappe.msgprint(_("Nothing new to send: the work order is still at {0}.").format(frappe.bold(doc.stage)),
 						indicator="orange")
 		return {"stage": doc.stage, "sent": 0, "to": []}
+	# 2026-12-31: Splicing -> Final Details is the Area Manager's approval of the splicing photos (only they may
+	# send from Splicing, see above); that day is the Work Completed Date (user's request). Set after the save on
+	# purpose: in logic.compute_stage a Work Completed Date counts as finished work, so set before the save the work
+	# order would jump past the Project Head straight to AT & HOTO. A date already there (imported, typed) is kept.
+	if before[0] == STAGE_SPLICING and doc.stage == STAGE_FINAL and not doc.work_completed_date:
+		today = getdate()
+		doc.db_set("work_completed_date", today, update_modified=False)
+		doc.add_comment("Info", _("Splicing photos approved and sent to the Project Head; Work Completed Date set to {0}").format(
+			frappe.format(today, {"fieldtype": "Date"})))
 	# 2026-12-19: who it went to, for the form's "Sent" confirmation (user: "after clicking on sent to
 	# area manager it should give acknowledgement"); the same people ftth_stages.on_update notifies
 	from emp_tracking.ftth_stages import stage_users
@@ -1309,6 +1426,61 @@ def login_of(person):
 		return user
 	users = frappe.get_all("User", filters={"full_name": person, "enabled": 1}, pluck="name")
 	return users[0] if len(users) == 1 else None
+
+
+# Date: 2026-12-31
+def refill_logins(persons=None):
+	"""Fill an EMPTY Manager (Login) / Area Manager (Login) on saved work orders, by the same rules as on save
+	(login_of; for the Area Manager also the Team Area fallback, team_area_login), without saving them (no
+	modified date, stage or notifications touched). `persons`: Field Staff names to do (None = every work order).
+	User (screenshot of Manager (Login) / Area Manager (Login) left empty): "this should be auto filled". A login
+	was only looked up when the work order was saved, so work orders saved before a person got a login stayed
+	empty (main, 2026-12-31: 2,970 / 2,993 empty). A login picked by hand is never replaced. Returns the count."""
+	if persons is not None:
+		persons = [p for p in {cstr(p).strip() for p in persons} if p]
+		if not persons:
+			return 0
+	count = 0
+	for field, login_field in (("manager", "manager_user"), ("area_manager", "area_manager_user")):
+		filters = [[login_field, "is", "not set"], [field, "in", persons] if persons else [field, "is", "set"]]
+		found = {}
+		for wo in frappe.get_all("FTTH Work Order", filters=filters, fields=["name", field, "gis"]):
+			person = wo.get(field)
+			key = (person, wo.gis if field == "area_manager" else None)
+			if key not in found:
+				login = login_of(person)
+				if not login and field == "area_manager":
+					# unbound on purpose: team_area_login only reads gis and area_manager
+					login = FTTHWorkOrder.team_area_login(frappe._dict(gis=wo.gis, area_manager=person))
+				found[key] = login
+			if found[key]:
+				frappe.db.set_value("FTTH Work Order", wo.name, login_field, found[key], update_modified=False)
+				count += 1
+	return count
+
+
+# Date: 2026-12-31
+def refill_logins_for_employee(doc, method=None):
+	"""doc_events Employee.on_update: the employee got a (new) User ID, so the work orders naming them as Manager or
+	Area Manager with an empty login get it (refill_logins). Queued after the commit: one person can be on several
+	hundred work orders."""
+	if not doc.get("user_id") or not doc.has_value_changed("user_id"):
+		return
+	persons = frappe.get_all("Field Staff", filters={"employee": doc.name}, pluck="name") + [doc.employee_name]
+	frappe.enqueue(refill_logins, persons=persons, queue="short", enqueue_after_commit=True)
+
+
+# Date: 2026-12-31
+@frappe.whitelist()
+def logins_for(manager=None, area_manager=None, gis=None):
+	"""For the form before saving (user: logins "still not coming" on a new work order): {"manager_user",
+	"area_manager_user"} by the same rules as set_manager_user / set_area_manager_user on save ("" when none).
+	Needs read access to work orders."""
+	frappe.has_permission("FTTH Work Order", "read", throw=True)
+	area_login = login_of(area_manager) if area_manager else None
+	if area_manager and not area_login:
+		area_login = FTTHWorkOrder.team_area_login(frappe._dict(gis=gis, area_manager=area_manager))
+	return {"manager_user": login_of(manager) or "", "area_manager_user": area_login or ""}
 
 
 # 2026-12-10: "Route Along" profile -> server of the public OpenStreetMap routing (routing.openstreetmap.de,

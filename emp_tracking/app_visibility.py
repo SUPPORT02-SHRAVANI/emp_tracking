@@ -19,6 +19,10 @@
 #   get_app_grid / save_app_grid / reset_app_grid   the Permission Settings page ("Mobile app" view). Same editors
 #                     as the desk grid (field_edit_rules._grid_doctypes): Project Head / FTTH Manager for work
 #                     orders, NOC Manager for complaints, System Manager both.
+#
+# Change log
+#   2026-12-31  Complaint "Photos" row also covers each photo's GPS position (a/b_end_photo_location,
+#               field_photo_location; user: geolocation with the field team's photos).
 # ---------------------------------------------------------------------------------------------
 
 import json
@@ -80,7 +84,9 @@ APP_ITEMS = {
 		("assignment_status", "Status", ("assignment_status",), ALL),
 		("rfo", "RFO and RFO type", ("rfo", "rfo_type"), ALL),
 		("fibre_pulling_required", "Fibre pulling required?", ("fibre_pulling_required",), ALL),
-		("photos", "Photos (A end, B end, work photo)", ("a_end_photo", "b_end_photo", "field_photo"), ALL),
+		# 2026-12-31: + each photo's GPS position (shown / hidden with the photos)
+		("photos", "Photos (A end, B end, work photo)", ("a_end_photo", "b_end_photo", "field_photo",
+			"a_end_photo_location", "b_end_photo_location", "field_photo_location"), ALL),
 	],
 }
 

@@ -30,7 +30,8 @@ import json
 import frappe
 from frappe.utils import cint, flt
 
-OPEN_DONE = ("Closed", "Resolved", "Rejected", "Fiber Restored", "Awaiting Operator Confirmation")
+# 2026-12-30: + Confirmation Pending (field work in; new complaint flow)
+OPEN_DONE = ("Closed", "Resolved", "Rejected", "Fiber Restored", "Awaiting Operator Confirmation", "Confirmation Pending")
 
 
 # Date: 2026-11-28

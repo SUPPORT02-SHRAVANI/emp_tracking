@@ -280,12 +280,13 @@ class TestMonthlySheetRules(unittest.TestCase):
 		self.assertEqual(derive({**d, "fiber_team": "T1"})["stage"], "Fiber Work by Fiber Team")
 		# cancel, close and RFS Done also wait for the button
 		self.assertTrue(needs_send("Survey by Area Manager", "Cancelled"))
-		# 2026-12-19: the AT & HOTO stage is Accounts' now ("AT & HOTO by Accounts")
-		self.assertTrue(needs_send("Final Details by Project Head", "AT & HOTO by Accounts"))
+		# 2026-12-31: the AT & HOTO stage is the Senior O&M Manager's now (was Accounts' from 2026-12-19)
+		self.assertTrue(needs_send("Final Details by Project Head", "AT & HOTO by Senior O&M Manager"))
 		self.assertTrue(needs_send("Billing by Accounts", "Closed"))
-		self.assertFalse(needs_send("AT & HOTO by Accounts", "AT & HOTO by Accounts"))
-		# AT & HOTO -> Billing stays with Accounts: moves on Save, no Send needed
-		self.assertFalse(needs_send("AT & HOTO by Accounts", "Billing by Accounts"))
+		self.assertFalse(needs_send("AT & HOTO by Senior O&M Manager", "AT & HOTO by Senior O&M Manager"))
+		# 2026-12-31: AT & HOTO -> Billing goes from the Senior O&M Manager to Accounts: waits for the Send button
+		# (before, both were Accounts' and it moved on Save)
+		self.assertTrue(needs_send("AT & HOTO by Senior O&M Manager", "Billing by Accounts"))
 
 	# Date: 2026-12-04
 	def test_route_map_road_line(self):

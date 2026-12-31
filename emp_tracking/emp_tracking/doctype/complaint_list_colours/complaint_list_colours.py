@@ -26,7 +26,8 @@ DEFAULT_COLOURS = {
 	"Status": {"New": "Blue", "NOC Verification": "Cyan", "Assigned to Area Manager": "Violet",
 		"Assigned to Maintenance Team": "Violet", "Accepted": "Light Blue", "Rejected": "Red", "In Progress": "Orange",
 		"Restoration": "Orange", "Fiber Restored": "Green", "Awaiting Operator Confirmation": "Yellow",
-		"Resolved": "Green", "Closed": "Gray"},
+		"Resolved": "Green", "Closed": "Gray",
+		"Confirmation Pending": "Orange"},  # 2026-12-30: new step before Operator Confirmation
 	"Operator": {"Airtel": "Red", "Vodafone": "Pink", "Railtel": "Blue", "Jio": "Light Blue", "Gazon": "Cyan",
 		"GBPS": "Violet", "Powergrid": "Orange", "Sumashilp": "Yellow", "Hathway": "Green"},
 	"Link Status": {"NEED TO ASSIGN": "Red", "ASSIGNED": "Orange", "WIP": "Yellow", "RESTORED": "Green",

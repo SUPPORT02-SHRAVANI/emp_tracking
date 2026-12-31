@@ -28,7 +28,9 @@ import frappe
 from frappe.utils import cint
 
 # Complaint workflow ("OHP Maintenance Workflow") states that mean the fault is over
-CLOSED_STATES = ("Closed", "Resolved", "Fiber Restored", "Rejected")
+# 2026-12-30: + Confirmation Pending and Awaiting Operator Confirmation: in the new order they come after the field
+# team's work, where the old Fiber Restored was
+CLOSED_STATES = ("Closed", "Resolved", "Fiber Restored", "Rejected", "Confirmation Pending", "Awaiting Operator Confirmation")
 
 
 def site_parents(sites, node):

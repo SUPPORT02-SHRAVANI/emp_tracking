@@ -73,7 +73,8 @@ STATUS_BUCKETS = {
 	"NEED TO ASSIGN": ("New", "NOC Verification", "Assigned to Area Manager", "Rejected"),
 	"WIP": ("Assigned to Maintenance Team", "Accepted", "In Progress", "Restoration"),
 }
-CLOSED_STATES = ("Fiber Restored", "Awaiting Operator Confirmation", "Resolved", "Closed")
+# 2026-12-30: + Confirmation Pending (field work in; new complaint flow)
+CLOSED_STATES = ("Confirmation Pending", "Fiber Restored", "Awaiting Operator Confirmation", "Resolved", "Closed")
 MTTR_LIMIT_HOURS = 4
 OTHER = "OTHER"
 
@@ -357,7 +358,7 @@ def add_location_hours(days, employee, start, end, by_team=None):
 # Steps from which a complaint counts as accepted by the field team, and its restore steps
 # (fixtures/workflow.json). 2026-12-16.
 ACCEPTED_STATES = ("Accepted", "In Progress")
-RESTORED_STATES = ("Fiber Restored", "Awaiting Operator Confirmation", "Resolved", "Closed")
+RESTORED_STATES = ("Confirmation Pending", "Fiber Restored", "Awaiting Operator Confirmation", "Resolved", "Closed")  # 2026-12-30: + Confirmation Pending
 
 
 # Date: 2026-12-16

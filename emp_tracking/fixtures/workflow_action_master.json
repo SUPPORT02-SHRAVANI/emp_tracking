@@ -82,5 +82,19 @@
   "modified": "2026-10-09 15:00:00.000000",
   "name": "Close",
   "workflow_action_name": "Close"
+ },
+ {
+  "docstatus": 0,
+  "doctype": "Workflow Action Master",
+  "modified": "2026-12-30 21:30:00.000000",
+  "name": "Send for Confirmation",
+  "workflow_action_name": "Send for Confirmation"
+ },
+ {
+  "docstatus": 0,
+  "doctype": "Workflow Action Master",
+  "modified": "2026-12-30 21:30:00.000000",
+  "name": "Send Back",
+  "workflow_action_name": "Send Back"
  }
 ]

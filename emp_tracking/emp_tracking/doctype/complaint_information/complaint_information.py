@@ -27,6 +27,7 @@
 #               - Registered By / Closed By (NOC executive) and the Team Leader filled in.
 #               - Times stamped by the workflow: Call Assigned (team assigned), EVisions closed
 #                 (Fiber Restored), Company closed (Confirm Restored, editable).
+#                 (2026-12-30: EVisions closed on Inform Operator, Company closed on Fiber Restored; see below.)
 #               - Link Status follows the workflow step (NOC can still pick a finer status).
 #               - Worked out on save: delay in aligning the team, EVisions / Company MTTR,
 #                 SLA In/Out (4 hours), waiting for confirmation, aging.
@@ -107,6 +108,27 @@
 #               executive can check them before the NOC informs the operator (user: "after the splicer and rider
 #               will upload the snap, the area manager and NOC executive will view the images and then send to
 #               operator"; chose "Photos required + AM review"). Vendor complaints are left out (no splicer).
+#   2026-12-30  New order after In Progress (user: "yeh flow change nahi kiya?"; chose "Drop Resolved"):
+#               In Progress -> Operator Confirmation (NOC "Inform Operator", needs the photos) -> Fiber Restored
+#               (NOC "Confirm Restored" once the operator says yes) -> Closed. The field team no longer presses
+#               Fiber Restored; Resolved is not used any more (patch fiber_restored_after_operator).
+#               EVisions closed is now stamped on Inform Operator, Company closed on Fiber Restored. Fiber
+#               Restored counts as done (DONE_STATES), as Resolved did; the photo check moved to Inform Operator;
+#               the field team fills the RFO / photos at Accepted and In Progress only.
+#   2026-12-30  + Confirmation Pending between In Progress and Operator Confirmation (user's handwritten flow:
+#               "In progress -> Confirmation pending (NOC executive) -> Operator confirmation -> Fiber Restored").
+#               The complaint moves there by itself once the app's photo set is complete (_send_for_confirmation),
+#               or the Area Manager / Maintenance Agent presses "Send for Confirmation" (vendor complaints, no
+#               photos). The NOC executive then presses Inform Operator, or "Send Back" to In Progress. The photo
+#               check and the EVisions closed stamp moved to Confirmation Pending; photos can still be replaced there.
+#   2026-12-31  Geotagged field-team photos (user: "the photo which they are uploading, I want geolocation also in
+#               it"; chose "Stamp + save" and "Camera only"): field_job_photo() takes the phone's GPS fix (latitude,
+#               longitude, accuracy), prints it on the photo with the server's date-time, complaint, photo and person
+#               (_stamp_photo, in _reencode_photo), and saves "lat, long" in A End / B End / Photo Location
+#               (PHOTO_LOCATION_FIELDS). An app without the fix (older builds) still uploads; the stamp then says so.
+#   2026-12-31  Confirmation Pending by button (user: "after uploading photos from splicer give button to send for
+#               confirmation"): field_job_send_for_confirmation(); the last photo / the Yes-No answer no longer
+#               moves the complaint on by itself. Refused before the photo set is complete.
 # ---------------------------------------------------------------------------------------------
 
 import json
@@ -147,10 +169,19 @@ STATE_LINK_STATUS = {
 	"Fiber Restored": "RESTORED",
 	"Awaiting Operator Confirmation": "CONFIRMATION PENDING",
 	"Resolved": "RESTORED",
+	"Confirmation Pending": "CONFIRMATION PENDING",  # 2026-12-30
 }
 
 # Steps after which the complaint is no longer open.
-DONE_STATES = ("Resolved", "Closed")
+# 2026-12-30: + Fiber Restored, which now comes after the operator's confirmation (Resolved is no longer used)
+DONE_STATES = ("Fiber Restored", "Resolved", "Closed")
+# 2026-12-30: the field team's photos are in; the NOC executive checks them here (user's flow note:
+# In Progress -> Confirmation Pending (NOC executive) -> Operator Confirmation -> Fiber Restored)
+CONFIRM_STEP = "Confirmation Pending"
+# 2026-12-30: the step the NOC sends the complaint to once the field team's photos are checked
+OPERATOR_STEP = "Awaiting Operator Confirmation"
+# 2026-12-30: the steps a complaint goes on to Confirmation Pending from (by hand or when the photos are complete)
+WORK_STEPS = ("Accepted", "In Progress")
 
 
 class ComplaintInformation(Document):
@@ -266,17 +297,21 @@ class ComplaintInformation(Document):
 		the snaps, then the Area Manager and the NOC executive view them and the NOC sends to the operator).
 		Fibre pulling Yes: A end + B end photo; No: the one photo (PHOTO_PULLING, added from the mobile app,
 		field_job_photo). Only checked on the move itself, so older restored complaints still save. A vendor
-		complaint has no Splicer / Assistant Splicer to upload from the app, so it is not held up."""
-		if self.workflow_state != "Fiber Restored" or self.maintenance_responsibility == "Vendor":
+		complaint has no Splicer / Assistant Splicer to upload from the app, so it is not held up.
+		2026-12-30 (later): checked on the NOC's "Inform Operator" (the move to Operator Confirmation), which now
+		comes before Fiber Restored; Fiber Restored follows the operator's confirmation and needs no check.
+		2026-12-30 (latest): checked on the move to Confirmation Pending (user's flow note), the step before the NOC
+		executive's Inform Operator; it comes from Accepted / In Progress only, so Inform Operator needs no check."""
+		if self.workflow_state != CONFIRM_STEP or self.maintenance_responsibility == "Vendor":
 			return
 		before = self.get_doc_before_save()
-		if before and before.workflow_state == "Fiber Restored":
+		if before and before.workflow_state == CONFIRM_STEP:
 			return
 		if self.fibre_pulling_required not in PULLING_CHOICES:
-			frappe.throw(_("Fiber Restored needs the field team's photos first: the Splicer / Assistant Splicer "
+			frappe.throw(_("Confirmation Pending needs the field team's photos first: the Splicer / Assistant Splicer "
 				"answers Fibre Pulling Required? and adds the photos in the mobile app."), title=_("Photos missing"))
 		if not _photos_done(self):
-			frappe.throw(_("Fiber Restored needs the field team's photos first: {0}. The Splicer / Assistant "
+			frappe.throw(_("Confirmation Pending needs the field team's photos first: {0}. The Splicer / Assistant "
 				"Splicer adds them in the mobile app.").format(
 				_("A end and B end photo") if self.fibre_pulling_required == "Yes" else _("one photo of the work")),
 				title=_("Photos missing"))
@@ -323,9 +358,12 @@ class ComplaintInformation(Document):
 		now = now_datetime()
 		if self.workflow_state == AWAITING_ACCEPTANCE and not self.call_assigned_on:
 			self.call_assigned_on = now
-		if self.workflow_state == "Fiber Restored" and not self.evision_closed_on:
+		# 2026-12-30: new order. EVisions closed = the NOC sends it to the operator (field work done and checked);
+		# Company closed = Fiber Restored, after the operator's yes. A complaint that skips a step still gets both.
+		# 2026-12-30 (latest): EVisions closed from Confirmation Pending, when the field team's work is in
+		if self.workflow_state in (CONFIRM_STEP, OPERATOR_STEP, "Fiber Restored") and not self.evision_closed_on:
 			self.evision_closed_on = now
-		if self.workflow_state == "Resolved" and not self.company_closed_on:
+		if self.workflow_state in ("Fiber Restored", "Resolved") and not self.company_closed_on:
 			self.company_closed_on = now
 		if self.workflow_state in STATE_LINK_STATUS:
 			self.link_status = STATE_LINK_STATUS[self.workflow_state]
@@ -518,7 +556,8 @@ def update_open_aging():
 
 # Date: 2026-11-28
 # States in which the cut is no longer being worked on (same list as the NOC dashboard)
-CUT_CLOSED_STATES = ("Fiber Restored", "Awaiting Operator Confirmation", "Resolved", "Closed")
+# 2026-12-30: + Confirmation Pending (the field team's work is in, as the old Fiber Restored meant)
+CUT_CLOSED_STATES = ("Confirmation Pending", "Fiber Restored", "Awaiting Operator Confirmation", "Resolved", "Closed")
 
 
 @frappe.whitelist()
@@ -688,7 +727,9 @@ def field_job_action(complaint=None, employee=None, action=None, reason=None):
 # Date: 2026-12-15
 # Steps at which the assigned field team may fill in the RFO from the app: after accepting, until the
 # NOC informs the operator. Later the NOC owns the closure fields (they are mandatory to Close).
-RFO_EDIT_STATES = ("Accepted", "In Progress", "Fiber Restored")
+# 2026-12-30: Fiber Restored left out: it now comes after the operator's confirmation (the NOC's step).
+# Confirmation Pending kept: the field team may still replace a photo while the NOC executive checks them.
+RFO_EDIT_STATES = ("Accepted", "In Progress", "Confirmation Pending")
 RFO_FIELDS = ("rfo", "rfo_type")
 
 
@@ -748,6 +789,10 @@ def field_job_rfo(complaint=None, employee=None, rfo=None, rfo_type=None):
 # Which complaint field each end's photo goes to.
 # 2026-12-16: "P" = the one normal photo, used when no fibre was pulled.
 PHOTO_FIELDS = {"A": "a_end_photo", "B": "b_end_photo", "P": "field_photo"}
+# 2026-12-31: where each photo's GPS position ("lat, long") is saved (read-only Data fields)
+PHOTO_LOCATION_FIELDS = {"A": "a_end_photo_location", "B": "b_end_photo_location", "P": "field_photo_location"}
+# 2026-12-31: a fix less precise than this (metres) is still stamped, but marked "approx."
+PHOTO_GPS_GOOD_METRES = 100
 # 2026-12-16: the "Fibre Pulling Required?" answer each photo belongs to (user: A end / B end photos
 # only when fibre pulling is Yes; with No, one normal photo).
 PHOTO_PULLING = {"A": "Yes", "B": "Yes", "P": "No"}
@@ -762,9 +807,10 @@ PHOTO_JPEG_QUALITY = 85
 
 
 # Date: 2026-12-15
-def _reencode_photo(content, tag):
+def _reencode_photo(content, tag, stamp=None):
 	"""Check that the uploaded bytes are a JPEG / PNG / WEBP photo and re-encode them with Pillow.
 	Returns (bytes, extension). PNG stays PNG (it may be transparent); JPEG and WEBP become JPEG.
+	2026-12-31: `stamp` (lines of text) is printed along the bottom of the picture (_stamp_photo).
 
 	Re-encoding (user's request after re-test #2) keeps only the picture:
 	- anything appended to or hidden in the file (an HTML "polyglot") is dropped;
@@ -787,6 +833,8 @@ def _reencode_photo(content, tag):
 		with Image.open(BytesIO(content)) as image:
 			# Also decodes the whole picture: a cut-off file or a decompression bomb fails here.
 			image = ImageOps.exif_transpose(image)
+			if stamp:  # 2026-12-31: after turning it upright, so the text is the right way up
+				image = _stamp_photo(image, stamp)
 			out = BytesIO()
 			if image_format == "PNG":
 				info = PngImagePlugin.PngInfo()
@@ -801,23 +849,101 @@ def _reencode_photo(content, tag):
 		frappe.throw(_("Only a photo can be used"))
 
 
+# Date: 2026-12-31
+STAMP_FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+STAMP_FONT_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+
+
+def _stamp_font(path, size):
+	"""DejaVu (Ubuntu's fonts-dejavu); Pillow's own scalable font when it is missing on a server."""
+	from PIL import ImageFont
+
+	try:
+		return ImageFont.truetype(path, size)
+	except OSError:
+		return ImageFont.load_default(size=size)
+
+
+def _stamp_photo(image, lines):
+	"""Print `lines` on a dark band across the bottom of the photo, like a GPS camera app (the first line in
+	bold). Text size follows the photo's width, so it reads the same on a small or large picture."""
+	from PIL import Image, ImageDraw
+
+	if image.mode not in ("RGB", "RGBA"):
+		image = image.convert("RGB")
+	width, height = image.size
+	size = max(14, round(min(width, height) / 32))
+	pad = round(size * 0.7)
+	gap = round(size * 0.35)
+	fonts = [_stamp_font(STAMP_FONT_BOLD, size)] + [_stamp_font(STAMP_FONT, size)] * (len(lines) - 1)
+	band = pad * 2 + len(lines) * size + (len(lines) - 1) * gap
+	# Translucent black band, so the picture still shows through a little
+	overlay = Image.new("RGBA", image.size, (0, 0, 0, 0))
+	draw = ImageDraw.Draw(overlay)
+	draw.rectangle([0, height - band, width, height], fill=(0, 0, 0, 150))
+	y = height - band + pad
+	for text, font in zip(lines, fonts):
+		draw.text((pad, y), text, font=font, fill=(255, 255, 255, 255))
+		y += size + gap
+	stamped = Image.alpha_composite(image.convert("RGBA"), overlay)
+	return stamped if image.mode == "RGBA" else stamped.convert("RGB")
+
+
+def _gps_params(latitude, longitude, accuracy):
+	"""The app's GPS fix as (lat, long, accuracy in metres or None), or None when not sent. A value that is not
+	a number or out of range is refused, so nothing odd is printed on the photo or saved."""
+	if latitude in (None, "") and longitude in (None, ""):
+		return None
+	try:
+		lat, lng = float(latitude), float(longitude)
+		acc = float(accuracy) if accuracy not in (None, "") else None
+	except (TypeError, ValueError):
+		frappe.throw(_("Invalid location"))
+	if not (-90 <= lat <= 90 and -180 <= lng <= 180) or (lat == 0 and lng == 0) or (acc is not None and acc < 0):
+		frappe.throw(_("Invalid location"))
+	return round(lat, 6), round(lng, 6), (round(acc) if acc is not None else None)
+
+
+def _photo_stamp_lines(doc, label, employee, gps):
+	"""The stamp's text: position, date-time (the server's clock, not the phone's), complaint / photo / person."""
+	from frappe.utils import format_datetime
+
+	if gps:
+		lat, lng, acc = gps
+		where = f"Lat {lat:.6f}  Long {lng:.6f}"
+		if acc is not None:
+			where += f"  ±{acc} m" + ("" if acc <= PHOTO_GPS_GOOD_METRES else " (approx.)")
+	else:
+		where = _("Location not sent by the app")
+	who = frappe.db.get_value("Employee", employee, "employee_name") or employee
+	place = cstr(doc.get("location") or doc.get("area")).strip()
+	lines = [where, format_datetime(now_datetime(), "dd-MM-yyyy hh:mm:ss a"),
+		" · ".join(x for x in (doc.name, label, who) if x)]
+	if place:
+		lines.append(place[:80])
+	return lines
+
+
 # Date: 2026-12-15
 # 2026-12-15 (second fix round, after the re-test): the photo comes in this request (multipart field
 # "file") and the server creates the File itself, attached to the complaint. Before, the app uploaded
 # with upload_file first and passed the File here; any recent unattached image of the shared API user
 # (a punch photo, for example) could then be claimed, and replaced photos stayed attached.
 @frappe.whitelist(methods=["POST"])
-def field_job_photo(complaint=None, employee=None, end=None):
+def field_job_photo(complaint=None, employee=None, end=None, latitude=None, longitude=None, accuracy=None):
 	"""Set the A End or B End photo from the mobile app for the complaint's Splicer or Assistant Splicer
 	(user's request: "give option to them to upload A end and B end photo").
 
 	Multipart POST: complaint, employee, end (A / B, or P for the one normal photo) and the image as
 	"file". The checks come first, so nothing is stored for a wrong person, step or fibre-pulling answer.
-	The previous photo of that end is then deleted."""
+	The previous photo of that end is then deleted.
+	2026-12-31: + latitude / longitude / accuracy (metres): the phone's GPS fix when the photo was taken. It is
+	printed on the photo and saved in the end's Location field (see the header)."""
 	end = _clean_param(end, _("End")).upper()
 	field = PHOTO_FIELDS.get(end)
 	if not field:
 		frappe.throw(_("Unknown end {0}: use A, B or P").format(end))
+	gps = _gps_params(latitude, longitude, accuracy)  # 2026-12-31; checked before anything is stored
 	# Same person and step checks as field_job_rfo: the app signs in as one shared API user.
 	doc, employee = _field_job_doc(complaint, employee)
 	if doc.workflow_state not in RFO_EDIT_STATES:
@@ -838,7 +964,10 @@ def field_job_photo(complaint=None, employee=None, end=None):
 		frappe.throw(_("The photo is too large (more than {0} MB)").format(PHOTO_MAX_BYTES // (1024 * 1024)))
 	# Re-encoded: only the picture is stored, with unique bytes (see _reencode_photo).
 	what = f"{end} end" if end in ("A", "B") else "photo"
-	content, extension = _reencode_photo(content, f"{doc.name} {what} {frappe.generate_hash(length=10)}")
+	label = _("{0} End photo").format(end) if end in ("A", "B") else _("Photo")
+	# 2026-12-31: geotag stamp printed on the picture (position, server date-time, complaint, photo, person)
+	content, extension = _reencode_photo(content, f"{doc.name} {what} {frappe.generate_hash(length=10)}",
+		stamp=_photo_stamp_lines(doc, label, employee, gps))
 
 	# Earlier photos of this end, deleted once the new one is stored.
 	old_files = frappe.get_all("File", pluck="name", filters={
@@ -859,14 +988,20 @@ def field_job_photo(complaint=None, employee=None, end=None):
 	file_doc.save(ignore_permissions=True)
 
 	# db_set for the same reason as field_job_rfo (workflow edit rights of the shared API user).
-	doc.db_set(field, file_doc.file_url, notify=True)
+	# 2026-12-31: with the photo's position ("lat, long"; empty when the app sent none, so an old one never stays)
+	location = f"{gps[0]:.6f}, {gps[1]:.6f}" if gps else ""
+	doc.db_set({field: file_doc.file_url, PHOTO_LOCATION_FIELDS[end]: location}, notify=True)
 	for name in old_files:
 		if name != file_doc.name:
 			# Frappe keeps the file on disk while another File row still uses the same URL.
 			frappe.delete_doc("File", name, ignore_permissions=True)
-	label = _("{0} End photo").format(end) if end in ("A", "B") else _("Photo")
-	doc.add_comment("Info", _("{0} from the mobile app by {1} ({2})").format(label, employee, _app_role(doc, employee)))
+	note = _("{0} from the mobile app by {1} ({2})").format(label, employee, _app_role(doc, employee))
+	if gps:
+		note += " " + _("at {0}").format(location) + (f" (±{gps[2]} m)" if gps[2] is not None else "")
+	doc.add_comment("Info", note)
 	_notify_area_manager_photos(doc, employee)
+	# 2026-12-31: no longer moves on by itself; the field team presses "Send for confirmation" in the app
+	# (field_job_send_for_confirmation)
 	return {"end": end, "file_url": file_doc.file_url}
 
 
@@ -876,6 +1011,43 @@ def _photos_done(doc):
 	ends = [e for e, answer in PHOTO_PULLING.items() if answer == doc.fibre_pulling_required]
 	urls = [doc.get(PHOTO_FIELDS[e]) for e in ends]
 	return urls if ends and all(urls) else None
+
+
+# Date: 2026-12-30
+# 2026-12-31: called only by field_job_send_for_confirmation (the app's button), no longer after every upload /
+# answer (user: "after uploading photos from splicer give button to send for confirmation"); it now raises.
+def _send_for_confirmation(doc, employee):
+	"""Move the complaint to Confirmation Pending, where the NOC executive checks the photos and informs the operator
+	(user's flow note: In Progress -> Confirmation Pending (NOC executive) -> Operator Confirmation -> Fiber
+	Restored). Run as Administrator like field_job_action (the app's shared API user has no workflow role) and noted
+	on the complaint with the person. Refused at another step, for a vendor complaint, or before the photo set
+	is complete."""
+	if doc.workflow_state not in WORK_STEPS:
+		frappe.throw(_("Only an accepted / in-progress complaint can be sent for confirmation (now: {0})").format(
+			doc.workflow_state))
+	if doc.maintenance_responsibility == "Vendor":
+		frappe.throw(_("A vendor complaint is sent for confirmation by the Area Manager"))
+	if not _photos_done(doc):
+		frappe.throw(_("Add all the photos first: {0}").format(
+			_("A end and B end photo") if doc.fibre_pulling_required == "Yes" else _("one photo of the work")))
+	session_user = frappe.session.user
+	frappe.set_user("Administrator")
+	try:
+		apply_workflow(frappe.get_doc("Complaint Information", doc.name), "Send for Confirmation")
+	finally:
+		frappe.set_user(session_user)
+	doc.add_comment("Info", _("Sent for confirmation from the mobile app by {0} ({1})").format(
+		employee, _app_role(doc, employee)))
+
+
+# Date: 2026-12-31
+@frappe.whitelist(methods=["POST"])
+def field_job_send_for_confirmation(complaint=None, employee=None):
+	"""The app's "Send for confirmation" button, for the complaint's Splicer / Assistant Splicer once their photos
+	are in (see _send_for_confirmation). Same person checks as the other field_job_* methods."""
+	doc, employee = _field_job_doc(complaint, employee)
+	_send_for_confirmation(doc, employee)
+	return {"workflow_state": frappe.db.get_value("Complaint Information", doc.name, "workflow_state")}
 
 
 # Date: 2026-12-16
@@ -925,6 +1097,7 @@ def field_job_fibre_pulling(complaint=None, employee=None, required=None):
 		doc.db_set("fibre_pulling_required", required, notify=True)
 		doc.add_comment("Info", _("Fibre Pulling Required? {0} from the mobile app by {1} ({2})").format(
 			required, employee, _app_role(doc, employee)))
+		# 2026-12-31: no automatic Send for Confirmation any more (the app's button does it)
 	return {"fibre_pulling_required": required}
 
 

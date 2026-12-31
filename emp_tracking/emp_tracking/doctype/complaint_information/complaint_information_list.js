@@ -125,6 +125,7 @@ const CLC_ROW_DEFAULT = {
 	"In Progress": "purple",
 	"Rejected": "red",
 	"Fiber Restored": "cyan",
+	"Confirmation Pending": "orange",  // 2026-12-30: new step (NOC executive checks the photos)
 	"Awaiting Operator Confirmation": "pink",
 	"Resolved": "green",
 	"Closed": "green",

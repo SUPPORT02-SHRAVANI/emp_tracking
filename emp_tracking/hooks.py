@@ -389,7 +389,11 @@ doc_events = {
 		# 2026-12-26: "Username" typed over renames the linked User's login (employee_login.py)
 		"validate": "emp_tracking.employee_login.employee_validate",
 		# 2026-12-19: Splicer / Assistant to the Splicer employees kept as Field Staff (field_staff_sync.py)
-		"on_update": "emp_tracking.field_staff_sync.on_employee_update",
+		# 2026-12-31: + a new User ID fills the empty Manager / Area Manager (Login) of their work orders
+		"on_update": [
+			"emp_tracking.field_staff_sync.on_employee_update",
+			"emp_tracking.ftth.doctype.ftth_work_order.ftth_work_order.refill_logins_for_employee",
+		],
 	},
 	# 2026-11-21: leave encashment per day = Gross / 30 when left blank (field staff encash leaves)
 	"Salary Structure Assignment": {
@@ -562,11 +566,14 @@ fixtures = [
     {"dt": "Workflow State", "filters": [["name", "in", [
         "New", "NOC Verification", "Assigned to Area Manager", "Assigned to Maintenance Team", "Accepted",
         "Rejected", "In Progress", "Restoration", "Fiber Restored", "Awaiting Operator Confirmation",
-        "Resolved", "Closed"]]]},
+        # 2026-12-30: + Confirmation Pending (NOC executive checks the field team's photos; user's flow note)
+        "Resolved", "Closed", "Confirmation Pending"]]]},
     {"dt": "Workflow Action Master", "filters": [["name", "in", [
         "Start Verification", "Assign to Area Manager", "Assign Maintenance Team", "Accept", "Reject", "Reassign",
         # 2026-10-09: restoration and closure steps.
-        "Start Work", "Fiber Restored", "Inform Operator", "Confirm Restored", "Not Restored", "Close"]]]},
+        "Start Work", "Fiber Restored", "Inform Operator", "Confirm Restored", "Not Restored", "Close",
+        # 2026-12-30: into / back from Confirmation Pending
+        "Send for Confirmation", "Send Back"]]]},
     {"dt": "Workflow", "filters": [["name", "=", "OHP Maintenance Workflow"]]},
     # 2026-11-30: "Helpdesk NOC" Workspace Sidebar / Desktop Icon fixtures removed (user: no "Helpdesk"
     # on the site); setup.make_navigation deletes them, and the NOC menu is the "NOC Operations" tile.

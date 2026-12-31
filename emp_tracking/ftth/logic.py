@@ -62,6 +62,9 @@ Change log
               Work Status master (user: "make its master"); BLOCKING_ISSUES is the fallback without it.
   2026-12-23  financial_year(): "2026-27" for a date (April-March), the Billing Year's default.
   2026-12-23  payment_totals(): Amount Received / Pending and the Payment Status from the Payments Received rows.
+  2026-12-31  "AT & HOTO by Accounts" -> "AT & HOTO by Senior O&M Manager", owner "Senior O&M Manager" (user:
+              "accounts ka stage should go to Senior Operations & Maintenance Manager"; chosen: AT & HOTO only,
+              Billing stays Accounts'). Saved work orders renamed by patch ftth/patches/at_hoto_to_senior_om.
 
 Nothing in this module imports frappe at load time (is_on_hold reads the master only when Frappe is
 there), so it can be unit-tested anywhere and is shared by the DocType controller and the zip importer.
@@ -425,8 +428,11 @@ STAGE_FIBER_WORK = "Fiber Work by Fiber Team"
 STAGE_SPLICER = "Splicer Assignment by Area Manager"
 STAGE_SPLICING = "Splicing by Splicing Team"
 STAGE_FINAL = "Final Details by Project Head"
-STAGE_AT_HOTO = "AT & HOTO by Accounts"  # 2026-12-19: was "AT & HOTO by Project Head"
-STAGE_AT_HOTO_OLD = "AT & HOTO by Project Head"  # for the rename patch
+# 2026-12-31: the Senior Operations & Maintenance Manager's step (was "AT & HOTO by Accounts", before 2026-12-19
+# "AT & HOTO by Project Head")
+STAGE_AT_HOTO = "AT & HOTO by Senior O&M Manager"
+STAGE_AT_HOTO_OLD = "AT & HOTO by Project Head"  # for the 2026-12-19 rename patch
+STAGE_AT_HOTO_ACCOUNTS = "AT & HOTO by Accounts"  # for the 2026-12-31 rename patch
 STAGE_BILLING = "Billing by Accounts"
 STAGE_CLOSED = "Closed"
 STAGE_CANCELLED = "Cancelled"
@@ -444,7 +450,7 @@ STAGE_OWNERS = {
 	STAGE_SPLICER: "Area Manager",
 	STAGE_SPLICING: "Splicing Team",
 	STAGE_FINAL: "Project Head",
-	STAGE_AT_HOTO: "Accounts",  # 2026-12-19: was Project Head
+	STAGE_AT_HOTO: "Senior O&M Manager",  # 2026-12-31: was Accounts (before 2026-12-19 Project Head)
 	STAGE_BILLING: "Accounts",
 	STAGE_CLOSED: None,
 	STAGE_CANCELLED: None,

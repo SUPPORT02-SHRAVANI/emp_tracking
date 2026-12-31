@@ -106,5 +106,14 @@
   "name": "NOC Verification",
   "style": "",
   "workflow_state_name": "NOC Verification"
+ },
+ {
+  "docstatus": 0,
+  "doctype": "Workflow State",
+  "icon": "",
+  "modified": "2026-12-30 21:30:00.000000",
+  "name": "Confirmation Pending",
+  "style": "Warning",
+  "workflow_state_name": "Confirmation Pending"
  }
 ]

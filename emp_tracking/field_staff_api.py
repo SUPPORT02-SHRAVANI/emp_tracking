@@ -26,7 +26,8 @@ from frappe.utils import add_days, cint, cstr, flt, get_first_day, getdate, nowd
 
 # Longest period one call may cover (the hours are worked out ping by ping).
 MAX_DAYS = 92
-RESTORED_STATES = ("Fiber Restored", "Awaiting Operator Confirmation", "Resolved", "Closed")
+# 2026-12-30: + Confirmation Pending (field work in, NOC executive checks the photos; new complaint flow)
+RESTORED_STATES = ("Confirmation Pending", "Fiber Restored", "Awaiting Operator Confirmation", "Resolved", "Closed")
 PEOPLE_FIELDS = ("splicer", "rider", "second_splicer", "second_rider")
 # how the person is named on a complaint (rider = Assistant Splicer since 2026-12-12)
 ROLE_OF = {"splicer": "Splicer", "rider": "Assistant Splicer", "second_splicer": "2nd Splicer",

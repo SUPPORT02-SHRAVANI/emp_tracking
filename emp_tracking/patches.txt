@@ -153,4 +153,14 @@ emp_tracking.ftth.patches.fill_contact_numbers
 emp_tracking.ftth.patches.vendor_team_to_oh_vendor
 # 2026-12-30: one field: hidden Work Type copies Employee Type (Field Employee -> Field, Office Employee -> Office)
 emp_tracking.patches.work_type_from_employee_type
+# 2026-12-30: Operations Manager may read Location Ping (app Team tab's last GPS point for Shyam / Amol)
+emp_tracking.patches.operations_manager_location_ping
+# 2026-12-30: empty Team (Vendor) filled when FTTH Master Data names exactly one vendor for the work order's B end
+emp_tracking.ftth.patches.vendor_team_from_master
+# 2026-12-30: complaint flow In Progress -> Operator Confirmation -> Fiber Restored -> Closed; Resolved ones moved
+emp_tracking.patches.fiber_restored_after_operator
+# 2026-12-31: empty Manager (Login) / Area Manager (Login) on work orders filled from Field Staff > Employee > User
+emp_tracking.ftth.patches.fill_manager_logins
+# 2026-12-31: work orders at "AT & HOTO by Accounts" renamed "AT & HOTO by Senior O&M Manager" (Billing stays Accounts')
+emp_tracking.ftth.patches.at_hoto_to_senior_om
 

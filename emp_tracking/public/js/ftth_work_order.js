@@ -53,6 +53,8 @@
 //               Team view keeps the earlier list (FIBER_DETAILS_HIDDEN), so what it sees does not change.
 //   2026-12-29  Area Manager view: Manager no longer hidden (user: "manager name and number should be visible in
 //               details tab of area manager"); Vendor / Vendor Number / Manager Number come from field_edit_rules.
+//   2026-12-31  Stage tracker: "AT & HOTO by Senior O&M Manager", owner Senior O&M Manager (was Accounts; user:
+//               "accounts ka stage should go to Senior Operations & Maintenance Manager").
 // ---------------------------------------------------------------------------------------------
 
 // Date: 2026-11-02
@@ -67,7 +69,8 @@ const WO_STEPS = [
 	{ key: "Splicer Assignment by Area Manager", label: "Splicer", owner: "Area Manager" },
 	{ key: "Splicing by Splicing Team", label: "Splicing", owner: "Splicing Team" },
 	{ key: "Final Details by Project Head", label: "Final Details", owner: "Project Head" },
-	{ key: "AT & HOTO by Accounts", label: "AT & HOTO", owner: "Accounts" },  // 2026-12-19: was Project Head
+	// 2026-12-31: the Senior O&M Manager's step (was "AT & HOTO by Accounts"; before 2026-12-19 Project Head)
+	{ key: "AT & HOTO by Senior O&M Manager", label: "AT & HOTO", owner: "Senior O&M Manager" },
 	{ key: "Billing by Accounts", label: "Billing", owner: "Accounts" },
 	{ key: "Closed", label: "Closed" },
 ];

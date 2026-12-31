@@ -24,6 +24,7 @@
 //   2026-12-19  Stage "AT & HOTO by Accounts" (was "by Project Head"), cyan like the other Accounts stage.
 //   2026-12-26  Rows tinted in the stage's colour (Closed green, Cancelled red; evision.tint_list_rows).
 //   2026-12-26  Pending work orders (not Closed / Cancelled) first, then the chosen sort (evision.pending_first).
+//   2026-12-31  Stage "AT & HOTO by Senior O&M Manager" (was "by Accounts"), pink: a colour of its own for that role.
 // ---------------------------------------------------------------------------------------------
 
 (function () {
@@ -42,7 +43,8 @@
 		["Splicer Assignment by Area Manager", "Splicer", "orange"],
 		["Splicing by Splicing Team", "Splicing", "purple"],
 		["Final Details by Project Head", "Final Details", "blue"],
-		["AT & HOTO by Accounts", "AT & HOTO", "cyan"],  // 2026-12-19: Accounts (was "by Project Head", blue)
+		// 2026-12-31: Senior O&M Manager (was Accounts, cyan; before 2026-12-19 Project Head, blue)
+		["AT & HOTO by Senior O&M Manager", "AT & HOTO", "pink"],
 		["Billing by Accounts", "Billing", "cyan"],
 		["Closed", "Closed", "green"],
 		["Cancelled", "Cancelled", "red"],

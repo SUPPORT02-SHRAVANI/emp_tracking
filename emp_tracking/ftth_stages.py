@@ -105,6 +105,10 @@
 #   2026-12-28  stage_users at Splicing: the logins of the splicers / riders put on the work order (Field
 #               Staff > Employee > User ID, login_of); every Splicing Team user only when none of them has
 #               a login (user: "anyone who has assigned a task should be notified").
+#   2026-12-31  on_update: a Fiber Team set or changed on a sent work order already at Fiber Work gets the bell,
+#               phone push and WhatsApp (team_assigned); before, only a stage change told them.
+#   2026-12-31  AT & HOTO is "AT & HOTO by Senior O&M Manager": stage_users tells the Senior Operations & Maintenance
+#               Manager(s) by Designation (senior_om_users), Management role as fallback; Accounts only at Billing.
 # ---------------------------------------------------------------------------------------------
 
 import frappe
@@ -125,9 +129,15 @@ AREA_MANAGER_STAGES = (
 PROJECT_HEAD_STAGES = ("B End Approval by Project Head", "Final Details by Project Head")
 FIBER_WORK = "Fiber Work by Fiber Team"
 SPLICING = "Splicing by Splicing Team"
-AT_HOTO = "AT & HOTO by Accounts"
+# 2026-12-31: AT & HOTO is the Senior Operations & Maintenance Manager's step (user: "accounts ka stage should go to
+# Senior Operations & Maintenance Manager"; chosen: AT & HOTO only, only them told); Billing stays Accounts'.
+# The people are found by Designation (Shyam Morale has the same Operations Manager role but is not senior);
+# they fill AT & HOTO through the Management role (BILLING_ROLES, levels 5 and 6).
+AT_HOTO = "AT & HOTO by Senior O&M Manager"
+SENIOR_OM_DESIGNATION = "Senior Operations & Maintenance Manager"
+SENIOR_OM_ROLE = "Management"
 BILLING = "Billing by Accounts"
-ACCOUNTS_STAGES = (AT_HOTO, BILLING)
+ACCOUNTS_STAGES = (BILLING,)
 FINISHED = ("Closed", "Cancelled")
 # 2026-12-23: short step name for the phone push title (push_stage)
 STAGE_TITLES = {
@@ -286,7 +296,12 @@ def on_update(doc, method=None):
 	if not doc.get("stage") or not doc.get("stage_sent"):
 		return
 	first_send = bool(before) and not before.get("stage_sent")
-	if previous == doc.stage and not first_send:
+	# 2026-12-31: a Fiber Team put on (or changed) while the sent work order is already at Fiber Work is told
+	# too, as if it had just been sent to them (user: "notification to them too when assigned", for the
+	# Amrut Rathod / Prakesh Rathod team logins); stage_users gives the new team's login
+	team_assigned = (bool(before) and previous == doc.stage == FIBER_WORK and bool(doc.get("fiber_team"))
+		and doc.fiber_team != before.get("fiber_team"))
+	if previous == doc.stage and not first_send and not team_assigned:
 		return
 	# 2026-12-23: testing (FTTH Settings > "Testing: ask who to notify on Send"): the usual people are not told;
 	# the form asks for the address(es) to notify and calls notify_test() instead
@@ -300,14 +315,15 @@ def on_update(doc, method=None):
 				"type": "Alert",
 				"document_type": doc.doctype,
 				"document_name": doc.name,
-				"subject": _("{0} ({1}) is now at: {2}").format(
-					doc.name, doc.end_location or doc.wo_id or "", doc.stage
-				),
+				"subject": (_("{0} ({1}): Fiber Work assigned to your team ({2})").format(
+					doc.name, doc.end_location or doc.wo_id or "", doc.fiber_team) if team_assigned
+					else _("{0} ({1}) is now at: {2}").format(doc.name, doc.end_location or doc.wo_id or "", doc.stage)),
 				"email_content": doc.issue_detail if doc.stage == "B End Approval by Project Head" else None,
 				"from_user": frappe.session.user,
 			},
 		)
-	send_whatsapp(doc, previous)
+	# the template's "completed stage" slot says why when the stage itself did not move
+	send_whatsapp(doc, _("Fiber Team assigned") if team_assigned and not first_send else previous)
 	# 2026-12-21: the splicing team also gets a phone push; the app lists the work order for them.
 	# 2026-12-23: every stage's people get the phone push too, not only the splicers (push_stage).
 	push_stage(doc, users)
@@ -509,10 +525,23 @@ def stage_users(doc):
 		logins = [login_of(doc.get(f)) for f in SPLICING_PEOPLE if doc.get(f)]
 		logins = list(dict.fromkeys(u for u in logins if u))
 		return logins or users_with_role("Splicing Team")
-	if doc.stage in ACCOUNTS_STAGES:  # 2026-12-19: AT & HOTO too (was Project Head)
+	if doc.stage == AT_HOTO:  # 2026-12-31: the Senior O&M Manager (was Accounts)
+		return senior_om_users()
+	if doc.stage in ACCOUNTS_STAGES:  # 2026-12-31: Billing only now (AT & HOTO from 2026-12-19 to 2026-12-31)
 		# 2026-12-23: once per person (a user with both roles was listed and notified twice)
 		return list(dict.fromkeys(users_with_role("Accounts User") + users_with_role("Accounts Manager")))
 	return []  # Closed / Cancelled: nobody has to act (Project Heads get the WhatsApp only)
+
+
+# Date: 2026-12-31
+def senior_om_users():
+	"""Enabled logins of the Active employees whose Designation is SENIOR_OM_DESIGNATION (Dasharath Yewale on the
+	main site). When none of them has a login, everyone with the Management role (the same person's role in the
+	field sheet), so the work order is never sent to nobody."""
+	users = frappe.get_all("Employee", filters={"designation": SENIOR_OM_DESIGNATION, "status": "Active",
+		"user_id": ["is", "set"]}, pluck="user_id", ignore_permissions=True)
+	users = frappe.get_all("User", filters={"name": ["in", users or [""]], "enabled": 1}, pluck="name")
+	return list(dict.fromkeys(users)) or users_with_role(SENIOR_OM_ROLE)
 
 
 # Date: 2026-10-29

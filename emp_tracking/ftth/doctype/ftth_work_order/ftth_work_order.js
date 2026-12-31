@@ -216,6 +216,18 @@
 //               (ask_vendor_master; user: "it should ask, should we use the same vendor in master data or not").
 //   2026-12-30  Restored the Team (Vendor) code above after an old copy of this file was saved over it at 11:35
 //               (with a stray "oging " before refresh, which broke the form).
+//   2026-12-30  Team (Vendor) from FTTH Master Data first: the vendors its rows name for the GIS node / B End
+//               (user: "B end in master data is mapped to vendors"). One fills an empty field, still changeable;
+//               several: pick one of them. Also re-checked when B End / New B End / Final B End change.
+//   2026-12-31  Manager (Login) / Area Manager (Login) filled on the form before saving (fill_logins, server
+//               logins_for; user: "still not coming").
+//   2026-12-31  "Approve KMZ" keeps a Work Completed Date already set (the Area Manager's send to the Project Head
+//               sets it now) and says so. A stray "t" typed into its confirm call (a syntax error) removed.
+//   2026-12-31  "Send to Accounts" no longer asks for the HO Date (user: "dont ask for this"): it takes the Work
+//               Completed Date, else today, and sends (FINISH_STEPS auto).
+//   2026-12-31  AT & HOTO is "AT & HOTO by Senior O&M Manager" (AT_HOTO_STAGE; user: "accounts ka stage should go to
+//               Senior Operations & Maintenance Manager"): STAGE_OWNERS, OWNER_ROLES, the Final Details button
+//               "Send to Senior O&M Manager"; Billing stays with Accounts.
 
 // Same name as logic.PLANNED_LINE (the planned A end -> B end line on the Route Map).
 const PLANNED_LINE = "Planned route (A end to B end)";
@@ -830,7 +842,9 @@ async function fill_from_pin(frm, point_field, ll_field) {
 }
 
 // 2026-12-10: same as ftth_work_order.KMZ_APPROVAL_STAGES / KMZ_APPROVER_ROLES (Approve KMZ button)
-const KMZ_APPROVAL_STAGES = ["Final Details by Project Head", "AT & HOTO by Accounts", "Billing by Accounts"];
+// 2026-12-31: the AT & HOTO stage is the Senior O&M Manager's (logic.STAGE_AT_HOTO; was "AT & HOTO by Accounts")
+const AT_HOTO_STAGE = "AT & HOTO by Senior O&M Manager";
+const KMZ_APPROVAL_STAGES = ["Final Details by Project Head", AT_HOTO_STAGE, "Billing by Accounts"];
 const KMZ_APPROVER_ROLES = ["Project Head", "System Manager"];
 
 // Who acts at each Stage (same as New Project and logic.STAGE_OWNERS); the Send button is named after them.
@@ -842,7 +856,7 @@ const STAGE_OWNERS = {
 	"Splicer Assignment by Area Manager": "Area Manager",
 	"Splicing by Splicing Team": "Splicing Team",
 	"Final Details by Project Head": "Project Head",
-	"AT & HOTO by Accounts": "Accounts",  // 2026-12-19: was "AT & HOTO by Project Head"
+	[AT_HOTO_STAGE]: "Senior O&M Manager",  // 2026-12-31: was "AT & HOTO by Accounts" (before: by Project Head)
 	"Billing by Accounts": "Accounts",
 	Closed: null,
 	Cancelled: null,
@@ -858,7 +872,7 @@ function get_next_stage(doc) {
 	if (doc.a_end_permission === "No") return "Survey by Area Manager";
 	// 2026-12-02: + Handover (HO) Date, which sets the (hidden) RFS Date on save
 	if (doc.ho_date || doc.rfs_date || doc.work_completed_date || doc.issue_type === "Completed") {
-		if (!(doc.at_status === "Done" && doc.hoto_date)) return "AT & HOTO by Accounts";
+		if (!(doc.at_status === "Done" && doc.hoto_date)) return AT_HOTO_STAGE;
 		if (!PAYMENT_DONE.includes(doc.payment_status)) return "Billing by Accounts";
 		return "Closed";
 	}
@@ -914,7 +928,7 @@ const STAGE_BLOCKS = [
 	["sb_splice", "Splicer Assignment by Area Manager"],
 	["sb_splice_photos", "Splicing by Splicing Team"],
 	["tab_rfs", "Final Details by Project Head"],
-	["tab_billing", "AT & HOTO by Accounts"],
+	["tab_billing", AT_HOTO_STAGE],
 ];
 // 2026-12-21 (later): a block may open before its stage. The Fiber Team's photos & Route Video show as
 // soon as a Fiber Team is chosen, even if the Area Manager has not sent the work order on yet (user, logged
@@ -1303,8 +1317,8 @@ function send_label(doc) {
 	if (next === "Cancelled") return __("Cancel Work Order");
 	if (next === "Closed") return __("Close Work Order");
 	// 2026-12-23: "Send to Accounts" (was "Mark RFS Done"; user: "once checked by project head give button to
-	// send to accounts"): AT & HOTO is the Accounts' step
-	if (saved === "Final Details by Project Head") return __("Send to {0}", [__("Accounts")]);
+	// send to accounts"): AT & HOTO is the Accounts' step. 2026-12-31: the Senior O&M Manager's step now
+	if (saved === "Final Details by Project Head") return __("Send to {0}", [__("Senior O&M Manager")]);
 	const owner = STAGE_OWNERS[next];
 	if (!owner || owner === STAGE_OWNERS[saved]) return null;
 	// 2026-12-19: the next stage's own people (e.g. the Fiber Team opening a work order the Area Manager
@@ -1322,6 +1336,8 @@ const OWNER_ROLES = {
 	"Fiber Team": ["Fiber Team"],
 	"Splicing Team": ["Splicing Team"],
 	Accounts: ["Accounts User", "Accounts Manager"],
+	// 2026-12-31: the server tells them by Designation (ftth_stages.senior_om_users); Management is their role
+	"Senior O&M Manager": ["Management"],
 };
 // True when the logged-in user is one of the people the stage's Send would notify. Area Manager: the
 // work order's own Area Manager login when it has one, else anyone with the role. Administrator holds
@@ -1361,14 +1377,17 @@ function splicing_check_notice(frm) {
 // as the usual Send does. With the value already in, send_label gives the same label and only confirms.
 const FINISH_STEPS = {
 	"Final Details by Project Head": {
-		label: () => __("Send to {0}", [__("Accounts")]),
-		target: "AT & HOTO by Accounts",
+		label: () => __("Send to {0}", [__("Senior O&M Manager")]),  // 2026-12-31: was Accounts
+		target: AT_HOTO_STAGE,
 		missing: (d) => !d.ho_date,
 		field: (d) => ({
 			fieldname: "ho_date", fieldtype: "Date", label: __("Handover (HO) Date"),
 			default: d.work_completed_date || frappe.datetime.get_today(),
 			description: __("Also the RFS date (they are the same day)."),
 		}),
+		// 2026-12-31: not asked any more (user: "dont ask for this send to accounts"): the HO Date is the Work
+		// Completed Date (the Area Manager's send to the Project Head), else today; still editable on the form
+		auto: true,
 	},
 	"Billing by Accounts": {
 		label: () => __("Close Work Order"),
@@ -1396,6 +1415,15 @@ function ask_value_and_send(frm, step) {
 	}
 	const esc = frappe.utils.escape_html;
 	const field = { ...step.field(frm.doc), reqd: 1 };
+	// 2026-12-31: a step marked auto takes its default and sends at once, without the pop-up
+	if (step.auto) {
+		(async () => {
+			await frm.set_value(field.fieldname, field.default);
+			await frm.save();  // a plain save keeps the stage (logic.needs_send); the send moves it on
+			await send_work_order(frm);
+		})();
+		return;
+	}
 	const d = new frappe.ui.Dialog({
 		title: __("{0}?", [step.label()]),
 		fields: [
@@ -1957,27 +1985,56 @@ function update_payment_totals(frm) {
 // from every active vendor. The server keeps to the same rule on save (set_vendor_team).
 // 2026-12-30 (later): the list is OH Vendors, mapped by OH Vendor > Team Area (user: "here vendor ke naam not fiber
 // team"); it was Fiber Teams.
-// frm.__vendor_mapped: the vendors mapped to the current GIS's area (vendor_team_for_gis), loaded once per GIS.
+// 2026-12-30 (later): FTTH Master Data first (user: "B end in master data is mapped to vendors"): the vendors its rows
+// name for this GIS node / B End. One: filled when empty, still changeable (not locked); several: pick one of them.
+// The Team Area mapping (locked when one) only when Master Data names none.
+// frm.__vendor_mapped / __vendor_source: the vendors to choose from and where they came from (vendor_team_for_gis),
+// loaded once per GIS + B End (frm.__vendor_key).
+function vendor_key(frm) {
+	return [frm.doc.gis || "", frm.doc.final_b_end || frm.doc.new_b_end || frm.doc.b_end || ""].join("|");
+}
+
+async function load_vendor_candidates(frm) {
+	const r = await frappe.xcall("emp_tracking.ftth.doctype.ftth_work_order.ftth_work_order.vendor_team_for_gis", {
+		gis: frm.doc.gis || null,
+		b_end: frm.doc.final_b_end || frm.doc.new_b_end || frm.doc.b_end || null,
+	});
+	frm.__vendor_key = vendor_key(frm);
+	frm.__vendor_mapped = r.mapped || [];
+	frm.__vendor_source = r.source || "";
+	return r;
+}
+
 async function show_vendor_team(frm) {
 	const field = frm.fields_dict.vendor_team;
 	if (!field) return;
-	if (frm.doc.gis && frm.__vendor_gis !== frm.doc.gis) {
-		const r = await frappe.xcall("emp_tracking.ftth.doctype.ftth_work_order.ftth_work_order.vendor_team_for_gis",
-			{ gis: frm.doc.gis });
-		frm.__vendor_gis = frm.doc.gis;
-		frm.__vendor_mapped = r.mapped || [];
-	}
-	const mapped = frm.doc.gis ? frm.__vendor_mapped || [] : [];
-	const one = mapped.length === 1 && frm.doc.vendor_team === mapped[0];
+	const has_key = vendor_key(frm) !== "|";
+	if (has_key && frm.__vendor_key !== vendor_key(frm)) await load_vendor_candidates(frm);
+	const mapped = has_key ? frm.__vendor_mapped || [] : [];
+	const from_master = frm.__vendor_source === "master";
+	const one = !from_master && mapped.length === 1 && frm.doc.vendor_team === mapped[0];
 	frm.set_df_property("vendor_team", "read_only", one ? 1 : 0);
 	frm.set_query("vendor_team", () => (mapped.length > 1
 		? { filters: { name: ["in", mapped] } }
 		: { filters: { is_active: 1 } }));
 	if (!one && field.$input) {
-		field.$input.attr("placeholder", !frm.doc.gis
+		field.$input.attr("placeholder", !has_key
 			? __("Pick the GIS first, or choose the vendor")
-			: mapped.length > 1 ? __("Choose one of this area's vendors") : __("No vendor mapped to this area: choose one"));
+			: mapped.length > 1
+				? (from_master ? __("Choose one of the vendors Master Data has for this B End") : __("Choose one of this area's vendors"))
+				: __("No vendor mapped to this area: choose one"));
 	}
+}
+
+// 2026-12-30: GIS or a B End changed: the vendors again (same rule as the server's set_vendor_team on save)
+async function refill_vendor_team(frm) {
+	const r = await load_vendor_candidates(frm);
+	if (r.vendor_team && (r.source === "area" || !frm.doc.vendor_team)) {
+		await frm.set_value("vendor_team", r.vendor_team);
+	} else if (frm.__vendor_mapped.length > 1 && !frm.__vendor_mapped.includes(frm.doc.vendor_team)) {
+		await frm.set_value("vendor_team", "");
+	}
+	show_vendor_team(frm);
 }
 
 // Date: 2026-12-30
@@ -2035,6 +2092,43 @@ frappe.ui.form.on("FTTH Work Order", {
 	},
 });
 
+// 2026-12-30: a changed B End (any of the three) can change FTTH Master Data's vendors for Team (Vendor). A block of
+// its own, so the existing b_end / new_b_end handlers further down keep working.
+frappe.ui.form.on("FTTH Work Order", {
+	b_end: (frm) => refill_vendor_team(frm),
+	new_b_end: (frm) => refill_vendor_team(frm),
+	final_b_end: (frm) => refill_vendor_team(frm),
+});
+
+// Date: 2026-12-31
+// Manager (Login) / Area Manager (Login) shown at once, not only after saving (user: "this should be auto filled",
+// "still not coming" on a new work order). The server's logins_for uses the same rules as the save. A changed
+// Manager / Area Manager looks its login up again (as the save does); otherwise only an empty login is filled, and
+// a saved work order is left alone on opening (the patch / refill_logins keep those filled; no "Not Saved" mark).
+async function fill_logins(frm, changed) {
+	if (!frm.is_new() && !changed) return;
+	const want = (f) => (changed ? changed === f.replace("_user", "") : !frm.doc[f]);
+	if (!want("manager_user") && !want("area_manager_user")) return;
+	const r = await frappe.xcall("emp_tracking.ftth.doctype.ftth_work_order.ftth_work_order.logins_for", {
+		manager: frm.doc.manager || null,
+		area_manager: frm.doc.area_manager || null,
+		gis: frm.doc.gis || null,
+	});
+	const values = {};
+	for (const f of ["manager_user", "area_manager_user"]) {
+		if (want(f) && (r[f] || changed) && (frm.doc[f] || "") !== (r[f] || "")) values[f] = r[f] || "";
+	}
+	if (Object.keys(values).length) await frm.set_value(values);
+}
+
+frappe.ui.form.on("FTTH Work Order", {
+	refresh: (frm) => fill_logins(frm, null),
+	manager: (frm) => fill_logins(frm, "manager"),
+	area_manager: (frm) => fill_logins(frm, "area_manager"),
+	// the GIS fills Manager / Area Manager a moment later (fetch and the gis handler above)
+	gis: (frm) => setTimeout(() => fill_logins(frm, null), 1200),
+});
+
 frappe.ui.form.on("FTTH Payment", {
 	amount(frm) {
 		update_payment_totals(frm);
@@ -2046,7 +2140,7 @@ frappe.ui.form.on("FTTH Payment", {
 // not came"): the HOTO Date's financial year, else this year's once the work order is with Accounts. Put in the
 // document directly (not set_value), so opening a work order does not mark it "Not Saved"; the next save stores
 // it, and set_billing_year on the server works out the same value anyway.
-const BILLING_YEAR_STAGES = ["AT & HOTO by Accounts", "Billing by Accounts", "Closed"];
+const BILLING_YEAR_STAGES = [AT_HOTO_STAGE, "Billing by Accounts", "Closed"];
 function show_default_billing_year(frm) {
 	if (frm.is_new() || frm.doc.billing_year) return;
 	if (!frm.doc.hoto_date && !BILLING_YEAR_STAGES.includes(frm.doc.stage)) return;
@@ -2111,17 +2205,9 @@ frappe.ui.form.on("FTTH Work Order", {
 	// GIS picked or changed: Team (Vendor) of its Team Area at once (the server sets the same on save).
 	// 2026-12-30 (later): one mapped vendor fills it; with several, a pick outside them is cleared; with none, a pick
 	// stays (show_vendor_team then offers the list).
+	// 2026-12-30 (later): FTTH Master Data's vendors of the B end first (refill_vendor_team)
 	async gis(frm) {
-		const r = await frappe.xcall("emp_tracking.ftth.doctype.ftth_work_order.ftth_work_order.vendor_team_for_gis",
-			{ gis: frm.doc.gis || null });
-		frm.__vendor_gis = frm.doc.gis;
-		frm.__vendor_mapped = r.mapped || [];
-		if (r.vendor_team) {
-			await frm.set_value("vendor_team", r.vendor_team);
-		} else if (frm.__vendor_mapped.length && !frm.__vendor_mapped.includes(frm.doc.vendor_team)) {
-			await frm.set_value("vendor_team", "");
-		}
-		show_vendor_team(frm);
+		await refill_vendor_team(frm);
 	},
 
 	refresh(frm) {
@@ -2313,15 +2399,21 @@ frappe.ui.form.on("FTTH Work Order", {
 			frappe.msgprint(__("Save the work order first, then approve the KMZ."));
 			return;
 		}
+		// 2026-12-31: a Work Completed Date already set (by the Area Manager's send to the Project Head) is kept
+		const has_date = !!frm.doc.work_completed_date;
 		frappe.confirm(
-			__("Approve the KMZ? Today ({0}) becomes the KMZ Approved Date and the Work Completed Date of this work order.",
-				[frappe.datetime.str_to_user(frappe.datetime.get_today())]),
+			has_date
+				? __("Approve the KMZ? Today ({0}) becomes the KMZ Approved Date. The Work Completed Date stays {1}.",
+					[frappe.datetime.str_to_user(frappe.datetime.get_today()), frappe.datetime.str_to_user(frm.doc.work_completed_date)])
+				: __("Approve the KMZ? Today ({0}) becomes the KMZ Approved Date and the Work Completed Date of this work order.",
+					[frappe.datetime.str_to_user(frappe.datetime.get_today())]),
 			async () => {
 				// 2026-12-23: "POST" before the options (xcall's third argument is the HTTP method; see send_work_order)
 				await frappe.xcall("emp_tracking.ftth.doctype.ftth_work_order.ftth_work_order.approve_kmz",
 					{ name: frm.doc.name }, "POST", { freeze: true });
 				await frm.reload_doc();
-				frappe.show_alert({ message: __("KMZ approved. Work Completed Date set."), indicator: "green" });
+				frappe.show_alert({ message: has_date ? __("KMZ approved.") : __("KMZ approved. Work Completed Date set."),
+					indicator: "green" });
 			}
 		);
 	},

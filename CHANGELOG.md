@@ -1,8 +1,216 @@
-
-
-d# Changelog
+# Changelog
 
 Created 2026-10-21. Earlier changes are recorded in git history and in the change logs inside each file.
+
+## 2026-12-31: Complaint: NOC executives fill RFO to close; hint at Fiber Restored
+
+- **Date:** 2026-12-31
+- **Summary:**
+  - The workflow's "Close" from Fiber Restored needs RFO and RFO Type (condition `doc.rfo and doc.rfo_type`). The field team gives RFO in the app only up to Confirmation Pending.
+  - Until now, RFO was seen and edited only by the NOC Manager, so a complaint that reached Fiber Restored without one could not be closed by the NOC executives.
+  - RFO is now visible and editable for the NOC Head role (the executives) as well (`field_edit_rules.py`).
+  - On the form, at Fiber Restored with RFO or RFO Type missing, an orange note says what to fill and where (`close_hint` in `complaint_information.js`).
+- **Reason:** User, 2026-12-31, screenshot of CMP-2612-41736 at Fiber Restored: "bro closed why nhi hua?" The complaint had neither RFO nor RFO Type. Chosen: "Let NOC executives fill RFO" (other choices offered: require RFO before Send for Confirmation, or a hint only).
+- **Files or modules affected:** `emp_tracking/field_edit_rules.py`, `emp_tracking/emp_tracking/doctype/complaint_information/complaint_information.js`.
+- **Testing:**
+  - `py_compile` and `node --check` passed on the bench server.
+  - newsite: RFO and RFO Type are neither hidden nor locked for three NOC executives (e.g. nitesh.phatak.iptech) or for nocmanager@demo.local; the cache was cleared.
+  - Not tested in a browser: the note and closing CMP-2612-41736.
+- **Pending items:** Main gets this after a deploy. A saved Permission Settings grid would override this rule; main has none.
+
+## 2026-12-31: Complaint form: photos and Fibre Pulling shown at Confirmation Pending
+
+- **Date:** 2026-12-31
+- **Summary:** The "Restoration & Closure" section (Closure & SLA tab: A / B End Photo, Photo, RFO) and the "Fibre Pulling" section (Assignment tab) also show at "Confirmation Pending". Their stage lists were written before that stage existed, so at Confirmation Pending the splicer's photos were hidden on the desk form, just when the NOC executive has to check them. If no RFO had been entered, the whole section was hidden.
+- **Reason:** User, 2026-12-31, screenshot of CMP-2612-41736 (Confirmation Pending, as Rushikesh Angre): "why photos not visible". The complaint has both photos, and the field rules hide nothing from his roles.
+- **Files or modules affected:** `emp_tracking/emp_tracking/doctype/complaint_information/complaint_information.json` (two section `depends_on`, modified bumped).
+- **Testing:**
+  - The JSON loads; the doctype was reloaded on newsite, the new condition was read back from the meta, and the cache was cleared.
+  - Not looked at in a browser.
+- **Pending items:** Main gets this with the complaint flow change after a deploy and migrate.
+
+## 2026-12-31: Manager app: complaints awaiting the operator's confirmation are Open, not Restored
+
+- **Date:** 2026-12-31
+- **Summary:** `app_manager_complaints.DONE_STATES` no longer has "Awaiting Operator Confirmation". In the new complaint flow that stage comes before Fiber Restored. Such complaints, with the splicer's photos, now show in the Manager app's Open list and its open counts (Home, My Area), not only under "Restored".
+- **Reason:** User, 2026-12-31: "why Manager is not able to see the splicer's photo". On main, CMP-2612-40594 (Area 6) has public A / B end photos and is at Awaiting Operator Confirmation. The server sends the photos, but the app listed the complaint as done.
+- **Files or modules affected:** `emp_tracking/app_manager_complaints.py`.
+- **Testing:**
+  - `py_compile` passed on the bench server.
+  - newsite, rolled back: CMP-2612-41736 set to Awaiting Operator Confirmation appeared in Vilas Gaikwad's Open list with both photo links, and not in Done.
+  - Not checked on a phone.
+- **Pending items:** Main gets this after a deploy. A phone needs an APK built after 2026-12-30 14:09 to show photos in the Manager's complaint details.
+
+## 2026-12-31: Geotagged field-team photos; "Send for confirmation" by button
+
+- **Date:** 2026-12-31
+- **Summary:**
+  - `field_job_photo()` takes `latitude`, `longitude` and `accuracy` (the phone's GPS fix) and prints a stamp along the bottom of the photo:
+    - position and accuracy, with "(approx.)" over 100 m;
+    - date-time from the server's clock;
+    - complaint, photo name, person and place.
+  - It uses Pillow, inside `_reencode_photo` (`_stamp_photo`, `_photo_stamp_lines`, `_gps_params`). A wrong or out-of-range position is refused.
+  - New read-only Data fields **A End / B End / Photo Location** (`a_end_photo_location`, `b_end_photo_location`, `field_photo_location`) hold "lat, long". The comment on the complaint also has it.
+  - Older app builds that send no position still upload. Their stamp says "Location not sent by the app".
+  - The new fields go with the "Photos" row of the Mobile app grid (`app_visibility`) and are in `my_complaints()` for the Area Manager's app.
+  - **Send for confirmation:**
+    - new `field_job_send_for_confirmation()`, for the app's button;
+    - the last photo or the Yes/No answer no longer moves the complaint to Confirmation Pending by itself;
+    - it is refused before the photo set is complete, at another step, for a vendor complaint, or for anyone but the complaint's Splicer / Assistant Splicer.
+- **Reason:** User, 2026-12-31:
+  - "the photo which they are uploading, I want geolocation also in it" (chose stamp on the photo + saved coordinates, camera only);
+  - "after uploading photos from splicer give button to send for confirmation".
+- **Files or modules affected:**
+  - `complaint_information.py`;
+  - `complaint_information.json` (3 fields, modified);
+  - `app_visibility.py`;
+  - `app_manager_complaints.py`.
+- **Testing:**
+  - `py_compile` passed. The JSON parses.
+  - `reload_doc` on newsite created the 3 columns.
+  - The shared Mobile App API user can list the new fields.
+  - Stamp rendered and looked at (1200×1600 and 900×1200 test images).
+  - Out-of-range, zero and negative-accuracy values are refused.
+  - newsite, rolled back, on CMP-2612-41533:
+    - sending with no photo was refused;
+    - the photo saved its location and did not move the complaint;
+    - send gave Confirmation Pending;
+    - a second send was refused.
+  - Another employee's send was refused on CMP-2612-41736.
+  - Not tried through the HTTP endpoint from a phone yet.
+- **Pending items:**
+  - Main needs `bench migrate` for the new fields **before** the new app build reaches phones, because the app's complaint list asks for them.
+  - **Test damage on newsite:** CMP-2612-41736's A-end and B-end photo files were deleted from disk by a rolled-back test. Replacing a photo deletes the old File, and the rollback did not bring the files back. The database still points at them, so those two photos must be taken again.
+- **Data fix, newsite only:** Field Staff "Sanket Khandare" (Area 3's Area Manager) was linked to Employee RKBG-MID-00015 (Sanket Sunil Kandhare, login sanket.kandhare.iptech@newsite.local), and CMP-2612-41732 was re-saved. It now has that Area Manager (Login) and shows in his app. Main may need the same link.
+
+## 2026-12-31: NOC complaint form: section colours like the work order form
+
+- **Date:** 2026-12-31
+- **Summary:** Each section in the Complaint Information form's tabs gets a pale background and a coloured left edge, repeating blue, green, amber, violet, teal down the tab. Input boxes are white with a border in the section's colour, buttons are tinted and values are bold, the same look as the FTTH Work Order form. The styles come from `tint_sections` / `CI_TINT_CSS`, under the form's own class `ci-tint`. The list's row colours (Complaint List Colours) are unchanged.
+- **Reason:** User, 2026-12-31: "add colors to noc complaint doctype too".
+- **Files or modules affected:** `emp_tracking/emp_tracking/doctype/complaint_information/complaint_information.js`.
+- **Testing:**
+  - `node --check` passed on the bench server and the newsite cache was cleared.
+  - Not looked at in a browser, in light or dark theme.
+- **Pending items:** The rules repeat the work order's (`WO_TINT_CSS`), because the two form scripts load separately; a shared stylesheet could replace both later. Main gets this after a deploy.
+
+## 2026-12-31: Work order Final Distance from the Fiber Team's readings
+
+- **Date:** 2026-12-31
+- **Summary:**
+  - On save, Final Distance takes Fiber Used = |Fiber Reading A End − Fiber Reading B End|, the Fiber Team's distance from the cable meter marks at the two ends (`set_final_distance_from_fiber`, before the Distances Used are worked out). With only one reading, that reading is used.
+  - It fills an empty Final Distance and follows changed readings while the value is still the automatic one. A distance typed by hand is kept.
+  - Distance Shared to Airtel is not touched: the office types it.
+  - The Final Distance help text says where the value comes from.
+  - Server side only: the Fiber Team may not edit Final Distance, and a value set in their form would make the field rules refuse their save.
+- **Reason:** Pramod (EVISION), 2026-12-31, passed on by the user: "final distace fiber tema ch distance aal pahije" / "mag airtel shared distance me fill karel" (Final Distance should be the Fiber Team's distance; Airtel shared distance will be filled afterwards). On main, the Final Distances already typed match A − B (FTTH-31572: 2070 / 1900 → 170; FTTH-31589: 440 / 190 → 250; FTTH-31578: 130 / 0 → 130).
+- **Files or modules affected:** `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.py`, `ftth_work_order.json` (description, modified).
+- **Testing:**
+  - `py_compile` passed on the bench server.
+  - newsite, rolled back, on FTTH-41733:
+    - readings 2070 / 1900 gave Final 170;
+    - changing B to 1800 gave 270;
+    - 300 typed by hand was kept when B changed to 1700;
+    - A 130 / B 0 with Final cleared gave 130.
+    - Distance Shared stayed 566 throughout.
+  - The doctype was reloaded on newsite.
+  - Not tested in a browser. Final Distance appears after saving, not while typing.
+- **Pending items:** Main gets this after a deploy. Saved work orders change only when saved again; no patch back-fills them.
+
+## 2026-12-31: Work order AT & HOTO goes to the Senior Operations & Maintenance Manager
+
+- **Date:** 2026-12-31
+- **Summary:**
+  - The stage "AT & HOTO by Accounts" is now **"AT & HOTO by Senior O&M Manager"**. Billing stays "Billing by Accounts".
+  - **Who is told:** the logins of Active employees with designation "Senior Operations & Maintenance Manager" (`ftth_stages.senior_om_users`; Dasharath Yewale on main). They are found by designation because Shyam Morale has the same Operations Manager role. When none of them has a login, Management role users are told. Accounts are no longer told at AT & HOTO, only at Billing.
+  - **Edit rights:** the step is filled through the Management role. That role already reads and writes the AT & HOTO / Billing levels (5 and 6), and the field sheet gives it to the "Dashrath Yewale" column. AT Status / AT Paper Status are now visible to Management: they were hidden from every sheet role.
+  - The designation "Senior Operations & Maintenance Manager" now also ticks Management when a login is made (`employee_login.DESIGNATION_ROLES`).
+  - **Form:** the Final Details button reads "Send to Senior O&M Manager" (it still fills the HO Date itself). The stage tracker shows "AT & HOTO / Senior O&M Manager", and the list shows the stage in pink.
+  - **Changed behaviour:** AT & HOTO → Billing now changes hands, so it waits for "Send to Accounts" instead of moving on Save.
+  - **Patch** `ftth/patches/at_hoto_to_senior_om`: renames saved work orders straight in the database. "modified" is unchanged and nobody is re-notified.
+- **Reason:** User, 2026-12-31: "accounts ka stage should go to Senior Operations & Maintenance Manager". Chosen: AT & HOTO only; only the Senior O&M Manager is told.
+- **Files or modules affected:** `emp_tracking/ftth/logic.py`, `emp_tracking/ftth_stages.py`, `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.py`, `ftth_work_order.js`, `ftth_work_order.json` (stage options), `emp_tracking/public/js/ftth_work_order.js`, `emp_tracking/public/js/ftth_work_order_list.js`, `emp_tracking/field_edit_rules.py`, `emp_tracking/employee_login.py`, `emp_tracking/ftth/tests/test_logic.py`, `emp_tracking/ftth/patches/at_hoto_to_senior_om.py` (new), `emp_tracking/patches.txt`.
+- **Testing:**
+  - On the bench server: every changed Python file compiles, `node --check` passes on the three JS files and the JSON loads. `ftth.tests.test_logic` ran 22 tests, all OK; the `needs_send` assertions were updated.
+  - newsite, committed: the doctype was reloaded, the patch ran (1,407 work orders renamed) and is recorded in Patch Log. Dasharath Yewale (dasharath.yewale.iptech@newsite.local) got the Management role.
+  - newsite, rolled back with notifications stubbed (FTTH-41733 put at Final Details first):
+    - Send went to AT & HOTO and told only Dasharath.
+    - AT Done + HOTO Date then Save kept AT & HOTO, with next stage Billing.
+    - Send went to Billing and told the Accounts users.
+    - For Dasharath the AT / HOTO fields are neither hidden nor locked.
+  - Main, read only: nobody has the Management role, and no saved Permission Settings grid.
+  - Not tested in a browser.
+- **Pending items:**
+  - Main needs a deploy and migrate (the patch renames its 1,406 work orders).
+  - Dasharath needs the Management role on main to edit AT & HOTO; he is told even without it. That grant waits for the user's go-ahead.
+
+## 2026-12-31: Work order: Work Completed Date from the Area Manager's approval; Send to Accounts without the HO pop-up; duplicate distances hidden
+
+- **Date:** 2026-12-31
+- **Summary:**
+  - **Work Completed Date** is set to the day the Area Manager sends the work order from Splicing to the Project Head (`send_to_next_stage`). That send is the Area Manager's approval of the splicing photos.
+    - It is stamped after the save: a Work Completed Date counts as finished work in `logic.compute_stage`, so set earlier it would skip the Project Head.
+    - An existing date (imported or typed) is kept. A comment records it.
+  - **Approve KMZ** now keeps a Work Completed Date that is already set. Before, the KMZ approval day always became the Work Completed Date. The confirm and alert say which applies.
+  - **Send to Accounts** (Final Details) no longer opens the HO Date pop-up. The HO Date becomes the Work Completed Date (else today), the work order is saved and sent. The HO Date stays editable on the form.
+  - **Distances:** "Final Distance Used (m)" and "Shared Distance Used (m)" are hidden, since Final Distance and Distance Shared to Airtel are beside them. "Survey Distance Used" stays.
+  - Removed a stray "t" in the Approve KMZ confirm call of `ftth_work_order.js`, which made the script a syntax error.
+- **Reason:** User, 2026-12-31:
+  - "when the splicer images are uploaded, and then the area manager approves it and send to project head, then that date should be automatically filled in work completed date";
+  - "remove this because we already have that beside" (screenshot of the two Used distances);
+  - "dont ask for this send to accounts" (screenshot of the HO Date pop-up).
+- **Files or modules affected:** `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.py` (`send_to_next_stage`, `approve_kmz`), `ftth_work_order.js` (`approve_kmz`, `FINISH_STEPS`, `ask_value_and_send`), `ftth_work_order.json` (hidden fields, modified bumped).
+- **Testing:**
+  - `py_compile`, `node --check` and a JSON load all passed on the bench server.
+  - newsite, rolled back (notifications stubbed): FTTH-41733 at Splicing with both photos was sent by Administrator. It moved to Final Details with Work Completed Date 2026-12-31, and the next save filled the HO Date with the same day. Sending again moved it to AT & HOTO.
+  - newsite: the doctype was reloaded and the two fields are hidden; the cache was cleared. Main has no Property Setter on them.
+  - Not tested in a browser: the pop-up-free Send to Accounts and the KMZ confirm text.
+- **Pending items:** Main gets this after a deploy and migrate. Work orders already past Splicing keep an empty Work Completed Date until the KMZ approval, as before.
+
+## 2026-12-31: Fiber Team logins and the "Fiber Team" designation (main site)
+
+- **Date:** 2026-12-31
+- **Summary:**
+  - Data on the main site (rkbg-iptech.mymagicerp.com):
+    - Designation "Fiber Team" created.
+    - Logins `amrut.rathod.iptech` and `prakesh.rathod.iptech` created (role Fiber Team + Employee).
+    - Each login is set as the Team Login of its Fiber Team (Amrut Rathod, Prakesh Rathod).
+    - Employees HR-EMP-00063 Amrut Rathod and HR-EMP-00064 Prakesh Rathod created (designation Fiber Team, company RKBG IPTECH) and linked to the logins. Gender, date of birth (2000-01-01) and date of joining (2026-12-31) are placeholders: HR should correct them.
+  - The same on newsite.local (user: "on local site too"): logins `amrut.rathod.iptech` / `prakesh.rathod.iptech` @newsite.local, Employees HR-EMP-00069 / HR-EMP-00070, same placeholders. Amrut Rathod's Team Login was the test login fiberteam@demo.local and is now the new login; the demo user itself is kept.
+  - Code: `DESIGNATION_ROLES` maps "Fiber Team" to the Fiber Team role, so later logins made from an Employee with that designation get the role ticked.
+  - Notifications (user: "notification to them too when complaint assigned"):
+    - Fiber Teams are only on work orders: on main, no complaint names them (complaints go to TEAM 1–6 or a vendor).
+    - A work order sent to "Fiber Work by Fiber Team" already told the team's Team Login, so with the logins set they now get it.
+    - New in `ftth_stages.on_update`: when the Fiber Team is set or changed on a sent work order already at that stage, the new team gets the bell ("Fiber Work assigned to your team"), the phone push and the WhatsApp. Before, only a stage change told anyone.
+- **Reason:** User, 2026-12-31: "make fiber team 2 login and designation should be fiber team" (Amrut Rathod, Prakesh Rathod). The user chose to create Employee records and set the password; the password is not recorded here.
+- **Files or modules affected:** `emp_tracking/employee_login.py`, `emp_tracking/ftth_stages.py`; main-site records (Designation, User, Employee, Fiber Team).
+- **Testing:**
+  - A dry run on main was rolled back first, then the run was committed.
+  - Read back: both Fiber Teams show their Team Login, and both Employees are Active and linked.
+  - Sign-in with each username on main returned HTTP 200 "Logged In" (home page FTTH Work Order).
+  - `employee_login.py` compiles on the bench server.
+  - `ftth_stages.py` compiles. On newsite (rolled back, sends stubbed out), FTTH-41523 was put at Fiber Work and its team changed Amrut → Prakesh: bell + push to prakesh.rathod.iptech@newsite.local and the WhatsApp with "Fiber Team assigned". A second save with no change told nobody.
+  - Not tested: the Fiber Team view after sign-in, in the browser or the mobile app.
+- **Pending items:** Placeholder Employee details to be corrected by HR. The code change reaches main only after a deploy; the data is already there.
+
+## 2026-12-31: Work order Manager (Login) / Area Manager (Login) filled on saved work orders
+
+- **Summary:**
+  - New `refill_logins()` fills an **empty** Manager (Login) / Area Manager (Login) on saved work orders, by the same rules as on save: Field Staff > Employee > User, else the one enabled user with that full name; for the Area Manager also the Team Area's login. A login picked by hand is kept. The work orders are not saved, so the modified date, stage and notifications are untouched.
+  - It runs from a patch once for all work orders. It also runs when an Employee gets a User ID (Employee on_update) and when a Field Staff is linked to an Employee (Field Staff on_update), for that person's work orders, queued after the commit.
+  - Fixed a stray space before `def validate` in `field_staff.py` (saved 2026-12-31 09:40), which would have broken the file.
+  - On the form, before saving: the logins fill as soon as the work order is new, and again when the GIS, Manager or Area Manager changes (`fill_logins`, server `logins_for`, same rules as the save). A saved work order is not touched on opening, so it is not marked "Not Saved".
+- **Reason:** User, 2026-12-31, screenshot of a work order with both logins empty: "this should be auto filled". The logins were only looked up on save, so work orders saved before a person got a login (or before the Field Staff was linked) stayed empty. Then "still not coming" on a new, unsaved work order (every saved 1GO work order on newsite was already filled).
+- **Files or modules affected:** `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.py` (`refill_logins`, `refill_logins_for_employee`, `logins_for`), `ftth_work_order.js` (`fill_logins`), `emp_tracking/ftth/doctype/field_staff/field_staff.py` (`on_update`), `emp_tracking/hooks.py` (Employee on_update is now a list), `emp_tracking/ftth/patches/fill_manager_logins.py` (new), `emp_tracking/patches.txt`.
+- **Testing:**
+  - `py_compile` passed. On newsite.local `bench migrate` ran with no errors. Empty Manager logins went from 2,967 to 674 and empty Area Manager logins from 2,991 to 920; the 1GO work orders now show Shyam Morale's and Rahul Dilliwala's logins.
+  - Checks on newsite, rolled back: a cleared login refilled for Shyam Morale, a hand-picked login was kept, Amol Jagdale (no login) got none, and the Employee hook queued the refill only when User ID changed.
+  - `logins_for` on newsite: Shyam Morale / Rahul Dilliwala on 1GO gave both logins. Amol Jagdale gave none, and Akash Pardeshi on S9X gave the Team Area's login. `node --check` passed and the cache was cleared. The form itself was not opened in a browser.
+  - Main, read only: 2,970 / 2,993 empty; 2,296 Manager and 1,606 Area Manager logins can be filled.
+- **Pending items:**
+  - Main gets the fill at the next deploy.
+  - Sanket Khandare (945 work orders), Amol Jagdale (674), Akash Pardeshi (256) and Sachin Khude (183) have no login on main, so theirs stay empty until their Employee gets a User ID; that then fills them automatically.
+  - Not checked in a browser.
 
 ## 2026-12-30: Work order: KMZ Done is read only
 
@@ -447,6 +655,27 @@ Created 2026-10-21. Earlier changes are recorded in git history and in the chang
     - a real phone push (no app token on newsite);
     - an HTTP login as Amar (his newsite password is no longer the demo one; not reset).
 - **Pending items:** Committed and pushed 2026-12-29; not deployed on the main site yet (needs deploy + migrate).
+
+## 2026-12-28: Complaint: add a building that is not in the Site master
+
+- **Summary:**
+  - Under Society / Building on the complaint form, a link "Building not in the list? Add it" opens a dialog: building name, and Node (defaults to the complaint's node).
+  - The building is added to the Site master on that node and filled in on the complaint.
+  - A building of the same name on the same node is reused, not duplicated.
+  - A Master Data Reminder is left so its other details (ETIPL code, B Location …) are filled and checked later.
+  - NOC executives have read-only Master Data, so the server adds it with `ignore_permissions`. Anyone who may create complaints may use it, as with new localities (`area.create_locality`).
+- **Reason:** User: a complaint's building is not in our data, what can we do? Chosen: add it from the form. Before, an Airtel FTTH complaint could not be saved, because Society / Building is mandatory and executives cannot create Sites.
+- **Files or modules affected:** `emp_tracking/doctype/site/site.py` (`create_from_complaint`), `emp_tracking/doctype/complaint_information/complaint_information.js` (`setup_new_building`, `ask_new_building`)
+- **Testing (newsite.local):**
+  - `py_compile` and `node --check` passed.
+  - As a NOC executive (who cannot create a Site directly):
+    - the building was added (SITE-41732) with an open reminder;
+    - the same name in other case / spacing returned the same Site;
+    - an empty name, no node or an unknown node were refused;
+    - Guest was refused.
+  - Rolled back afterwards.
+  - Not tested: the link and dialog in a browser.
+- **Pending items:** Not committed or deployed.
 
 ## 2026-12-28: In-app Frappe page signed in with the app's own login (one-time key)
 
