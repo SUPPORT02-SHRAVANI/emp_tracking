@@ -160,6 +160,9 @@ Change log:
 	            it is one "Work Orders" link again (user: "dont make separate make one wo only like before").
 	2026-12-23  OverHead Project > FTTH: "Work Statuses" (new FTTH Work Status master, the work order's
 	            Work Status / Issue choices; user: "make its master").
+	2026-12-24  "Assets Management" (the assets_management app's App tile) added to DESK_ICONS, so
+	            keep_only_desk_icons() no longer hides it on migrate (user: add the assets icon to the
+	            desk home screen).
 	2026-12-26  NOC Operations tile also for Area Manager and Operations Manager (NOC_TILE_ROLES): they
 	            act in the complaint workflow but saw no NOC tile on the main site (user's screenshot).
 	2026-12-28  "Report Maker" page (emp_tracking/report_maker.py) in OverHead Project > FTTH and in NOC >
@@ -228,7 +231,10 @@ HIDDEN_ICONS = ("FTTH Tracker", "WorkForce", "Helpdesk NOC")
 # 2026-11-27: only OverHead Project, NOC Helpdesk and Frappe HR (hrms' App tile) stay (user's request
 # for the main site). Emp Tracking and EVision tiles are still built (their sidebars and routes keep
 # working, e.g. the Workforce Dashboard home page) but hidden from the desk home.
-DESK_ICONS = ("OverHead Project", NOC_TILE, "Frappe HR")
+# 2026-12-24: + "Assets Management" (assets_management's App tile, opening /desk/asset-dashboard;
+# user asked for the assets icon on this home screen). Who sees it is still decided by that icon's
+# own roles (asset team roles and Asset Customer User).
+DESK_ICONS = ("OverHead Project", NOC_TILE, "Frappe HR", "Assets Management")
 # Icons hidden by keep_only_desk_icons(), kept so the change can be undone (show_hidden_desk_icons()).
 DESK_HIDDEN_KEY = "emp_tracking_desk_hidden_icons"
 # 2026-12-01: "desk/..." not "app/...". Frappe 16 moved the desk to /desk; a role home page of

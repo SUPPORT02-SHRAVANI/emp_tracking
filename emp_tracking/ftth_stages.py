@@ -109,6 +109,7 @@
 #               phone push and WhatsApp (team_assigned); before, only a stage change told them.
 #   2026-12-31  AT & HOTO is "AT & HOTO by Senior O&M Manager": stage_users tells the Senior Operations & Maintenance
 #               Manager(s) by Designation (senior_om_users), Management role as fallback; Accounts only at Billing.
+#   2027-01-02  Billing tells the Senior O&M Manager too, besides Accounts (user: "billing is also handled by dasharath").
 # ---------------------------------------------------------------------------------------------
 
 import frappe
@@ -529,7 +530,10 @@ def stage_users(doc):
 		return senior_om_users()
 	if doc.stage in ACCOUNTS_STAGES:  # 2026-12-31: Billing only now (AT & HOTO from 2026-12-19 to 2026-12-31)
 		# 2026-12-23: once per person (a user with both roles was listed and notified twice)
-		return list(dict.fromkeys(users_with_role("Accounts User") + users_with_role("Accounts Manager")))
+		# 2027-01-02: + the Senior O&M Manager (user: "billing is also handled by dasharath"); he already edits
+		# the billing fields and closes through Management. The sender is left out by the callers.
+		return list(dict.fromkeys(users_with_role("Accounts User") + users_with_role("Accounts Manager")
+			+ senior_om_users()))
 	return []  # Closed / Cancelled: nobody has to act (Project Heads get the WhatsApp only)
 
 

@@ -2,6 +2,69 @@
 
 Created 2026-10-21. Earlier changes are recorded in git history and in the change logs inside each file.
 
+## 2027-01-02: Work orders — everyone sees their part from creation, edits only at their own stage
+
+- **Date:** 2027-01-02
+- **Summary:**
+  - **Edit only at your stage (server + form):** a field role keeps its edit rights on a work order only while it is at one of that role's stages (`field_edit_rules.WO_STAGE_EDITORS`). At other stages its fields are read-only on the form, and a save changing them is refused with "You may not change X now: you can edit it only while the work order is at your stage (now: …)". The stages per role:
+    - Area Manager / Operations Manager: Survey, Fiber Team Assignment, Splicer Assignment. At Splicing the Area Manager keeps only the two splicing photos.
+    - Fiber Team: Fiber Work.
+    - Splicing Team: Splicing.
+    - Management (Senior O&M): AT & HOTO and Billing.
+    - Accounts User / Manager: Billing.
+    - B End Approval, Final Details and Closed: no field role.
+  - **Who is not limited:** Project Head, FTTH Manager, FTTH User (`STAGE_FREE_ROLES`), System Manager, Administrator and the app's API user can still correct anything.
+  - **Site Status & Issues** fields stay open at every open stage to the roles that may edit them. A site problem or a cancellation can come up at any step. They are locked when the work order is Closed.
+  - **Form:**
+    - a blue headline explains why your part is read-only now (`__onload.stage_lock_note`);
+    - `field_edit_rules.js` lifts a lock again when the work order reaches your stage while the form stays open;
+    - `ftth_work_order.js` `OWN_BLOCKS` shows each role's own tab or section from the work order's creation, besides the steps already reached: Area Manager Fiber & Splicing, Fiber Team its photos, Splicing Team the splicing photos, Project Head Distance & RFS, Management / Accounts Billing.
+  - **Mobile app (`ftth/field_app.get_my_work_orders`):**
+    - also lists the work orders of the person's Fiber Team (Fiber Team.team_login = the Employee's login), role "Fiber Team", view-only (no photos);
+    - the limit went from 200 to 500 rows (Area Manager Amar Belapurkar has 342 open work orders on newsite, so older ones were cut off).
+  - **Complaints:** not changed. Their workflow already lets each role edit only in its own states (`allow_edit` per state).
+  - `EV_ASSET_VERSION` is now 20270102a, so browsers load the new `field_edit_rules.js`.
+- **Reason:** User, 2027-01-02: "once the complaint or wo is created show everyone their part and just give right to create or edit when it is in their stage". The user chose: desk + app; their own part + the steps already done visible; read-only once their stage is over, with Project Head / FTTH Manager / System Manager still able to correct.
+- **Files or modules affected:**
+  - `emp_tracking/field_edit_rules.py` (`stage_locked_fields`, `locked_fields(stage=)`, `onload`, `before_validate`);
+  - `emp_tracking/public/js/field_edit_rules.js`;
+  - `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.js` (`OWN_BLOCKS`, `show_stage_tabs`);
+  - `emp_tracking/ftth/field_app.py`;
+  - `emp_tracking/hooks.py` (asset version).
+- **Testing** (newsite, nothing saved):
+  - `py_compile` passed; `node --check` passed on both JS files.
+  - `stage_locked_fields` per role × stage gave the table above. Project Head: nothing locked. Complaints: nothing locked.
+  - `before_validate` on unsaved changes:
+    - Area Manager amar.belapurkar: survey distance refused at AT & HOTO, allowed at Survey; issue detail allowed at AT & HOTO;
+    - Fiber Team amrut.rathod: fiber ID refused at Survey, reading A refused at AT & HOTO;
+    - Administrator: allowed.
+  - `onload` gave the headline text and 136 locked fields for the Area Manager at AT & HOTO.
+  - `get_my_work_orders`: Amrut (HR-EMP-00069) 14 rows, role Fiber Team, can_upload 0; Amar 342 rows; splicer RKBG-MID-00049 2 rows, unchanged.
+  - newsite cache cleared; the new `field_edit_rules.js` is served.
+  - **Not tested in a browser** (form locks, headline, own tabs) or on a phone.
+- **Pending items:**
+  - **Accounts' billing before the Billing stage:** Accounts can no longer fill PO / invoice / payment while a work order is at AT & HOTO. On newsite 1,406 work orders sit at AT & HOTO. If Accounts fill billing early, add AT & HOTO to their stages in `WO_STAGE_EDITORS`.
+  - **Fiber Team before Fiber Work:** the Fiber Team can no longer upload its photos / Route Video at "Fiber Team Assignment" (the early upload added 2026-12-21). It must wait until the Area Manager sends the work order to Fiber Work.
+  - Main gets this after a deploy, plus `bench --site <main> clear-cache`.
+
+## 2027-01-02: Billing stage also tells the Senior O&M Manager
+
+- **Date:** 2027-01-02
+- **Summary:** When a work order reaches "Billing by Accounts", the Senior Operations & Maintenance Manager (Dasharath Yewale, found by Designation) is told as well as Accounts, and is named in the "Sent" message. Whoever presses Send is still left out. Editing the billing fields and closing already worked for the Management role; nothing changed there.
+- **Reason:** User, 2027-01-02, screenshot of FTTH-40598 sent to Accounts only: "billing is also handled by dasharath".
+- **Files or modules affected:** `emp_tracking/ftth_stages.py` (`stage_users`).
+- **Testing:** `py_compile` passed. newsite (read-only): `stage_users` at Billing returns the Accounts logins plus dasharath.yewale.iptech; AT & HOTO still only him; Closed nobody; Payment Status is editable for his roles at Billing. No work order was sent and the form was not opened in a browser.
+- **Pending items:** Main gets this after a deploy.
+
+## 2027-01-02: Draw Route map: only the A end and B end, no nearby KMZ points
+
+- **Date:** 2027-01-02
+- **Summary:** The Draw Route map on a work order no longer draws the KMZ points nearby (ODF, encloser, pole, tree, code point), and the Index no longer lists them. The A / B ends, the route, the road route guide and the user's own checkpoints stay. A checkpoint can no longer be put on an existing KMZ point by clicking it; "Insert as ODF / Encloser" on a checkpoint still works, and checkpoints already linked keep their link.
+- **Reason:** User, 2027-01-02, screenshot of the map: "in map dont show any other points just a end and b end".
+- **Files or modules affected:** `emp_tracking/ftth/doctype/ftth_work_order/ftth_work_order.js`.
+- **Testing:** `node --check` passed on the bench server; newsite cache cleared. Not looked at in a browser.
+- **Pending items:** Main gets this after a deploy. The server method `nearby_kmz_points` is kept but no longer called. Hospital and similar symbols that belong to the OpenStreetMap background remain.
+
 ## 2026-12-31: Complaint: NOC executives fill RFO to close; hint at Fiber Restored
 
 - **Date:** 2026-12-31

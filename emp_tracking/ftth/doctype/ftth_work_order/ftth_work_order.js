@@ -228,6 +228,12 @@
 //   2026-12-31  AT & HOTO is "AT & HOTO by Senior O&M Manager" (AT_HOTO_STAGE; user: "accounts ka stage should go to
 //               Senior Operations & Maintenance Manager"): STAGE_OWNERS, OWNER_ROLES, the Final Details button
 //               "Send to Senior O&M Manager"; Billing stays with Accounts.
+//   2027-01-02  Draw Route map: nearby KMZ points (ODF, encloser, pole, tree, code point) and their Index rows
+//               removed (user: "dont show any other points just a end and b end").
+//   2027-01-02  Each person's own part shows from the work order's creation (OWN_BLOCKS), besides the steps already
+//               reached (user: "once the ... wo is created show everyone their part and just give right to create or
+//               edit when it is in their stage"; chose own part + done steps). Before their stage it is read only:
+//               the server locks it (field_edit_rules.stage_locked_fields), field_edit_rules.js applies the lock.
 
 // Same name as logic.PLANNED_LINE (the planned A end -> B end line on the Route Map).
 const PLANNED_LINE = "Planned route (A end to B end)";
@@ -1006,8 +1012,32 @@ function view_limit(order) {
 	return own.length ? Math.max(...own.map((r) => order.indexOf(ROLE_LAST_STAGE[r]))) : Infinity;
 }
 
+// Date: 2027-01-02
+// Each role's own part (STAGE_BLOCKS names), shown from the work order's creation whatever the stage (user: "once
+// the ... wo is created show everyone their part"). A section inside a tab needs its tab too. Before the person's
+// stage it is read only (server stage lock). Billing stays for the billing roles only (hide_billing_tab runs
+// after this); the person's last step (view_limit) still applies.
+const OWN_BLOCKS = {
+	"Area Manager": ["tab_fiber", "sb_splice", "sb_splice_photos"],  // Fiber Team + splicer choice, splicing photos
+	"Fiber Team": ["tab_fiber", "sb_snaps"],
+	"Splicing Team": ["tab_fiber", "sb_splice_photos"],
+	"Project Head": ["tab_rfs"],  // Final Details
+	"Management": ["tab_billing"],  // AT & HOTO (Senior O&M Manager) and billing
+	"Accounts User": ["tab_billing"],
+	"Accounts Manager": ["tab_billing"],
+};
+
+function own_blocks() {
+	const out = new Set();
+	Object.entries(OWN_BLOCKS).forEach(([role, blocks]) => {
+		if (frappe.user.has_role(role)) blocks.forEach((b) => out.add(b));
+	});
+	return out;
+}
+
 function show_stage_tabs(frm) {
 	const order = Object.keys(STAGE_OWNERS);
+	const own = own_blocks();  // 2027-01-02
 	const stage = frm.doc.stage || "Survey by Area Manager";
 	// Cancelled comes last in the order but has not reached any step: only blocks with data show.
 	const at = stage === "Cancelled" ? -1 : order.indexOf(stage);
@@ -1030,7 +1060,8 @@ function show_stage_tabs(frm) {
 			? (at >= 0 ? at >= order.indexOf(from) || early : block_has_data(frm, block))
 			: (at >= 0 && at >= order.indexOf(from)) || block_has_data(frm, block) ||
 				(BLOCK_ALSO_WHEN[block] && at >= 0 && BLOCK_ALSO_WHEN[block](frm.doc));
-		const show = reached && order.indexOf(from) <= upto;
+		// 2027-01-02: + the person's own part from the start (not on a Cancelled work order, at no step)
+		const show = (reached || (at >= 0 && own.has(block))) && order.indexOf(from) <= upto;
 		set_block_hidden(frm, block, !show);
 	});
 }
@@ -1743,20 +1774,14 @@ async function draw_route_dialog(frm) {
 	}
 
 	// a new checkpoint goes between the two points where it lengthens the line least
-	// (2026-12-10: also used when a KMZ point is clicked, so the checkpoint sits exactly on it)
-	function add_checkpoint(latlng, kmz) {
-		// 2026-12-10: the same KMZ Point twice would be one point listed twice: ignore the second click
-		if (kmz && checkpoints.some((p) => p.kmz && p.kmz.name === kmz.name)) {
-			frappe.show_alert({ message: __("{0} is already a checkpoint", [kmz.title]), indicator: "orange" });
-			return;
-		}
+	function add_checkpoint(latlng) {
 		const all = [a_end, ...checkpoints, b_end];
 		let best = 0, best_added = Infinity;
 		for (let i = 1; i < all.length; i++) {
 			const added = all[i - 1].distanceTo(latlng) + latlng.distanceTo(all[i]) - all[i - 1].distanceTo(all[i]);
 			if (added < best_added) { best_added = added; best = i - 1; }
 		}
-		checkpoints.splice(best, 0, cp(latlng.lat, latlng.lng, kmz));
+		checkpoints.splice(best, 0, cp(latlng.lat, latlng.lng));
 		redraw();
 	}
 	map.on("click", (e) => add_checkpoint(e.latlng));
@@ -1764,9 +1789,9 @@ async function draw_route_dialog(frm) {
 	redraw();
 
 	// 2026-12-10: Index, top right (user: "on top right add that map ka index so they can see the actual
-	// points, tree hai, encloser hai"). The KMZ Points around the two ends, coloured by their KMZ Map pin
-	// type (KMZ Map Settings); a row hides / shows that type. Clicking a point adds a checkpoint on it.
-	const kmz_layers = [];
+	// points, tree hai, encloser hai").
+	// 2027-01-02: the KMZ Points nearby are no longer drawn or listed here (user: "dont show any
+	// other points just a end and b end"). Checkpoints saved on a KMZ point keep their link and colour.
 	const index = L.control({ position: "topright" });
 	index.onAdd = () => {
 		const div = L.DomUtil.create("div", "wo-draw-index");
@@ -1780,48 +1805,13 @@ async function draw_route_dialog(frm) {
 	const $index = $(index.getContainer());
 	const dot = (c, round = true) => `<span style="width:11px;height:11px;border-radius:${round ? "50%" : "2px"};`
 		+ `background:${c};display:inline-block;flex:none;border:1.5px solid #fff;box-shadow:0 0 2px #0006"></span>`;
-	const row = (sw, label, extra = "") => `<div ${extra} style="display:flex;align-items:center;gap:7px;padding:2px 0">${sw}<span>${label}</span></div>`;
-	function draw_index(data) {
-		const counts = {};
-		(data.points || []).forEach((p) => { counts[p[4]] = (counts[p[4]] || 0) + 1; });
-		const types = (data.types || []).map((t, i) => counts[i] ? row(dot(t.colour),
-			`${frappe.utils.escape_html(t.label)} <span class="text-muted">${counts[i]}</span>`,
-			`class="wo-type" data-i="${i}" style="cursor:pointer;display:flex;align-items:center;gap:7px;padding:2px 0;`
-			+ `${kmz_layers[i] && map.hasLayer(kmz_layers[i]) ? "" : "opacity:.4;text-decoration:line-through;"}"`) : "").join("");
-		$index.html(`<div style="font-weight:600;margin-bottom:4px">${__("Index")}</div>
-			${row(dot("#16a34a"), __("A end"))}${row(dot("#dc2626"), __("B end"))}${row(dot("#f97316"), __("Checkpoint"))}
-			${row('<span style="width:13px;height:13px;border-radius:50%;background:#9ca3af;border:3px solid #f97316;flex:none"></span>',
-				__("Checkpoint on a KMZ point"))}
-			${row('<span style="width:18px;height:4px;background:#f97316;border-radius:2px;flex:none"></span>', __("Route being drawn"))}
-			${row('<span style="width:18px;height:4px;background:#2563eb;opacity:.4;border-radius:2px;flex:none"></span>', __("Road route (guide)"))}
-			<div class="text-muted" style="margin-top:6px;font-size:11px;font-weight:600;text-transform:uppercase">${__("KMZ points nearby")}</div>
-			${types || `<div class="text-muted">${__("None within {0} m", [300])}</div>`}
-			${data.limit_hit ? `<div class="text-muted" style="font-size:11px">${__("Showing the first {0}", [data.points.length])}</div>` : ""}
-			<div class="text-muted" style="font-size:11px;margin-top:4px">${__("Click a row to hide / show. Click a point to put a checkpoint on it.")}</div>`);
-		$index.find(".wo-type").on("click", function () {
-			const layer = kmz_layers[$(this).data("i")];
-			if (layer) map.hasLayer(layer) ? map.removeLayer(layer) : map.addLayer(layer);
-			draw_index(data);
-		});
-	}
-	draw_index({ types: [], points: [] });
-	frappe.xcall("emp_tracking.ftth.doctype.ftth_work_order.ftth_work_order.nearby_kmz_points", { name: d0.name })
-		.then((data) => {
-			(data.types || []).forEach((t, i) => { kmz_layers[i] = L.layerGroup().addTo(map); });
-			(data.points || []).forEach(([point, title, lat, lon, ti]) => {
-				const t = data.types[ti] || { colour: "#7c3aed", label: "" };
-				L.circleMarker([lat, lon], { radius: 5, color: "#fff", weight: 1.5, fillColor: t.colour, fillOpacity: 0.95,
-					bubblingMouseEvents: false })  // its click must not also add a checkpoint where the map was clicked
-					.bindTooltip(`${frappe.utils.escape_html(title || "")} <span class="text-muted">· ${frappe.utils.escape_html(t.label)}</span>`)
-					// 2026-12-10: the checkpoint stays linked to this KMZ Point (saved with the route)
-					.on("click", () => add_checkpoint(L.latLng(lat, lon),
-						{ name: point, title: title || point, type: t.label, colour: t.colour }))
-					.addTo(kmz_layers[ti]);
-			});
-			// keep the route and pins above the KMZ points
-			line.bringToFront();
-			draw_index(data);
-		});
+	const row = (sw, label) => `<div style="display:flex;align-items:center;gap:7px;padding:2px 0">${sw}<span>${label}</span></div>`;
+	$index.html(`<div style="font-weight:600;margin-bottom:4px">${__("Index")}</div>
+		${row(dot("#16a34a"), __("A end"))}${row(dot("#dc2626"), __("B end"))}${row(dot("#f97316"), __("Checkpoint"))}
+		${row('<span style="width:13px;height:13px;border-radius:50%;background:#9ca3af;border:3px solid #f97316;flex:none"></span>',
+			__("Checkpoint on a KMZ point"))}
+		${row('<span style="width:18px;height:4px;background:#f97316;border-radius:2px;flex:none"></span>', __("Route being drawn"))}
+		${row('<span style="width:18px;height:4px;background:#2563eb;opacity:.4;border-radius:2px;flex:none"></span>', __("Road route (guide)"))}`);
 
 	// 2026-12-10: the dialog animates open, so the map box changes size after it is made. Fit the two
 	// ends (and checkpoints) once the dialog is fully shown, again a moment later as a fallback, and

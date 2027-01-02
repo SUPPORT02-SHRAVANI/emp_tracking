@@ -13,6 +13,10 @@
 //   2026-12-26  Created.
 //   2026-12-28  Also hides the fields in __onload.hidden_fields (user: "where there is no e or v that field
 //               dont show for that particular role"); field_edit_rules.hidden(frm, f) for other form code.
+//   2027-01-02  Work orders are also locked by stage (field_edit_rules.py stage_locked_fields: edit only at your
+//               own stage), so the list can shrink while the form stays open (the work order reaches your stage):
+//               a field this code locked before and no longer in the list gets its own read-only setting back.
+//               __onload.stage_lock_note (why your part is read only now) is shown on the form's dashboard.
 
 window.field_edit_rules = {
 	// True when the rules lock this field for the user on this form
@@ -30,9 +34,29 @@ window.field_edit_rules = {
 	// end of refresh. 2026-12-28: hidden = no "e" or "v" for any of the user's roles in the sheet.
 	apply(frm) {
 		const onload = frm.doc.__onload || {};
-		(onload.locked_fields || []).forEach((f) => {
+		const now = onload.locked_fields || [];
+		// 2027-01-02: unlock what this code locked on an earlier refresh and the server no longer locks (back to
+		// the field's own setting in the DocType); other form code re-checks its own locks on each refresh
+		const before = frm.__fer_locked || [];
+		before
+			.filter((f) => !now.includes(f) && frm.fields_dict[f])
+			.forEach((f) => {
+				const df = (frappe.get_meta(frm.doctype).fields || []).find((d) => d.fieldname === f);
+				frm.set_df_property(f, "read_only", df && df.read_only ? 1 : 0);
+			});
+		frm.__fer_locked = now.slice();
+		now.forEach((f) => {
 			if (frm.fields_dict[f]) frm.set_df_property(f, "read_only", 1);
 		});
+		// 2027-01-02: why the user's own part is read only now (work order not at their stage)
+		// (the headline is ours alone: the work order form's own hints use set_intro)
+		if (onload.stage_lock_note && frm.dashboard) {
+			frm.dashboard.add_comment(frappe.utils.escape_html(onload.stage_lock_note), "blue", true);
+			frm.__fer_note = true;
+		} else if (frm.__fer_note && frm.dashboard) {
+			frm.dashboard.clear_headline();
+			frm.__fer_note = false;
+		}
 		(onload.hidden_fields || []).forEach((f) => {
 			if (frm.fields_dict[f]) frm.set_df_property(f, "hidden", 1);
 		});

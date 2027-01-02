@@ -57,7 +57,8 @@ app_logo_url = "/assets/emp_tracking/images/rkbg_group_logo.png"
 # "20261226c" evision.js: pending complaints / work orders first in their lists (pending_first)
 # "20261228a" field_edit_rules.js: fields with no e / v for the user's roles are hidden
 # "20261228b" + record_reminder.js ("Set Reminder" on complaints and work orders)
-EV_ASSET_VERSION = "20261228b"
+# "20270102a" field_edit_rules.js: work order stage locks can be lifted again; "not your stage" note (2027-01-02)
+EV_ASSET_VERSION = "20270102a"
 # 2026-12-02: + the RKBG desk themes (rkbg_themes.css / .js, server side emp_tracking/rkbg_theme.py)
 app_include_css = [
 	f"/assets/emp_tracking/css/evision.css?v={EV_ASSET_VERSION}",

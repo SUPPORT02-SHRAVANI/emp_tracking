@@ -64,6 +64,14 @@
 #               RFO").
 #   2026-12-31  Work order AT Status / AT Paper Status visible to Management (the Senior O&M Manager fills AT & HOTO
 #               now; user: "accounts ka stage should go to Senior Operations & Maintenance Manager").
+#   2027-01-02  Work order: edit only at your own stage (user: "once the complaint or wo is created show everyone
+#               their part and just give right to create or edit when it is in their stage"; chose desk + app,
+#               own part + done steps visible, read-only once the stage is over). stage_locked_fields(): a field
+#               role (Area Manager, Operations Manager, Fiber Team, Splicing Team, Management, Accounts) keeps
+#               its edit rights only while the work order is at one of its stages (WO_STAGE_EDITORS); at other
+#               stages its fields are locked on the form and refused on save. Project Head / FTTH Manager / FTTH
+#               User (STAGE_FREE_ROLES) and the exempt roles still correct anything. Complaints are not changed:
+#               their workflow already lets each role edit only in its own states (allow_edit).
 
 import json
 
@@ -509,13 +517,83 @@ def _exempt(user, roles):
 	return user == "Administrator" or bool(roles & EXEMPT_ROLES)
 
 
-def locked_fields(doctype, user=None):
-	"""Fields of `doctype` the user may not edit (none of their roles is in the field's rule)."""
+# ------------------------------------------------------------------------------------------------------------
+# 2027-01-02: work order — edit only at your own stage (see the change history at the top)
+# ------------------------------------------------------------------------------------------------------------
+from emp_tracking.ftth.logic import (  # noqa: E402  (stdlib-only module, no import cycle)
+	STAGE_AT_HOTO,
+	STAGE_BILLING,
+	STAGE_CLOSED,
+	STAGE_FIBER_TEAM,
+	STAGE_FIBER_WORK,
+	STAGE_SPLICER,
+	STAGE_SPLICING,
+	STAGE_SURVEY,
+)
+
+# Roles that may correct a work order at any stage (imports, fixes): the Project Manager column of the sheet.
+STAGE_FREE_ROLES = {"Project Head", "FTTH Manager", "FTTH User"}
+# Stage -> the field roles that keep their edit rights while the work order is at it (logic.STAGE_OWNERS). The
+# Operations Manager works with the Area Manager's steps (he is over the Area Managers). Stages not listed here
+# (B End Approval, Final Details: the Project Head's; Closed, Cancelled) leave every field role read-only.
+WO_STAGE_EDITORS = {
+	STAGE_SURVEY: {"Area Manager", "Operations Manager"},
+	STAGE_FIBER_TEAM: {"Area Manager", "Operations Manager"},
+	STAGE_FIBER_WORK: {"Fiber Team"},
+	STAGE_SPLICER: {"Area Manager", "Operations Manager"},
+	STAGE_SPLICING: {"Splicing Team"},
+	STAGE_AT_HOTO: {"Management"},  # the Senior O&M Manager fills AT & HOTO through Management
+	STAGE_BILLING: {"Accounts User", "Accounts Manager", "Management"},
+}
+# Partial rights at a stage: at Splicing the Area Manager may add / replace the splicing photos (user, 2026-12-23:
+# "for area manager give option to upload splicers photos"), nothing else of his.
+WO_STAGE_FIELDS = {
+	STAGE_SPLICING: {"Area Manager": {"splicing_snap_a", "splicing_snap_b"}},
+}
+# Roles limited by stage (every role named above). Any other role keeps its rights as before.
+STAGE_GATED_ROLES = {"Area Manager", "Operations Manager", "Fiber Team", "Splicing Team", "Management",
+	"Accounts User", "Accounts Manager"}
+# Site Status & Issues stay open at every stage to the roles that may edit them: a site problem or a cancelled
+# work order (Issue Type "Cancelled") can come up at any step, and that tab always shows.
+WO_ANY_STAGE_FIELDS = {"site_status", "issue_type", "issue_at", "issue_reason", "rework_required_date",
+	"issue_detail", "next_action"}
+
+
+# Date: 2027-01-02
+def stage_locked_fields(doctype, roles, stage):
+	"""Fields of a work order at `stage` that the user's role rules allow but that are not theirs to edit now,
+	because none of their allowing roles acts at this stage. Empty for complaints, for STAGE_FREE_ROLES and for
+	users without a stage-limited role."""
+	if doctype != WORK_ORDER or roles & STAGE_FREE_ROLES or not roles & STAGE_GATED_ROLES:
+		return set()
+	# roles that have their rights right now: every role not limited by stage + the stage's own editors
+	active = (roles - STAGE_GATED_ROLES) | (roles & WO_STAGE_EDITORS.get(stage, set()))
+	partial = WO_STAGE_FIELDS.get(stage, {})
+	locked = set()
+	for field, allowed in edit_rules(doctype).items():
+		mine = allowed & roles
+		if not mine or mine & active:
+			continue  # not theirs at all (already locked by role), or theirs now
+		if field in WO_ANY_STAGE_FIELDS and stage != STAGE_CLOSED:
+			continue  # issues can be raised at any open step (a Closed work order is finished)
+		if any(field in partial.get(role, ()) for role in mine):
+			continue
+		locked.add(field)
+	return locked
+
+
+def locked_fields(doctype, user=None, stage=None):
+	"""Fields of `doctype` the user may not edit (none of their roles is in the field's rule).
+	2027-01-02: with `stage` (a work order's current stage), also the fields that are not theirs at that stage
+	(stage_locked_fields)."""
 	user = user or frappe.session.user
 	roles = set(frappe.get_roles(user))
 	if _exempt(user, roles):
 		return []
-	return sorted(f for f, allowed in edit_rules(doctype).items() if not allowed & roles)  # 2026-12-30: was RULES
+	locked = {f for f, allowed in edit_rules(doctype).items() if not allowed & roles}  # 2026-12-30: was RULES
+	if stage is not None:
+		locked |= stage_locked_fields(doctype, roles, stage)
+	return sorted(locked)
 
 
 # Date: 2026-12-28
@@ -536,8 +614,17 @@ def hidden_fields(doctype, user=None):
 def onload(doc, method=None):
 	"""doc_events onload: the form makes these fields read only (field_edit_rules.js).
 	2026-12-28: and hides the fields the user's roles may not see (hidden_fields)."""
-	doc.set_onload("locked_fields", locked_fields(doc.doctype))
+	# 2027-01-02: a saved work order is also locked by its stage; a new one is being created, nothing to lock
+	stage = (doc.get("stage") or "") if doc.doctype == WORK_ORDER and not doc.is_new() else None
+	doc.set_onload("locked_fields", locked_fields(doc.doctype, stage=stage))
 	doc.set_onload("hidden_fields", hidden_fields(doc.doctype))
+	if stage is not None:
+		roles = set(frappe.get_roles())
+		if not _exempt(frappe.session.user, roles) and stage_locked_fields(doc.doctype, roles, stage):
+			# the form shows why the user's own fields are read only (field_edit_rules.js)
+			doc.set_onload("stage_lock_note", _(
+				"You can view your part now. You can edit it only while the work order is at your stage "
+				"(now: {0}).").format(_(stage) if stage else _("no stage")))
 
 
 def _same(df, old, new):
@@ -567,19 +654,33 @@ def before_validate(doc, method=None):
 		return
 	rules = edit_rules(doc.doctype)  # 2026-12-30: rules in force (was RULES)
 	meta = frappe.get_meta(doc.doctype)
+	# 2027-01-02: a work order is checked against the stage it is saved at (the stored one: a "Send to ..."
+	# moves it on only inside this save, after this check)
+	stage_locked = set()
+	if doc.doctype == WORK_ORDER:
+		stored_stage = frappe.db.get_value(doc.doctype, doc.name, "stage") or ""
+		stage_locked = {f for f in stage_locked_fields(doc.doctype, roles, stored_stage)
+			if f not in SAVE_UNCHECKED and meta.get_field(f)}
 	# only fields someone may edit; "nobody" fields are filled by Extract & Fill and the server
 	check = [f for f, allowed in rules.items()
 		if allowed and not allowed & roles and f not in SAVE_UNCHECKED and meta.get_field(f)]
-	if not check:
+	if not check and not stage_locked:
 		return
-	stored = frappe.db.get_value(doc.doctype, doc.name, check, as_dict=True) or {}
+	stored = frappe.db.get_value(doc.doctype, doc.name, check + sorted(stage_locked), as_dict=True) or {}
 	changed = [f for f in check if not _same(meta.get_field(f), stored.get(f), doc.get(f))]
-	if not changed:
-		return
-	labels = ", ".join(_(meta.get_label(f)) for f in changed)
-	frappe.throw(
-		_("You may not change {0}. Your role can only view these fields.").format(frappe.bold(labels)),
-		frappe.PermissionError, title=_("Not allowed"))
+	if changed:
+		labels = ", ".join(_(meta.get_label(f)) for f in changed)
+		frappe.throw(
+			_("You may not change {0}. Your role can only view these fields.").format(frappe.bold(labels)),
+			frappe.PermissionError, title=_("Not allowed"))
+	# 2027-01-02: their own fields, but not at this stage
+	changed = [f for f in sorted(stage_locked) if not _same(meta.get_field(f), stored.get(f), doc.get(f))]
+	if changed:
+		labels = ", ".join(_(meta.get_label(f)) for f in changed)
+		frappe.throw(
+			_("You may not change {0} now: you can edit it only while the work order is at your stage (now: {1}).")
+			.format(frappe.bold(labels), frappe.bold(_(stored_stage) if stored_stage else _("no stage"))),
+			frappe.PermissionError, title=_("Not your stage"))
 
 
 # ------------------------------------------------------------------------------------------------------------

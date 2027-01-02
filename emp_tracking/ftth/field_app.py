@@ -41,6 +41,11 @@
 #               their column (Splicer / Assistant Splicer / Area Manager; app_visibility.strip_row); can_upload and
 #               the Fiber Team files follow the grid too (user: "in OH and NOC settings also add what to be shown on
 #               app and to whom"). Defaults = what the app showed before.
+#   2027-01-02  get_my_work_orders(): also the work orders of the person's Fiber Team (Fiber Team.team_login = the
+#               Employee's login), role "Fiber Team", read only in the app (no photos: can_upload stays 0, and
+#               work_order_photo still accepts only the splicing team and the Area Manager). User: "once the ...
+#               wo is created show everyone their part and just give right to create or edit when it is in their
+#               stage" (chose desk + app); Amrut Rathod's work order at Fiber Work did not show in the app.
 # ---------------------------------------------------------------------------------------------
 
 import frappe
@@ -119,6 +124,16 @@ def _roles(row, staff):
 	return roles
 
 
+# Date: 2027-01-02
+FIBER_TEAM_ROLE = "Fiber Team"
+
+
+def _fiber_teams_of(employee):
+	"""Fiber Teams whose Team Login is this Employee's login (the contractor team's own login)."""
+	user = frappe.db.get_value("Employee", employee, "user_id")
+	return frappe.get_all("Fiber Team", filters={"team_login": user}, pluck="name") if user else []
+
+
 # Date: 2026-12-21
 # 2026-12-21 (later): every open stage, not only Splicing (user: "show all stages"; on newsite
 # RKBG-MID-00049 is Splicer 1 on FTTH-33697, still at Survey). phase says what it means for the team:
@@ -137,23 +152,33 @@ def _phase(stage):
 def get_my_work_orders(employee=None):
 	"""Open work orders (not Closed / Cancelled) where the employee is on the splicing team or (2026-12-29) is
 	the Area Manager: Splicing first, then upcoming, then past Splicing; newest first within each. Each row has the
-	person's role, the whole team (role, name), phase (now / upcoming / done) and can_upload (only at Splicing)."""
+	person's role, the whole team (role, name), phase (now / upcoming / done) and can_upload (only at Splicing).
+	2027-01-02: also the work orders of the person's Fiber Team (role "Fiber Team", view only); at most 500."""
 	employee = _check_caller(employee)
 	staff = _staff_of(employee)
-	if not staff:
+	teams = _fiber_teams_of(employee)  # 2027-01-02: + the person's Fiber Team
+	if not staff and not teams:
 		return []
+	or_filters = [[field, "in", staff] for field in [*PEOPLE_FIELDS, AREA_MANAGER_FIELD]] if staff else []  # 2026-12-29: + AM
+	if teams:
+		or_filters.append(["fiber_team", "in", teams])
 	rows = frappe.get_all(
 		"FTTH Work Order",
 		filters={"stage": ["not in", [STAGE_CLOSED, STAGE_CANCELLED]]},
-		or_filters=[[field, "in", staff] for field in [*PEOPLE_FIELDS, AREA_MANAGER_FIELD]],  # 2026-12-29: + AM
-		fields=[*LIST_FIELDS, *FIBER_FILE_FIELDS],  # 2026-12-30: + the Fiber Team files (counted, then dropped)
+		or_filters=or_filters,
+		# 2026-12-30: + the Fiber Team files (counted, then dropped); 2027-01-02: + fiber_team (shown in the app)
+		fields=[*LIST_FIELDS, *FIBER_FILE_FIELDS, "fiber_team"],
 		order_by="modified desc",
-		limit_page_length=200,
+		# 2027-01-02: was 200; an Area Manager already had 200 open work orders on the main site, so older ones
+		# were cut off (user: every person sees their part)
+		limit_page_length=500,
 	)
 	out = []
 	for row in rows:
 		team = [{"role": label, "name": row.get(field)} for field, label in PEOPLE_FIELDS.items() if row.get(field)]
 		my_roles = _roles(row, staff)
+		if row.get("fiber_team") and row.get("fiber_team") in teams:
+			my_roles.append(FIBER_TEAM_ROLE)  # 2027-01-02: view only (no app column, so can_upload stays 0)
 		row["my_role"] = ", ".join(my_roles)
 		# 2026-12-30: the person's app columns (Splicer / Assistant Splicer / Area Manager) for the Permission
 		# Settings "Mobile app" grid (app_visibility)
