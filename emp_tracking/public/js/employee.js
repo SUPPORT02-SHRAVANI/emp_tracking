@@ -15,6 +15,7 @@
 //               designation").
 //   2026-12-26  Login name filled with first.last.iptech from the employee's name (was the code).
 //   2027-01-02  Pop-up no longer mentions the placeholder e-mail (user: nobody should see e-mail when making a user).
+//   2027-01-02  "Reset Password" button for an employee who has a login (HR and System Manager).
 
 // Date: 2026-12-26
 // ERPNext's Employee refresh adds a "Create User" button that asks for an e-mail. Its refresh handlers are
@@ -55,8 +56,13 @@ frappe.ui.form.on("Employee", {
 	// compulsory asking email which i dont want to use, i want to use username"). ERPNext's own button is
 	// kept out by the wrapper above.
 	refresh(frm) {
-		if (frm.is_new() || frm.doc.user_id) return;
+		if (frm.is_new()) return;
 		if (!frappe.user.has_role(["System Manager", "HR Manager", "HR User"])) return;
+		// 2027-01-02: an employee who already has a login gets "Reset Password" in its place
+		if (frm.doc.user_id) {
+			frm.add_custom_button(__("Reset Password"), () => emp_tracking_password_dialog(frm));
+			return;
+		}
 		frm.add_custom_button(__("Create User"), () => emp_tracking_login_dialog(frm));
 	},
 });
@@ -117,6 +123,42 @@ async function emp_tracking_login_dialog(frm) {
 				.then((r) => {
 					d.hide();
 					frappe.show_alert({ message: __("Login {0} created", [r.login]), indicator: "green" });
+					frm.reload_doc();
+				});
+		},
+	});
+	d.show();
+}
+
+// Date: 2027-01-02
+// Pop-up: new password typed twice. The server (employee_login.reset_employee_password) decides whose
+// password may be changed; it is asked first, so a refusal comes before anything is typed.
+async function emp_tracking_password_dialog(frm) {
+	const API = "emp_tracking.employee_login.";
+	// a refusal is already shown by Frappe as a message
+	const info = await frappe.xcall(API + "reset_password_info", { employee: frm.doc.name }).catch(() => null);
+	if (!info) return;
+	const d = new frappe.ui.Dialog({
+		title: __("Reset Password for {0}", [frm.doc.employee_name]),
+		fields: [
+			{ fieldtype: "Data", fieldname: "login", label: __("Login name"), read_only: 1, default: info.login },
+			{ fieldtype: "Password", fieldname: "password", label: __("New password"), reqd: 1 },
+			{
+				fieldtype: "Password", fieldname: "confirm", label: __("New password again"), reqd: 1,
+				description: __("The person is signed out everywhere and signs in again with the new password."),
+			},
+		],
+		primary_action_label: __("Reset Password"),
+		primary_action(values) {
+			if (values.password !== values.confirm) {
+				frappe.msgprint(__("The two passwords are not the same."));
+				return;
+			}
+			frappe
+				.xcall(API + "reset_employee_password", { employee: frm.doc.name, password: values.password })
+				.then((r) => {
+					d.hide();
+					frappe.show_alert({ message: __("Password of {0} changed", [r.login]), indicator: "green" });
 					frm.reload_doc();
 				});
 		},

@@ -2,6 +2,24 @@
 
 Created 2026-10-21. Earlier changes are recorded in git history and in the change logs inside each file.
 
+## 2027-01-02: One-time tool to move company SWSPL into RKBG IPTECH
+
+- **Date:** 2027-01-02
+- **Summary:** `company_move.run` (System Manager, POST) moves SWSPL's fiber register (Stock Entries, ledger, batches, balances), employees, attendance, shift assignments and the default company to RKBG IPTECH, deletes its 2 sample projects and 19 tasks, then the company. Without `apply=1` it is a trial: all done, checked and undone. One transaction; it undoes everything if a balance or count differs or anything still names SWSPL.
+- **Reason:** User, 2027-01-02: "remove swspl company from main site", "move everything to RKBG IPTECH and delete SWSPL". Company and Warehouse of submitted stock entries cannot be changed from outside the app.
+- **Files or modules affected:** `emp_tracking/company_move.py` (new).
+- **Testing:** newsite, all undone afterwards: a sample SWSPL was given the local fiber register (1,567 entries, 1,705 ledger rows), 5 employees, a project and a task. The move took 10 seconds; balances of all 11 items were the same, a new receipt afterwards added up, a second run is refused. The sample had no attendance or shift assignments to move.
+- **Pending items:** deploy, then trial and real run on the main site. The file can be removed after that.
+
+## 2027-01-02: "Reset Password" button on the Employee form
+
+- **Date:** 2027-01-02
+- **Summary:** An employee who has a login shows **Reset Password** where "Create User" was. HR and System Managers type a new password twice; the person is signed out everywhere. HR (not System Manager) can do it only for logins whose every role HR could give: not for admin, HR, Management or Accounts Manager logins, nor their own. Each change is noted on the employee, without the password.
+- **Reason:** User, 2027-01-02: "yes add the reset password button for both" (Prachi and Trushali). Frappe lets only a System Manager change passwords.
+- **Files or modules affected:** `emp_tracking/employee_login.py` (`reset_password_info`, `reset_employee_password`), `emp_tracking/public/js/employee.js`.
+- **Testing** (newsite): server rules run and rolled back: HR changes a splicer's password; refused for Management, HR, Administrator, a switched-off login, an employee without a login, a weak password, and when an Area Manager or a guest tries. Chrome as an HR login: two different passwords refused, change works, old session and old password stop working, new password signs in. Sample records removed.
+- **Pending items:** deploy to the main site; not tried in the phone app.
+
 ## 2027-01-02: Field Staff clean-up, own module only in the menus, no e-mail when making a user
 
 - **Date:** 2027-01-02

@@ -35,6 +35,7 @@
 #   2026-12-31  DESIGNATION_ROLES: "Fiber Team" designation -> Fiber Team role.
 #   2026-12-31  DESIGNATION_ROLES: Senior Operations & Maintenance Manager + Management (AT & HOTO is their step now).
 #   2027-01-02  A new login gets the Module Profile "RKBG Staff" / "RKBG HR", so it sees only its own module.
+#   2027-01-02  reset_employee_password: HR may set a new password for ordinary staff logins ("Reset Password").
 
 import re
 
@@ -217,6 +218,58 @@ def _make_login(emp, login, password, roles):
 	user.add_roles("Employee")
 	emp.add_comment("Info", _("Login {0} created by {1}").format(login, frappe.session.user))
 	return {"user": user.name, "login": login}
+
+
+# Date: 2027-01-02
+# Roles every staff login may have besides the ones HR can give
+BASIC_ROLES = ("Employee", "Employee Self Service", "All", "Guest", "Desk User")
+
+
+def _password_target(employee):
+	"""The employee's User, if this person may set its password. Frappe itself lets only a System Manager do
+	that; here HR may too, but only for a login whose every role HR could have given (_offered_roles).
+	Otherwise HR could take over an admin, HR, Management or accounts login by giving it a new password."""
+	_check_creator()
+	emp = frappe.db.get_value("Employee", employee, ["employee_name", "user_id"], as_dict=True)
+	if not emp:
+		frappe.throw(_("Employee {0} not found").format(employee))
+	if not emp.user_id:
+		frappe.throw(_("{0} has no login yet.").format(emp.employee_name))
+	user = frappe.get_doc("User", emp.user_id)
+	if "System Manager" not in frappe.get_roles():
+		allowed = {*_offered_roles(), *BASIC_ROLES}
+		# Administrator holds every role without having them listed, so it is named here
+		if user.name in frappe.STANDARD_USERS or {r.role for r in user.roles} - allowed:
+			frappe.throw(_("The password of {0} can only be changed by a System Manager.").format(emp.employee_name),
+				frappe.PermissionError)
+	if not user.enabled:
+		frappe.throw(_("The login of {0} is switched off.").format(emp.employee_name))
+	return user
+
+
+# Date: 2027-01-02
+@frappe.whitelist()
+def reset_password_info(employee):
+	"""For the pop-up: the login name; refuses before a password is typed when it may not be changed."""
+	user = _password_target(employee)
+	return {"login": user.username or user.name}
+
+
+# Date: 2027-01-02
+@frappe.whitelist(methods=["POST"])
+def reset_employee_password(employee, password):
+	"""Set a new password for the employee's login and sign it out everywhere (browser and phone app)."""
+	user = _password_target(employee)
+	if not password:
+		frappe.throw(_("Type a password."))
+	# through the User document, so Frappe's password policy and its notice to the person apply
+	user.new_password = password
+	user.logout_all_sessions = 1
+	user.flags.ignore_permissions = True  # checked in _password_target
+	user.save()
+	frappe.get_doc("Employee", employee).add_comment("Info",
+		_("Password of login {0} changed").format(user.username or user.name))  # Frappe shows who did it
+	return {"login": user.username or user.name}
 
 
 # Date: 2027-01-02
