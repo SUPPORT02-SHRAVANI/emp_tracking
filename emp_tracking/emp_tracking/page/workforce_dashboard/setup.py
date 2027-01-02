@@ -171,6 +171,8 @@ Change log:
 	            NOC > Settings (user: "here add permission settings", next to OH Settings).
 	2026-12-30  Employee custom fields Work Type and Photo Required at Punch hidden on the form (user: "no need of
 	            both"); the fields and their values stay.
+	2027-01-02  "Mobile App (APK)" (App APK, app_apk.py) in OverHead Project > Settings and NOC > Settings:
+	            where a System Manager uploads the APK (user: "now add the download apk button").
 """
 
 import json
@@ -920,6 +922,7 @@ def oh_menu():
 				doctype("OH Settings", "FTTH Settings"),
 				# 2026-12-30: who may edit / view / not see each work order field (user: "here add permission settings")
 				page("Permission Settings", "permission-settings"),
+				doctype("Mobile App (APK)", "App APK"),  # 2027-01-02: System Manager uploads the APK (app_apk.py)
 			],
 		},
 		"Emp Tracking": {
@@ -969,6 +972,7 @@ def oh_menu():
 				doctype("Complaint List Colours", "Complaint List Colours"),
 				# 2026-12-30: who may edit / view / not see each complaint field (NOC Manager; field_edit_rules.py)
 				page("Permission Settings", "permission-settings"),
+				doctype("Mobile App (APK)", "App APK"),  # 2027-01-02: System Manager uploads the APK (app_apk.py)
 			],
 		},
 	}

@@ -79,11 +79,30 @@ app_include_js = [
 	f"/assets/emp_tracking/js/field_edit_rules.js?v={EV_ASSET_VERSION}",
 	# 2026-12-28: "Set Reminder" on complaints and work orders: bell + phone push at that time (record_reminder.py)
 	f"/assets/emp_tracking/js/record_reminder.js?v={EV_ASSET_VERSION}",
+	# 2027-01-02: "Install the Mobile App" pop-up after signing in (app_apk.py)
+	f"/assets/emp_tracking/js/app_apk_popup.js?v={EV_ASSET_VERSION}",
 ]
 
 # include js, css files in header of web template
 # web_include_css = "/assets/emp_tracking/css/emp_tracking.css"
 # web_include_js = "/assets/emp_tracking/js/emp_tracking.js"
+# 2027-01-02: the app's APK in the desk menu (top left). Frappe adds the row to Navbar Settings on migrate.
+# Hidden until an APK is uploaded (app_apk.extend_bootinfo) and inside the mobile app's own web view ("; wv)").
+standard_navbar_items = [
+	{
+		"item_label": "Download Mobile App",
+		"item_type": "Route",
+		"route": "/api/method/emp_tracking.app_apk.download",
+		"icon": "smartphone",
+		"condition": "frappe.boot.app_apk_available && !/; wv\\)/.test(navigator.userAgent)",
+		"is_standard": 1,
+	},
+]
+extend_bootinfo = [
+	"emp_tracking.app_apk.extend_bootinfo",
+	# 2027-01-02: Apps / Modules menus show only the login's own module (menu_access.py)
+	"emp_tracking.menu_access.extend_bootinfo",
+]
 
 # include custom scss in every website theme (without file extension ".scss")
 # website_theme_scss = "emp_tracking/public/scss/website"

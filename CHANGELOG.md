@@ -2,6 +2,51 @@
 
 Created 2026-10-21. Earlier changes are recorded in git history and in the change logs inside each file.
 
+## 2027-01-02: Field Staff clean-up, own module only in the menus, no e-mail when making a user
+
+- **Date:** 2027-01-02
+- **Summary:**
+  - **Field Staff, done on the main site:** 87 junk records (site and company names, "Pending", "Own Site" ...) deleted, after emptying the field naming them on 88 FTTH Links (Supervisor) and 9 GIS Nodes (Company Engineer). The other 79 without an Employee made inactive; 45 active, all employees. Client Script "Field Staff: only real employees" opens the list with those only.
+  - **Field Staff, with the next deploy:** patch `remove_status_note_riders` deletes the 25 status notes saved as Riders. Each note is kept as a comment on its work order. It writes the field directly, because saving an old work order recalculates its Status and Route Map. That happened to FTTH-32455, saved as a trial: Status Survey -> On Hold, route map redrawn.
+  - **Menus, done on the main site:** Module Profiles "RKBG Staff" (Emp Tracking, FTTH) and "RKBG HR" (+ HR modules, Users, Core) set on 32 staff logins. System Manager accounts of the admins and the API users are not limited.
+  - **Menus, with the next deploy:** `menu_access.py` takes ERPNext / Frappe HR off the Apps menu, and OverHead or NOC off the Modules menu of logins without that tile's roles. Logins made with Create User get the matching Module Profile (`employee_login.module_profile`).
+  - **No e-mail when making a user:** on the main site the "Create User Email" button is off the User form (Client Script) and "Create User Automatically" is hidden on a new Employee (Property Setter). In code, the Create User pop-up no longer mentions the placeholder e-mail.
+- **Reason:** User, 2027-01-02: "delete the 112 junk records", "i want only real employee to be shown in field staff", "dont show create user email account for prachi or anyone", "make sure no other module like hr, erp and all is visible to anyone except their own module".
+- **Files or modules affected:** `emp_tracking/menu_access.py`, `emp_tracking/ftth/patches/remove_status_note_riders.py` (new); `patches.txt`, `hooks.py` (`extend_bootinfo`), `public/js/employee.js`.
+- **Testing:**
+  - Main: after each of the 95 saves on links and nodes only the one field had changed; roles of all 32 logins were the same after setting the profile. No login was tried in a browser there.
+  - newsite: the patch run and rolled back (25 records, 43 work orders, 43 comments; Status and Modified unchanged; second run does nothing). Chrome as a Fiber Team login: only OverHead Project left, no script errors. "Create User Email" gone from the User form.
+  - newsite: Create User and Change Password done once from start to end with a sample employee (removed again).
+- **Pending items:** deploy; 13 logins with only the Employee role have no designation, so no module to show.
+
+## 2027-01-02: "Download Mobile App" button (APK)
+
+- **Date:** 2027-01-02
+- **Summary:**
+  - New page **Mobile App (APK)** (single doctype App APK), in OverHead Project > Settings and NOC > Settings, for System Managers: "Upload APK", "Download", "Copy Link", and two ticks for where the button is shown. Name and version are read from the APK. A new upload replaces the old file.
+  - **Download Mobile App** in the desk menu (top left) and an **Install the Mobile App** pop-up after signing in, with a Download App button and the install steps. The pop-up shows once per login until the person downloads the app or ticks "Do not show again"; a new version shows it again. Both stay hidden until an APK is uploaded, and inside the mobile app itself; the pop-up also on iPhones.
+  - A button on the login page was tried first and removed the same day (user: after logging in only).
+  - One fixed download address for signed-in users: `/api/method/emp_tracking.app_apk.download`.
+  - The APK (about 80 MB) is sent in 8 MB parts, so Frappe's 25 MB upload limit stays as it is for everything else.
+- **Reason:** User, 2027-01-02: "can we add a button to download a apk?", "now add the download apk button", "after logging in as RKBG member then give this button and popup to install apk".
+- **Files or modules affected:** `emp_tracking/app_apk.py`, `emp_tracking/emp_tracking/doctype/app_apk/`, `emp_tracking/public/js/app_apk_popup.js` (all new); `emp_tracking/hooks.py` (`app_include_js`, `standard_navbar_items`, `extend_bootinfo`); `page/workforce_dashboard/setup.py` (menu).
+- **Testing** (newsite, Chrome, as Administrator): `py_compile` and `node --check` passed. A file that is not an APK is refused. The real 1.1.0 APK (79 MB) uploaded in about 10 seconds on the office network, and the downloaded file is identical (SHA-256). The desk menu item shows. Pop-up, as an ordinary employee (phone and computer view in Chrome): shows after signing in, not again after Later, again at the next login, never again after "Do not show again", not on an iPhone or in the app's web view; its button downloads the APK. The login page has no button. A guest can neither upload nor download (403). No full `bench migrate` was run (doctype, menu and Navbar Settings were synced by script), and it was not tried on a phone.
+- **Pending items:** deploy to the main site, then upload the APK there (the file is not part of the code).
+
+## 2027-01-02: Main site — HR only for Prachi Harshe and Trushali (settings on the site, no code)
+
+- **Date:** 2027-01-02
+- **Summary:** changed in Role Permissions Manager on rkbg-iptech.mymagicerp.com only:
+  - the roles Employee, Employee Self Service and All removed from every HR and Payroll doctype (92 rules). The Employee role could read everybody's salary slips and salary structure assignments;
+  - Employee records: only HR roles, System Manager and the app's API user can change them. Others keep read, because work orders and complaints pick people from it. The Employee role no longer reads level 1 (CTC);
+  - the Frappe HR desk tiles show for HR Manager / HR User only;
+  - Area Manager: read on Leave Application added (own team, `area_manager_access.py`), because the app's Approvals tab had it through the Employee role;
+  - demo login Amit Sharma: Leave Approver, Expense Approver and Team Lead removed.
+- **Reason:** User, 2027-01-02: "dont give access to anyone of HR on main site leaving prachi and truhsali".
+- **Files or modules affected:** none (site settings). `setup.apply_access()` would give the Team Lead rules back if run by hand; migrate does not.
+- **Testing:** Permission Inspector for 33 staff logins: none can read Salary Slip, Salary Structure Assignment or Expense Claim, none can write Employee. Prachi, Trushali and the app's API user keep their HR rights. No login was tried in a browser or on a phone.
+- **Pending items:** Area Managers still read their own team's attendance, check-ins, shifts and leaves (the app's manager tabs need it). NOC Head still reads Attendance (Team Availability report). Not done: Prachi Harshe reached Employee Advance only through the removed Employee role and cannot open it now (HR User has no rule there; Trushali still can, as Expense Approver).
+
 ## 2027-01-02: Work orders — everyone sees their part from creation, edits only at their own stage
 
 - **Date:** 2027-01-02

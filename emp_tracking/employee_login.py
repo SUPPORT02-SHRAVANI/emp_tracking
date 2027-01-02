@@ -34,6 +34,7 @@
 #               the linked User's login (user: "make it editable on employee form").
 #   2026-12-31  DESIGNATION_ROLES: "Fiber Team" designation -> Fiber Team role.
 #   2026-12-31  DESIGNATION_ROLES: Senior Operations & Maintenance Manager + Management (AT & HOTO is their step now).
+#   2027-01-02  A new login gets the Module Profile "RKBG Staff" / "RKBG HR", so it sees only its own module.
 
 import re
 
@@ -200,6 +201,7 @@ def _make_login(emp, login, password, roles):
 		"send_welcome_email": 0,
 		"new_password": password,
 		"roles": [{"role": r} for r in roles],
+		"module_profile": module_profile(roles),
 	})
 	# the creator passed _check_creator; System Manager rights on User are not needed for HR
 	user.flags.ignore_permissions = True
@@ -215,6 +217,14 @@ def _make_login(emp, login, password, roles):
 	user.add_roles("Employee")
 	emp.add_comment("Info", _("Login {0} created by {1}").format(login, frappe.session.user))
 	return {"user": user.name, "login": login}
+
+
+# Date: 2027-01-02
+def module_profile(roles):
+	"""The Module Profile that hides other modules from this login's menus (menu_access.py), or None on a site
+	that does not have it. The two profiles are records of the site, not made by the app."""
+	name = "RKBG HR" if {"HR User", "HR Manager"} & set(roles) else "RKBG Staff"
+	return name if frappe.db.exists("Module Profile", name) else None
 
 
 def _has_username_field():

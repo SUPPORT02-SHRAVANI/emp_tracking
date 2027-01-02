@@ -14,6 +14,7 @@
 //   2026-12-26  Pop-up ticks the roles of the employee's Designation (user: "in roles select as per their
 //               designation").
 //   2026-12-26  Login name filled with first.last.iptech from the employee's name (was the code).
+//   2027-01-02  Pop-up no longer mentions the placeholder e-mail (user: nobody should see e-mail when making a user).
 
 // Date: 2026-12-26
 // ERPNext's Employee refresh adds a "Create User" button that asks for an e-mail. Its refresh handlers are
@@ -87,8 +88,8 @@ async function emp_tracking_login_dialog(frm) {
 				// 2026-12-26: filled with first.last.iptech (employee_login.name_login); the code also works
 				fieldtype: "Data", fieldname: "login", label: __("Login name"), reqd: 1,
 				default: info.login,
-				description: __("The person signs in with this (or type the employee code {0}). Saved with the placeholder e-mail {1}; no mail is sent.",
-					[info.code, `${(info.login || "").toLowerCase()}@${info.domain}`]),
+				// 2027-01-02: no mention of the placeholder e-mail any more (user: "dont show create user email")
+				description: __("The person signs in with this name (or type the employee code {0} here).", [info.code]),
 			},
 			{ fieldtype: "Password", fieldname: "password", label: __("Password"), reqd: 1 },
 			{ fieldtype: "Password", fieldname: "confirm", label: __("Password again"), reqd: 1 },
@@ -119,12 +120,6 @@ async function emp_tracking_login_dialog(frm) {
 					frm.reload_doc();
 				});
 		},
-	});
-	// keep the placeholder e-mail hint in step with the typed login
-	d.fields_dict.login.$input.on("input", () => {
-		const v = (d.get_value("login") || "").toLowerCase();
-		d.set_df_property("login", "description",
-			__("The person signs in with this. Saved with the placeholder e-mail {0}; no mail is sent.", [`${v}@${info.domain}`]));
 	});
 	d.show();
 }

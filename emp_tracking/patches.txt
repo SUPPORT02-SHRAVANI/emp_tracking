@@ -1,4 +1,4 @@
-[pre_model_sync]
+main[pre_model_sync]
 # Patches added in this section will be executed before doctypes are migrated
 # Read docs to understand patches: https://frappeframework.com/docs/v14/user/en/database-migrations
 # 2026-12-15: typed "Reason for Delay in Aligning the Team" -> Remarks, before it becomes the RFO Type dropdown
@@ -163,4 +163,6 @@ emp_tracking.patches.fiber_restored_after_operator
 emp_tracking.ftth.patches.fill_manager_logins
 # 2026-12-31: work orders at "AT & HOTO by Accounts" renamed "AT & HOTO by Senior O&M Manager" (Billing stays Accounts')
 emp_tracking.ftth.patches.at_hoto_to_senior_om
+# 2027-01-02: 25 Field Staff that are status notes ("Completed", "WIP" ...): note kept as a comment, record deleted
+emp_tracking.ftth.patches.remove_status_note_riders
 

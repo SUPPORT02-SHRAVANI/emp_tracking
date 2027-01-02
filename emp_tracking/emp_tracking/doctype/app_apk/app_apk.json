@@ -1,0 +1,118 @@
+{
+ "actions": [],
+ "creation": "2027-01-02 12:30:00.000000",
+ "description": "The Android app file (APK) people download from the desk menu and the pop-up after signing in (app_apk.py).",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "current_section",
+  "app_name",
+  "version",
+  "file_size",
+  "column_break_current",
+  "uploaded_on",
+  "uploaded_by",
+  "file_url",
+  "show_section",
+  "show_in_menu",
+  "show_popup"
+ ],
+ "fields": [
+  {
+   "fieldname": "current_section",
+   "fieldtype": "Section Break",
+   "label": "Current APK"
+  },
+  {
+   "fieldname": "app_name",
+   "fieldtype": "Data",
+   "label": "App Name",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "description": "Read from the APK itself.",
+   "fieldname": "version",
+   "fieldtype": "Data",
+   "label": "Version",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "file_size",
+   "fieldtype": "Data",
+   "label": "File Size",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_current",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "uploaded_on",
+   "fieldtype": "Datetime",
+   "label": "Uploaded On",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "uploaded_by",
+   "fieldtype": "Link",
+   "label": "Uploaded By",
+   "no_copy": 1,
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "file_url",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "File URL",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "show_section",
+   "fieldtype": "Section Break",
+   "label": "Where the Download Button Is Shown"
+  },
+  {
+   "default": "1",
+   "description": "\"Download Mobile App\" in the menu at the top left of the desk, for every signed-in user.",
+   "fieldname": "show_in_menu",
+   "fieldtype": "Check",
+   "label": "Desk Menu"
+  },
+  {
+   "default": "1",
+   "description": "\"Install the Mobile App\" once per login, until the person downloads it or ticks \"Do not show again\". A new version shows it again.",
+   "fieldname": "show_popup",
+   "fieldtype": "Check",
+   "label": "Pop-up After Signing In"
+  }
+ ],
+ "issingle": 1,
+ "links": [],
+ "modified": "2027-01-02 13:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Emp Tracking",
+ "name": "App APK",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}
